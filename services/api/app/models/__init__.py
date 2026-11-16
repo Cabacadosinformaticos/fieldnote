@@ -18,7 +18,7 @@ from app.models.participant import (
     StudyAnswer,
 )
 from app.models.pool import PoolInvitation, PoolMember
-from app.models.scheduling import LeaderLease, PlanRun, Prompt
+from app.models.scheduling import LeaderLease, PlanRun, Prompt, PromptRequest
 from app.models.study import Activity, Study, StudyMember, StudyQuestion, Tag
 from app.models.user import PasswordResetToken, RefreshToken, UserAccount
 
@@ -44,6 +44,7 @@ __all__ = [
     "ParticipantIdentity",
     "PasswordResetToken",
     "PlanRun",
+    "PromptRequest",
     "PoolInvitation",
     "PoolMember",
     "Prompt",

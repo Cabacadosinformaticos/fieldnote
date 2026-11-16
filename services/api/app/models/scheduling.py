@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     Text,
@@ -73,6 +74,44 @@ class PlanRun(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("now()")
     )
+    # Best plan score and, when the search stopped early, why (the scheduler's CutReason).
+    score: Mapped[float | None] = mapped_column(Float)
+    cut_reason: Mapped[str | None] = mapped_column(Text)
+
+
+class PromptRequest(Base):
+    """A researcher's request to send an activity now, outside the nightly plan.
+
+    The scheduler turns each pending row into a prompt at the first slot that satisfies the
+    plan's hard constraints, or marks it ``unplanned`` with the constraint that blocked it.
+    Immediate prompts use ``occurrence >= 1000`` so they never collide with planned ones.
+    """
+
+    __tablename__ = "prompt_request"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'planned', 'unplanned')", name="ck_prompt_request_status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    study_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("study.id", ondelete="CASCADE"), index=True
+    )
+    activity_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("activity.id", ondelete="CASCADE"))
+    participant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("participant.id", ondelete="CASCADE"), index=True
+    )
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user_account.id", ondelete="SET NULL")
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+    status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("prompt.id", ondelete="SET NULL"))
+    reason: Mapped[str | None] = mapped_column(Text)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class LeaderLease(Base):
