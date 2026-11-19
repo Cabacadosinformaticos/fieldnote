@@ -221,15 +221,39 @@ class RecentDayParts:
 
 
 @dataclass(frozen=True)
+class PartResponses:
+    """How a participant answered the prompts sent in one part of the day, over recent days.
+
+    ``sent`` counts every prompt that reached the participant (sent, answered or expired);
+    ``answered`` counts the ones they answered. The receptivity term of the score reads it.
+    """
+
+    participant_id: str
+    part: int
+    sent: int
+    answered: int
+
+    def __post_init__(self) -> None:
+        if not self.participant_id:
+            raise ValueError("participant id must not be empty")
+        if not 0 <= self.part < DAY_PARTS:
+            raise ValueError("part must be in 0..3")
+        if self.sent < 0 or not 0 <= self.answered <= self.sent:
+            raise ValueError("answered must be between 0 and sent")
+
+
+@dataclass(frozen=True)
 class History:
     """What the soft score needs to know about the previous days."""
 
     yesterday: tuple[HistoricalPrompt, ...] = ()
     recent_parts: tuple[RecentDayParts, ...] = ()
+    responses: tuple[PartResponses, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "yesterday", tuple(self.yesterday))
         object.__setattr__(self, "recent_parts", tuple(self.recent_parts))
+        object.__setattr__(self, "responses", tuple(self.responses))
 
 
 @dataclass(frozen=True)
@@ -324,6 +348,7 @@ __all__ = [
     "FixedPrompt",
     "HistoricalPrompt",
     "History",
+    "PartResponses",
     "Participant",
     "PlannedPrompt",
     "PromptKey",
