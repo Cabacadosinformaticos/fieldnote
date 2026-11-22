@@ -39,6 +39,12 @@ class PushResult:
     prompt_id: UUID
     delivered: bool
     error: str | None = None
+    error_code: str | None = None
+
+    @property
+    def device_not_registered(self) -> bool:
+        """True when Expo reported that the token is no longer registered on any device."""
+        return self.error_code == "DeviceNotRegistered" or self.error == "DeviceNotRegistered"
 
 
 class PushTransport(Protocol):
@@ -131,9 +137,19 @@ class ExpoPushClient:
             if ticket.get("status") == "ok":
                 results.append(PushResult(message.prompt_id, delivered=True))
             else:
-                error = str(ticket.get("message") or "unknown_error")
+                details = ticket.get("details")
+                detail_error = details.get("error") if isinstance(details, dict) else None
+                error_code = str(detail_error) if detail_error else None
+                error = str(ticket.get("message") or error_code or "unknown_error")
                 logger.warning("Expo Push rejected prompt %s: %s", message.prompt_id, error)
-                results.append(PushResult(message.prompt_id, delivered=False, error=error))
+                results.append(
+                    PushResult(
+                        message.prompt_id,
+                        delivered=False,
+                        error=error,
+                        error_code=error_code,
+                    )
+                )
         return results
 
     @staticmethod

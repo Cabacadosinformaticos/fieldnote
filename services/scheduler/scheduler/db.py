@@ -57,6 +57,14 @@ class ParticipantRow:
 
 
 @dataclass(frozen=True)
+class ParticipantDetailRow:
+    id: UUID
+    study_id: UUID
+    status: str
+    availability_any_time: bool
+
+
+@dataclass(frozen=True)
 class AvailabilityRow:
     participant_id: UUID
     start_time: time
@@ -83,6 +91,13 @@ class HistoryPromptRow:
 
 
 @dataclass(frozen=True)
+class ResponsePromptRow:
+    participant_id: UUID
+    scheduled_at: datetime
+    status: str
+
+
+@dataclass(frozen=True)
 class PromptRow:
     id: UUID
     participant_id: UUID
@@ -97,9 +112,18 @@ class PromptRow:
 class DuePromptRow:
     id: UUID
     participant_id: UUID
-    push_token: str
+    push_token: str | None
     locale: str | None
     scheduled_at: datetime
+
+
+@dataclass(frozen=True)
+class PromptRequestRow:
+    id: UUID
+    study_id: UUID
+    activity_id: UUID
+    participant_id: UUID
+    requested_at: datetime
 
 
 @dataclass(frozen=True)
@@ -209,6 +233,31 @@ def load_active_participants(conn: Connection, study_id: UUID) -> list[Participa
     return [ParticipantRow(*row) for row in rows]
 
 
+def load_participant(conn: Connection, participant_id: UUID) -> ParticipantDetailRow | None:
+    row = conn.execute(
+        """
+        SELECT id, study_id, status, availability_any_time
+        FROM participant
+        WHERE id = %s
+        """,
+        (participant_id,),
+    ).fetchone()
+    return ParticipantDetailRow(*row) if row is not None else None
+
+
+def clear_push_token(conn: Connection, participant_id: UUID, push_token: str) -> bool:
+    """Clear a push token that Expo rejected, only if it is still the stored token."""
+    cursor = conn.execute(
+        """
+        UPDATE participant
+        SET push_token = NULL
+        WHERE id = %s AND push_token = %s
+        """,
+        (participant_id, push_token),
+    )
+    return cursor.rowcount == 1
+
+
 def load_availability(conn: Connection, participant_ids: Iterable[UUID]) -> list[AvailabilityRow]:
     ids = list(participant_ids)
     if not ids:
@@ -243,29 +292,60 @@ def load_availability_state(conn: Connection, study_id: UUID) -> list[Availabili
 # Plans, prompts and history
 
 
-def load_planned_dates(conn: Connection, study_id: UUID, dates: Sequence[date]) -> set[date]:
+def load_planned_dates(
+    conn: Connection,
+    study_id: UUID,
+    dates: Sequence[date],
+    *,
+    non_empty_only: bool = False,
+) -> set[date]:
     if not dates:
         return set()
-    rows = conn.execute(
-        """
-        SELECT DISTINCT plan_date
-        FROM plan_run
-        WHERE study_id = %s AND plan_date = ANY(%s)
-        """,
-        (study_id, list(dates)),
-    ).fetchall()
+    if non_empty_only:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT plan_date
+            FROM plan_run
+            WHERE study_id = %s
+              AND plan_date = ANY(%s)
+              AND (planned > 0 OR unplanned > 0)
+            """,
+            (study_id, list(dates)),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT plan_date
+            FROM plan_run
+            WHERE study_id = %s AND plan_date = ANY(%s)
+            """,
+            (study_id, list(dates)),
+        ).fetchall()
     return {row[0] for row in rows}
 
 
-def has_plan(conn: Connection, study_id: UUID, plan_date: date) -> bool:
-    row = conn.execute(
-        """
-        SELECT EXISTS(
-            SELECT 1 FROM plan_run WHERE study_id = %s AND plan_date = %s
-        )
-        """,
-        (study_id, plan_date),
-    ).fetchone()
+def has_plan(
+    conn: Connection, study_id: UUID, plan_date: date, *, non_empty_only: bool = False
+) -> bool:
+    if non_empty_only:
+        row = conn.execute(
+            """
+            SELECT EXISTS(
+                SELECT 1 FROM plan_run
+                WHERE study_id = %s AND plan_date = %s AND (planned > 0 OR unplanned > 0)
+            )
+            """,
+            (study_id, plan_date),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            """
+            SELECT EXISTS(
+                SELECT 1 FROM plan_run WHERE study_id = %s AND plan_date = %s
+            )
+            """,
+            (study_id, plan_date),
+        ).fetchone()
     return bool(row and row[0])
 
 
@@ -290,6 +370,28 @@ def load_history(
     return [HistoryPromptRow(*row) for row in rows]
 
 
+def load_response_history(
+    conn: Connection, participant_ids: Iterable[UUID], start: date, end: date
+) -> list[ResponsePromptRow]:
+    """Prompts that reached participants (sent, answered or expired) in ``[start, end]``."""
+    ids = list(participant_ids)
+    if not ids or start > end:
+        return []
+    rows = conn.execute(
+        """
+        SELECT participant_id, scheduled_at, status
+        FROM prompt
+        WHERE participant_id = ANY(%s)
+          AND plan_date BETWEEN %s AND %s
+          AND scheduled_at IS NOT NULL
+          AND status IN ('sent', 'answered', 'expired')
+        ORDER BY participant_id, scheduled_at, id
+        """,
+        (ids, start, end),
+    ).fetchall()
+    return [ResponsePromptRow(*row) for row in rows]
+
+
 def load_prompts_on(
     conn: Connection, participant_ids: Iterable[UUID], plan_date: date
 ) -> list[PromptRow]:
@@ -308,17 +410,36 @@ def load_prompts_on(
     return [PromptRow(*row) for row in rows]
 
 
+def load_study_prompts_on(conn: Connection, study_id: UUID, plan_date: date) -> list[PromptRow]:
+    """Every prompt of a study on ``plan_date``, across all participants and occurrences."""
+    rows = conn.execute(
+        """
+        SELECT p.id, p.participant_id, p.activity_id, p.plan_date, p.occurrence, p.scheduled_at,
+               p.status
+        FROM prompt p
+        JOIN activity a ON a.id = p.activity_id
+        WHERE a.study_id = %s AND p.plan_date = %s
+        ORDER BY p.participant_id, p.activity_id, p.occurrence
+        """,
+        (study_id, plan_date),
+    ).fetchall()
+    return [PromptRow(*row) for row in rows]
+
+
 def write_plan(
     conn: Connection,
     study_id: UUID,
     plan: DayPlan,
     *,
     skip_keys: Iterable[tuple[str, str, int]] = (),
-) -> None:
+    lease: tuple[str, str] | None = None,
+) -> bool:
     """Store one plan and its run record in one transaction.
 
     The unique key on (participant, activity, plan date, occurrence) makes the write idempotent.
-    A prompt that is already sent, answered or expired is never overwritten.
+    A prompt that is already sent, answered or expired is never overwritten. When ``lease`` is
+    given as ``(name, holder)``, the lease is locked and confirmed inside the transaction before
+    writing; if it was lost, nothing is written and ``False`` is returned.
     """
     skipped = set(skip_keys)
     insert = """
@@ -369,6 +490,8 @@ def write_plan(
         )
 
     with conn.transaction():
+        if lease is not None and not lock_lease_if_held(conn, lease[0], lease[1]):
+            return False
         if params:
             with conn.cursor() as cursor:
                 cursor.executemany(insert, params)
@@ -379,6 +502,7 @@ def write_plan(
             planned=planned,
             unplanned=len(plan.unplanned),
         )
+    return True
 
 
 def insert_plan_run(
@@ -387,8 +511,9 @@ def insert_plan_run(
     conn.execute(
         """
         INSERT INTO plan_run
-            (id, study_id, plan_date, finished, nodes_expanded, planned, unplanned, solve_ms)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            (id, study_id, plan_date, finished, nodes_expanded, planned, unplanned, solve_ms,
+             score, cut_reason)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             uuid.uuid4(),
@@ -399,6 +524,8 @@ def insert_plan_run(
             planned,
             unplanned,
             plan.solve_ms,
+            plan.score,
+            plan.cut_reason.value if plan.cut_reason is not None else None,
         ),
     )
     # FR-68: one audit row per finished run, written with the run in the same transaction. The
@@ -422,6 +549,122 @@ def insert_plan_run(
     )
 
 
+# Immediate prompt requests
+
+
+def load_pending_prompt_requests(conn: Connection, limit: int) -> list[PromptRequestRow]:
+    rows = conn.execute(
+        """
+        SELECT id, study_id, activity_id, participant_id, requested_at
+        FROM prompt_request
+        WHERE status = 'pending'
+        ORDER BY requested_at, id
+        LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+    return [PromptRequestRow(*row) for row in rows]
+
+
+def lock_pending_prompt_request(conn: Connection, request_id: UUID) -> bool:
+    """Lock a pending prompt request for update; returns False if already processed."""
+    row = conn.execute(
+        """
+        SELECT id
+        FROM prompt_request
+        WHERE id = %s AND status = 'pending'
+        FOR UPDATE
+        """,
+        (request_id,),
+    ).fetchone()
+    return row is not None
+
+
+def complete_prompt_request_planned(
+    conn: Connection,
+    *,
+    request_id: UUID,
+    study_id: UUID,
+    activity_id: UUID,
+    participant_id: UUID,
+    plan_date: date,
+    occurrence: int,
+    scheduled_at: datetime,
+) -> UUID:
+    """Create the immediate prompt, mark the request planned, and write the audit row."""
+    prompt_id = uuid.uuid4()
+    conn.execute(
+        """
+        INSERT INTO prompt
+            (id, activity_id, participant_id, plan_date, occurrence, scheduled_at, status,
+             unplanned_reason)
+        VALUES (%s, %s, %s, %s, %s, %s, 'planned', NULL)
+        """,
+        (prompt_id, activity_id, participant_id, plan_date, occurrence, scheduled_at),
+    )
+    conn.execute(
+        """
+        UPDATE prompt_request
+        SET status = 'planned', prompt_id = %s, reason = NULL, processed_at = now()
+        WHERE id = %s AND status = 'pending'
+        """,
+        (prompt_id, request_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO audit_log (actor_type, actor_id, action, target, details, origin_client)
+        VALUES ('system'::audit_actor_type, NULL, 'prompt_request_processed', %s, %s,
+                'scheduled_task')
+        """,
+        (
+            str(study_id),
+            Jsonb(
+                {
+                    "request_id": str(request_id),
+                    "prompt_id": str(prompt_id),
+                    "status": "planned",
+                }
+            ),
+        ),
+    )
+    return prompt_id
+
+
+def complete_prompt_request_unplanned(
+    conn: Connection,
+    *,
+    request_id: UUID,
+    study_id: UUID,
+    reason: str,
+) -> None:
+    """Mark a prompt request unplanned with the blocking reason and write the audit row."""
+    conn.execute(
+        """
+        UPDATE prompt_request
+        SET status = 'unplanned', prompt_id = NULL, reason = %s, processed_at = now()
+        WHERE id = %s AND status = 'pending'
+        """,
+        (reason, request_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO audit_log (actor_type, actor_id, action, target, details, origin_client)
+        VALUES ('system'::audit_actor_type, NULL, 'prompt_request_processed', %s, %s,
+                'scheduled_task')
+        """,
+        (
+            str(study_id),
+            Jsonb(
+                {
+                    "request_id": str(request_id),
+                    "status": "unplanned",
+                    "reason": reason,
+                }
+            ),
+        ),
+    )
+
+
 # Sending and expiry
 
 
@@ -438,7 +681,6 @@ def load_due_prompts(conn: Connection, at: datetime, limit: int) -> list[DueProm
           AND p.plan_date = (%s AT TIME ZONE s.timezone)::date
           AND s.status = 'running'
           AND pt.status = 'active'
-          AND pt.push_token IS NOT NULL
         ORDER BY p.scheduled_at, p.id
         LIMIT %s
         """,
@@ -525,7 +767,7 @@ def renew_lease(conn: Connection, name: str, holder: str, ttl_seconds: int) -> L
         """
         UPDATE leader_lease
         SET expires_at = now() + make_interval(secs => %s)
-        WHERE name = %s AND holder = %s
+        WHERE name = %s AND holder = %s AND expires_at > now()
         RETURNING holder, expires_at
         """,
         (ttl_seconds, name, holder),
@@ -557,6 +799,20 @@ def lease_is_held(conn: Connection, name: str, holder: str) -> bool:
     return bool(row and row[0])
 
 
+def lock_lease_if_held(conn: Connection, name: str, holder: str) -> bool:
+    """Confirm and share-lock the lease row inside a write transaction."""
+    row = conn.execute(
+        """
+        SELECT 1
+        FROM leader_lease
+        WHERE name = %s AND holder = %s AND expires_at > now()
+        FOR SHARE
+        """,
+        (name, holder),
+    ).fetchone()
+    return row is not None
+
+
 __all__ = [
     "ActivityRow",
     "AvailabilityRow",
@@ -565,10 +821,16 @@ __all__ = [
     "ExternalPromptRow",
     "HistoryPromptRow",
     "LeaseRow",
+    "ParticipantDetailRow",
     "ParticipantRow",
+    "PromptRequestRow",
     "PromptRow",
+    "ResponsePromptRow",
     "StudyRow",
     "acquire_lease",
+    "clear_push_token",
+    "complete_prompt_request_planned",
+    "complete_prompt_request_unplanned",
     "connect",
     "expire_prompts",
     "has_plan",
@@ -581,10 +843,16 @@ __all__ = [
     "load_due_prompts",
     "load_history",
     "load_other_study_prompts",
+    "load_participant",
+    "load_pending_prompt_requests",
     "load_planned_dates",
     "load_prompts_on",
+    "load_response_history",
     "load_running_studies",
     "load_study",
+    "load_study_prompts_on",
+    "lock_lease_if_held",
+    "lock_pending_prompt_request",
     "mark_sent_if_leader",
     "release_lease",
     "renew_lease",

@@ -13,7 +13,7 @@ import os
 import socket
 import time
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as time_of_day
 from uuid import UUID, uuid4
@@ -23,6 +23,7 @@ from psycopg import Connection
 
 from . import db
 from .domains import part_of_minute, slot_datetime, slot_index_of
+from .immediate import IMMEDIATE_OCCURRENCE_BASE, find_immediate_slot
 from .lease import LeaderLease
 from .model import (
     ENTRY_TYPE_WEIGHTS,
@@ -34,21 +35,27 @@ from .model import (
     HistoricalPrompt,
     History,
     Participant,
+    PartResponses,
+    PlannedPrompt,
     RecentDayParts,
     ScheduleStyle,
     StudyConfig,
     StudyDay,
     TimeWindow,
+    UnplannedPrompt,
 )
-from .plan import plan_day, replan_participant
+from .plan import plan_day
 from .push import ExpoPushClient, PushMessage
 from .settings import Settings
+from .solver import score_plan, slot_of_prompt, solve_participant
 
 logger = logging.getLogger(__name__)
 
 FIXED_STATUSES = frozenset({"sent", "answered", "expired"})
 PLANNED_STATUSES = frozenset({"planned", "sent", "answered", "expired"})
 HISTORY_DAYS = 3
+RESPONSE_HISTORY_DAYS = 14
+PROMPT_REQUEST_BATCH_SIZE = 100
 
 
 class SchedulerService:
@@ -120,6 +127,7 @@ class SchedulerService:
             if self._monotonic() >= self._next_replan_check:
                 self.poll_availability_changes(conn, at)
                 self._next_replan_check = self._monotonic() + self.settings.replan_poll_seconds
+            self.process_prompt_requests(conn, at)
             self.send_due_prompts(conn, at)
         except psycopg.Error:
             self.lease.mark_lost()
@@ -131,21 +139,30 @@ class SchedulerService:
     def ensure_plans(self, conn: Connection, at: datetime) -> None:
         """Plan today on startup and the next day at the planning hour, each study once."""
         for study in db.load_running_studies(conn):
-            local = at.astimezone(self.settings.zone(study.timezone))
-            today = local.date()
-            dates = [today]
-            if local.hour >= self.settings.plan_hour:
-                dates.append(today + timedelta(days=1))
-            existing = db.load_planned_dates(conn, study.id, dates)
-            for plan_date in dates:
-                if plan_date in existing or not _within_study(study, plan_date):
-                    continue
-                try:
-                    self.plan_study(conn, study.id, plan_date, at)
-                except ValueError:
-                    logger.exception("cannot plan study %s for %s", study.id, plan_date)
-                if not self.lease.renew_now(conn):
-                    return
+            try:
+                dates = self._planning_dates(study, at)
+                has_demand = bool(db.load_active_participants(conn, study.id)) and any(
+                    activity.prompts_per_day > 0
+                    for activity in db.load_activities(conn, study.id)
+                )
+                existing = db.load_planned_dates(
+                    conn, study.id, dates, non_empty_only=has_demand
+                )
+                for plan_date in dates:
+                    if plan_date in existing or not _within_study(study, plan_date):
+                        continue
+                    try:
+                        self.plan_study(conn, study.id, plan_date, at)
+                    except psycopg.Error:
+                        raise
+                    except Exception:
+                        logger.exception("cannot plan study %s for %s", study.id, plan_date)
+                    if not self.lease.held or not self.lease.renew_now(conn):
+                        return
+            except psycopg.Error:
+                raise
+            except Exception:
+                logger.exception("failed to ensure plans for study %s", study.id)
 
     def plan_study(
         self, conn: Connection, study_id: UUID, plan_date: date, at: datetime
@@ -165,7 +182,17 @@ class SchedulerService:
             node_limit=self.settings.plan_node_limit,
             time_limit_seconds=self.settings.plan_time_limit_seconds,
         )
-        db.write_plan(conn, study_id, plan)
+        # The search can run up to plan_time_limit_seconds; confirm the lease before writing so a
+        # replica that lost leadership never commits a stale plan.
+        if not self.lease.renew_now(conn):
+            logger.warning("lease lost before writing plan for study %s on %s", study_id, plan_date)
+            return None
+        if not db.write_plan(
+            conn, study_id, plan, lease=(self.lease.name, self.lease.holder)
+        ):
+            self.lease.mark_lost()
+            logger.warning("lease lost while writing plan for study %s on %s", study_id, plan_date)
+            return None
         self._fingerprints.update(_fingerprints(before))
         logger.info(
             "planned study %s for %s: planned=%d unplanned=%d finished=%s nodes=%d ms=%d",
@@ -182,32 +209,110 @@ class SchedulerService:
     # Replanning
 
     def poll_availability_changes(self, conn: Connection, at: datetime) -> list[tuple[UUID, UUID]]:
-        """Replan the remaining prompts of participants whose availability changed."""
+        """Replan participants whose availability changed or who joined after planning."""
         if not self.lease.held:
             return []
         replanned: list[tuple[UUID, UUID]] = []
         for study in db.load_running_studies(conn):
-            today = at.astimezone(self.settings.zone(study.timezone)).date()
-            if not _within_study(study, today):
+            try:
+                study_replanned = self._poll_study_changes(conn, study, at)
+            except psycopg.Error:
+                raise
+            except Exception:
+                logger.exception("failed to poll availability changes for study %s", study.id)
                 continue
-            states = db.load_availability_state(conn, study.id)
-            current = _fingerprints(states)
+            replanned.extend(study_replanned)
+            if not self.lease.held:
+                return replanned
+        return replanned
+
+    def _poll_study_changes(
+        self, conn: Connection, study: db.StudyRow, at: datetime
+    ) -> list[tuple[UUID, UUID]]:
+        active_dates = [
+            plan_date
+            for plan_date in self._planning_dates(study, at)
+            if _within_study(study, plan_date)
+        ]
+        states = db.load_availability_state(conn, study.id)
+        current = _fingerprints(states)
+        if not current:
+            return []
+
+        planned_set = db.load_planned_dates(conn, study.id, active_dates, non_empty_only=True)
+        planned_dates = [plan_date for plan_date in active_dates if plan_date in planned_set]
+        if not planned_dates:
             for participant_id, fingerprint in current.items():
-                previous = self._fingerprints.get(participant_id)
-                self._fingerprints[participant_id] = fingerprint
-                if previous is None or previous == fingerprint:
+                self._fingerprints.setdefault(participant_id, fingerprint)
+            return []
+
+        unseen = [
+            participant_id for participant_id in current if participant_id not in self._fingerprints
+        ]
+        prompts_by_date: dict[date, set[UUID]] = {}
+        if unseen:
+            for plan_date in planned_dates:
+                rows = db.load_prompts_on(conn, unseen, plan_date)
+                prompts_by_date[plan_date] = {
+                    row.participant_id
+                    for row in rows
+                    if row.occurrence < IMMEDIATE_OCCURRENCE_BASE
+                }
+
+        replanned: list[tuple[UUID, UUID]] = []
+        for participant_id, fingerprint in current.items():
+            previous = self._fingerprints.get(participant_id)
+            if previous == fingerprint:
+                continue
+            if previous is None:
+                # Rebuilding after startup or failover must not treat already-planned participants
+                # as changed; only dates without regular prompts count as a new participant.
+                dates_to_replan = [
+                    plan_date
+                    for plan_date in planned_dates
+                    if participant_id not in prompts_by_date.get(plan_date, set())
+                ]
+                if not dates_to_replan:
+                    self._fingerprints[participant_id] = fingerprint
                     continue
-                if not db.has_plan(conn, study.id, today):
-                    continue
-                logger.info(
-                    "availability changed for participant %s, replanning %s",
-                    participant_id,
-                    today,
-                )
-                self.replan_study_participant(conn, study.id, participant_id, today, at)
-                replanned.append((study.id, participant_id))
+            else:
+                dates_to_replan = planned_dates
+
+            succeeded = True
+            for plan_date in dates_to_replan:
+                try:
+                    logger.info(
+                        "replanning participant %s of study %s for %s (%s)",
+                        participant_id,
+                        study.id,
+                        plan_date,
+                        "new participant" if previous is None else "availability changed",
+                    )
+                    plan = self.replan_study_participant(
+                        conn, study.id, participant_id, plan_date, at
+                    )
+                except psycopg.Error:
+                    raise
+                except Exception:
+                    logger.exception(
+                        "failed to replan participant %s of study %s for %s",
+                        participant_id,
+                        study.id,
+                        plan_date,
+                    )
+                    succeeded = False
+                    break
+                if plan is None:
+                    succeeded = False
+                    break
                 if not self.lease.renew_now(conn):
                     return replanned
+
+            if succeeded:
+                self._fingerprints[participant_id] = fingerprint
+                replanned.append((study.id, participant_id))
+            elif not self.lease.held:
+                return replanned
         return replanned
 
     def replan_study_participant(
@@ -243,12 +348,15 @@ class SchedulerService:
                 scheduled_at=prompt.scheduled_at.astimezone(time_zone),
             )
             if prompt.participant_id == participant_id:
-                if prompt.status in FIXED_STATUSES:
+                if (
+                    prompt.status in FIXED_STATUSES
+                    or prompt.occurrence >= IMMEDIATE_OCCURRENCE_BASE
+                ):
                     sent.append(fixed)
             else:
                 other.append(fixed)
 
-        plan = replan_participant(
+        plan = _replan_participant_with_overflow(
             study_day,
             str(participant_id),
             sent_prompts=sent,
@@ -260,7 +368,27 @@ class SchedulerService:
         skipped = {
             (prompt.participant_id, prompt.activity_id, prompt.occurrence) for prompt in sent
         }
-        db.write_plan(conn, study_id, plan, skip_keys=skipped)
+        if not self.lease.renew_now(conn):
+            logger.warning(
+                "lease lost before writing replan for participant %s on %s",
+                participant_id,
+                plan_date,
+            )
+            return None
+        if not db.write_plan(
+            conn,
+            study_id,
+            plan,
+            skip_keys=skipped,
+            lease=(self.lease.name, self.lease.holder),
+        ):
+            self.lease.mark_lost()
+            logger.warning(
+                "lease lost while writing replan for participant %s on %s",
+                participant_id,
+                plan_date,
+            )
+            return None
         logger.info(
             "replanned participant %s of study %s for %s: planned=%d unplanned=%d",
             participant_id,
@@ -270,6 +398,173 @@ class SchedulerService:
             plan.unplanned_count,
         )
         return plan
+
+    # Immediate prompt requests
+
+    def process_prompt_requests(self, conn: Connection, at: datetime) -> int:
+        """Process pending researcher immediate-prompt requests, oldest first."""
+        if not self.lease.held:
+            return 0
+        pending = db.load_pending_prompt_requests(conn, PROMPT_REQUEST_BATCH_SIZE)
+        processed = 0
+        for request in pending:
+            if not self.lease.held:
+                break
+            try:
+                if self._process_prompt_request(conn, request, at):
+                    processed += 1
+            except psycopg.Error:
+                raise
+            except Exception:
+                logger.exception("failed to process prompt request %s", request.id)
+                continue
+            if not self.lease.held or not self.lease.renew_now(conn):
+                break
+        if processed:
+            logger.info("processed %d immediate prompt requests", processed)
+        return processed
+
+    def _process_prompt_request(
+        self, conn: Connection, request: db.PromptRequestRow, at: datetime
+    ) -> bool:
+        with conn.transaction():
+            if not db.lock_lease_if_held(conn, self.lease.name, self.lease.holder):
+                self.lease.mark_lost()
+                logger.warning("lease lost before processing prompt request %s", request.id)
+                return False
+            if not db.lock_pending_prompt_request(conn, request.id):
+                return False
+
+            study = db.load_study(conn, request.study_id)
+            participant_row = db.load_participant(conn, request.participant_id)
+            if (
+                study is None
+                or study.status != "running"
+                or participant_row is None
+                or participant_row.status != "active"
+                or participant_row.study_id != request.study_id
+            ):
+                db.complete_prompt_request_unplanned(
+                    conn, request_id=request.id, study_id=request.study_id, reason="not_active"
+                )
+                return True
+
+            time_zone = self.settings.zone(study.timezone)
+            plan_date = at.astimezone(time_zone).date()
+            if not _within_study(study, plan_date):
+                db.complete_prompt_request_unplanned(
+                    conn, request_id=request.id, study_id=request.study_id, reason="not_active"
+                )
+                return True
+
+            activities = tuple(
+                Activity(
+                    id=str(row.id),
+                    prompts_per_day=row.prompts_per_day,
+                    min_gap_minutes=row.min_gap_minutes,
+                    window=TimeWindow(start=row.window_start, end=row.window_end),
+                    entry_types=row.entry_types,
+                )
+                for row in db.load_activities(conn, study.id)
+            )
+            activities_by_id = {activity.id: activity for activity in activities}
+            activity = activities_by_id.get(str(request.activity_id))
+            if activity is None:
+                db.complete_prompt_request_unplanned(
+                    conn, request_id=request.id, study_id=request.study_id, reason="not_active"
+                )
+                return True
+
+            availability_rows = db.load_availability(conn, [participant_row.id])
+            participant = Participant(
+                id=str(participant_row.id),
+                availability=tuple(
+                    AvailabilityInterval(
+                        start=row.start_time,
+                        end=row.end_time,
+                        weekdays=frozenset(row.weekdays),
+                    )
+                    for row in availability_rows
+                ),
+                any_time=participant_row.availability_any_time,
+            )
+            study_config = StudyConfig(
+                id=str(study.id),
+                schedule_style=ScheduleStyle(study.schedule_style),
+                max_prompts_per_day=study.max_prompts_per_day,
+                max_prompts_per_slot=study.max_prompts_per_slot,
+                time_zone=time_zone,
+                slot_capacity=self.settings.slot_capacity,
+            )
+
+            study_prompts = db.load_study_prompts_on(conn, study.id, plan_date)
+            own_prompts: list[FixedPrompt] = []
+            slot_counts: dict[int, int] = defaultdict(int)
+            weighted_load: dict[int, int] = defaultdict(
+                int, self._external_slot_load(conn, study, plan_date)
+            )
+            used_immediate_occurrences: set[int] = set()
+
+            for row in study_prompts:
+                if (
+                    row.participant_id == request.participant_id
+                    and row.activity_id == request.activity_id
+                    and row.occurrence >= IMMEDIATE_OCCURRENCE_BASE
+                ):
+                    used_immediate_occurrences.add(row.occurrence)
+                if row.scheduled_at is None or row.status not in PLANNED_STATUSES:
+                    continue
+                row_activity = activities_by_id.get(str(row.activity_id))
+                if row_activity is None:
+                    continue
+                local_scheduled = row.scheduled_at.astimezone(time_zone)
+                slot = slot_index_of(local_scheduled)
+                slot_counts[slot] += 1
+                weighted_load[slot] += row_activity.weight
+                if row.participant_id == request.participant_id:
+                    own_prompts.append(
+                        FixedPrompt(
+                            participant_id=str(row.participant_id),
+                            activity_id=str(row.activity_id),
+                            occurrence=row.occurrence,
+                            scheduled_at=local_scheduled,
+                        )
+                    )
+
+            placement = find_immediate_slot(
+                study=study_config,
+                activity=activity,
+                participant=participant,
+                plan_date=plan_date,
+                now=at,
+                activities_by_id=activities_by_id,
+                own_prompts=own_prompts,
+                slot_counts=slot_counts,
+                weighted_slot_load=weighted_load,
+            )
+            if placement.planned and placement.scheduled_at is not None:
+                occurrence = IMMEDIATE_OCCURRENCE_BASE
+                while occurrence in used_immediate_occurrences:
+                    occurrence += 1
+                db.complete_prompt_request_planned(
+                    conn,
+                    request_id=request.id,
+                    study_id=study.id,
+                    activity_id=request.activity_id,
+                    participant_id=request.participant_id,
+                    plan_date=plan_date,
+                    occurrence=occurrence,
+                    scheduled_at=placement.scheduled_at,
+                )
+            else:
+                assert placement.reason is not None
+                db.complete_prompt_request_unplanned(
+                    conn,
+                    request_id=request.id,
+                    study_id=study.id,
+                    reason=placement.reason.value,
+                )
+        return True
 
     # Sending and expiry
 
@@ -286,6 +581,7 @@ class SchedulerService:
             if not due:
                 break
             messages: list[PushMessage] = []
+            sent_tokens: dict[UUID, tuple[UUID, str]] = {}
             for prompt in due:
                 if not db.mark_sent_if_leader(conn, prompt.id, self.lease.name, self.lease.holder):
                     if not db.lease_is_held(conn, self.lease.name, self.lease.holder):
@@ -293,16 +589,29 @@ class SchedulerService:
                         logger.warning("lease lost while claiming a prompt, stopping sends")
                         return delivered
                     continue
-                messages.append(
-                    PushMessage(
-                        prompt_id=prompt.id,
-                        push_token=prompt.push_token,
-                        locale=prompt.locale,
+                if prompt.push_token:
+                    messages.append(
+                        PushMessage(
+                            prompt_id=prompt.id,
+                            push_token=prompt.push_token,
+                            locale=prompt.locale,
+                        )
                     )
-                )
+                    sent_tokens[prompt.id] = (prompt.participant_id, prompt.push_token)
             if messages:
                 results = self.push.send(messages)
-                delivered += sum(1 for result in results if result.delivered)
+                for result in results:
+                    if result.delivered:
+                        delivered += 1
+                    elif result.device_not_registered:
+                        target = sent_tokens.get(result.prompt_id)
+                        if target is not None:
+                            participant_id, token = target
+                            if db.clear_push_token(conn, participant_id, token):
+                                logger.info(
+                                    "cleared unregistered push token for participant %s",
+                                    participant_id,
+                                )
             if not self.lease.renew_now(conn):
                 return delivered
             if len(due) < self.settings.send_batch_size:
@@ -310,6 +619,14 @@ class SchedulerService:
         if delivered:
             logger.info("sent %d prompt notifications", delivered)
         return delivered
+
+    def _planning_dates(self, study: db.StudyRow, at: datetime) -> list[date]:
+        local = at.astimezone(self.settings.zone(study.timezone))
+        today = local.date()
+        dates = [today]
+        if local.hour >= self.settings.plan_hour:
+            dates.append(today + timedelta(days=1))
+        return dates
 
     # Building the planner input
 
@@ -422,11 +739,41 @@ class SchedulerService:
             part = part_of_minute(local.hour * 60 + local.minute)
             if part is not None:
                 parts[str(row.participant_id)].add(part)
+
+        response_rows = db.load_response_history(
+            conn,
+            participant_ids,
+            plan_date - timedelta(days=RESPONSE_HISTORY_DAYS),
+            plan_date - timedelta(days=1),
+        )
+        response_counts: dict[tuple[str, int], list[int]] = {}
+        for row in response_rows:
+            local = row.scheduled_at.astimezone(time_zone)
+            part = part_of_minute(local.hour * 60 + local.minute)
+            if part is None:
+                continue
+            key = (str(row.participant_id), part)
+            counts = response_counts.setdefault(key, [0, 0])
+            counts[0] += 1
+            if row.status == "answered":
+                counts[1] += 1
+
         return History(
             yesterday=tuple(yesterday),
             recent_parts=tuple(
                 RecentDayParts(participant_id, frozenset(day_parts))
                 for participant_id, day_parts in sorted(parts.items())
+            ),
+            responses=tuple(
+                PartResponses(
+                    participant_id=participant_id,
+                    part=part,
+                    sent=sent_count,
+                    answered=answered_count,
+                )
+                for (participant_id, part), (sent_count, answered_count) in sorted(
+                    response_counts.items()
+                )
             ),
         )
 
@@ -444,6 +791,140 @@ class SchedulerService:
             except psycopg.Error:
                 logger.debug("connection close failed", exc_info=True)
             self._connection = None
+
+
+def _replan_participant_with_overflow(
+    study_day: StudyDay,
+    participant_id: str,
+    *,
+    sent_prompts: Sequence[FixedPrompt],
+    other_planned_prompts: Sequence[FixedPrompt],
+    external_slot_load: Mapping[int, int],
+    node_limit: int | None,
+    time_limit_seconds: float | None,
+) -> DayPlan:
+    """Replan one participant while treating out-of-range fixed occurrences as load.
+
+    When ``prompts_per_day`` is lowered mid-day or an immediate prompt (occurrence >= 1000) has
+    already been placed, ``solver._validate_prompts`` rejects occurrences >= ``prompts_per_day``.
+    Each such own prompt is represented as a single-occurrence synthetic activity already fixed at
+    occurrence 0, preserving its daily count, gap, slot load and day-part coverage without creating
+    new variables.
+    """
+    started = time.monotonic()
+    time_zone = study_day.study.time_zone
+    activities_by_id = {activity.id: activity for activity in study_day.activities}
+    participant = next(p for p in study_day.participants if p.id == participant_id)
+
+    solver_activities: list[Activity] = list(study_day.activities)
+    solver_fixed: list[FixedPrompt] = []
+    for prompt in sent_prompts:
+        activity = activities_by_id[prompt.activity_id]
+        if prompt.occurrence < activity.prompts_per_day:
+            solver_fixed.append(prompt)
+        else:
+            ghost_id = f"__fixed__:{prompt.activity_id}:{prompt.occurrence}"
+            solver_activities.append(
+                Activity(
+                    id=ghost_id,
+                    prompts_per_day=1,
+                    min_gap_minutes=activity.min_gap_minutes,
+                    window=activity.window,
+                    entry_types=activity.entry_types,
+                )
+            )
+            solver_fixed.append(
+                FixedPrompt(
+                    participant_id=prompt.participant_id,
+                    activity_id=ghost_id,
+                    occurrence=0,
+                    scheduled_at=prompt.scheduled_at,
+                )
+            )
+
+    slot_counts: dict[int, int] = defaultdict(int)
+    for prompt in (*sent_prompts, *other_planned_prompts):
+        slot_counts[slot_of_prompt(prompt, time_zone)] += 1
+
+    combined_external_load: dict[int, int] = dict(external_slot_load)
+    for prompt in other_planned_prompts:
+        slot = slot_of_prompt(prompt, time_zone)
+        weight = activities_by_id[prompt.activity_id].weight
+        combined_external_load[slot] = combined_external_load.get(slot, 0) + weight
+
+    deadline = None if time_limit_seconds is None else time.monotonic() + time_limit_seconds
+    result = solve_participant(
+        participant,
+        solver_activities,
+        study_day.plan_date,
+        study=study_day.study,
+        fixed_prompts=solver_fixed,
+        slot_counts=slot_counts,
+        external_slot_load=combined_external_load,
+        history=study_day.history,
+        node_limit=node_limit,
+        deadline=deadline,
+    )
+
+    planned = [
+        PlannedPrompt(
+            participant_id=prompt.participant_id,
+            activity_id=prompt.activity_id,
+            occurrence=prompt.occurrence,
+            scheduled_at=prompt.scheduled_at.astimezone(time_zone),
+            fixed=True,
+        )
+        for prompt in sent_prompts
+    ]
+    unplanned: list[UnplannedPrompt] = []
+    for assignment in result.assignments:
+        if assignment.slot_index is not None:
+            planned.append(
+                PlannedPrompt(
+                    participant_id=assignment.participant_id,
+                    activity_id=assignment.key.activity_id,
+                    occurrence=assignment.key.occurrence,
+                    scheduled_at=slot_datetime(
+                        study_day.plan_date, assignment.slot_index, time_zone
+                    ),
+                )
+            )
+        else:
+            assert assignment.reason is not None
+            unplanned.append(
+                UnplannedPrompt(
+                    participant_id=assignment.participant_id,
+                    activity_id=assignment.key.activity_id,
+                    occurrence=assignment.key.occurrence,
+                    reason=assignment.reason,
+                )
+            )
+    planned.sort(key=lambda item: (item.participant_id, item.activity_id, item.occurrence))
+    unplanned.sort(key=lambda item: (item.participant_id, item.activity_id, item.occurrence))
+    score_input = [
+        *planned,
+        *(
+            PlannedPrompt(
+                participant_id=prompt.participant_id,
+                activity_id=prompt.activity_id,
+                occurrence=prompt.occurrence,
+                scheduled_at=prompt.scheduled_at.astimezone(time_zone),
+                fixed=True,
+            )
+            for prompt in other_planned_prompts
+        ),
+    ]
+    return DayPlan(
+        plan_date=study_day.plan_date,
+        planned=tuple(planned),
+        unplanned=tuple(unplanned),
+        score=score_plan(score_input, study_day.study, study_day.history),
+        finished=result.finished,
+        nodes_expanded=result.nodes_expanded,
+        backtracks=result.backtracks,
+        solve_ms=int((time.monotonic() - started) * 1000),
+        cut_reason=result.cut_reason,
+    )
 
 
 def _within_study(study: db.StudyRow, plan_date: date) -> bool:

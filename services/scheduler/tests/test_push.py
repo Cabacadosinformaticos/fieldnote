@@ -91,6 +91,34 @@ def test_error_tickets_are_reported() -> None:
 
     assert results[0].delivered is False
     assert results[0].error == "DeviceNotRegistered"
+    assert results[0].device_not_registered is True
+
+
+def test_device_not_registered_in_ticket_details_is_detected() -> None:
+    transport = FakeTransport(
+        tickets=[
+            {
+                "status": "error",
+                "message": '"ExponentPushToken[0]" is not a registered push notification recipient',
+                "details": {"error": "DeviceNotRegistered"},
+            },
+            {
+                "status": "error",
+                "message": "Payload too large",
+                "details": {"error": "MessageTooBig"},
+            },
+        ]
+    )
+    client = ExpoPushClient("secret", url=URL, transport=transport)
+
+    results = client.send(_messages(2))
+
+    assert results[0].delivered is False
+    assert results[0].error_code == "DeviceNotRegistered"
+    assert results[0].device_not_registered is True
+    assert results[1].delivered is False
+    assert results[1].error_code == "MessageTooBig"
+    assert results[1].device_not_registered is False
 
 
 def test_http_failure_marks_every_message_undelivered() -> None:

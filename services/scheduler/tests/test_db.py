@@ -12,6 +12,8 @@ from scheduler import db
 from scheduler.model import (
     Activity,
     AvailabilityInterval,
+    CutReason,
+    DayPlan,
     Participant,
     ScheduleStyle,
     StudyConfig,
@@ -339,6 +341,148 @@ def test_load_other_study_prompts_keeps_only_planned_and_sent_of_running_studies
         datetime(2026, 11, 2, 8, 0, tzinfo=UTC),
         datetime(2026, 11, 2, 9, 0, tzinfo=UTC),
     ]
+
+
+def test_load_due_prompts_includes_participants_without_push_token(
+    conn: Connection,
+    make_study: Callable[..., UUID],
+    make_activity: Callable[..., UUID],
+    make_participant: Callable[..., UUID],
+    insert_prompt: Callable[..., UUID],
+) -> None:
+    study_id = make_study()
+    activity_id = make_activity(study_id)
+    participant_id = make_participant(study_id, push_token=None)
+    prompt_id = insert_prompt(
+        participant_id,
+        activity_id,
+        plan_date=PLAN_DATE,
+        scheduled_at=NOW - timedelta(minutes=1),
+    )
+
+    due = db.load_due_prompts(conn, NOW, 100)
+
+    assert len(due) == 1
+    assert due[0].id == prompt_id
+    assert due[0].push_token is None
+
+
+def test_write_plan_stores_score_and_cut_reason(
+    conn: Connection,
+    make_study: Callable[..., UUID],
+    make_activity: Callable[..., UUID],
+    make_participant: Callable[..., UUID],
+) -> None:
+    study_id = make_study()
+    activity_id = make_activity(study_id)
+    participant_id = make_participant(study_id)
+    finished_plan = plan_day(_study_day(study_id, activity_id, participant_id))
+    cut_plan = DayPlan(
+        plan_date=PLAN_DATE,
+        score=3.5,
+        finished=False,
+        nodes_expanded=50,
+        backtracks=12,
+        solve_ms=250,
+        cut_reason=CutReason.TIME_LIMIT,
+    )
+
+    assert db.write_plan(conn, study_id, finished_plan) is True
+    assert db.write_plan(conn, study_id, cut_plan) is True
+
+    rows = conn.execute(
+        """
+        SELECT finished, score, cut_reason
+        FROM plan_run
+        WHERE study_id = %s
+        ORDER BY finished DESC
+        """,
+        (study_id,),
+    ).fetchall()
+    assert rows == [
+        (True, finished_plan.score, None),
+        (False, 3.5, "time_limit"),
+    ]
+
+
+def test_write_plan_with_lost_lease_writes_nothing(
+    conn: Connection,
+    make_study: Callable[..., UUID],
+    make_activity: Callable[..., UUID],
+    make_participant: Callable[..., UUID],
+) -> None:
+    study_id = make_study()
+    activity_id = make_activity(study_id)
+    participant_id = make_participant(study_id)
+    plan = plan_day(_study_day(study_id, activity_id, participant_id))
+    assert db.acquire_lease(conn, "scheduler", "replica-a", 60) is not None
+
+    written = db.write_plan(conn, study_id, plan, lease=("scheduler", "replica-b"))
+
+    assert written is False
+    assert db.load_prompts_on(conn, [participant_id], PLAN_DATE) == []
+    runs = conn.execute("SELECT count(*) FROM plan_run WHERE study_id = %s", (study_id,)).fetchone()
+    assert runs == (0,)
+    audits = conn.execute(
+        "SELECT count(*) FROM audit_log WHERE target = %s", (str(study_id),)
+    ).fetchone()
+    assert audits == (0,)
+
+
+def test_clear_push_token_only_clears_matching_token(
+    conn: Connection,
+    make_study: Callable[..., UUID],
+    make_participant: Callable[..., UUID],
+) -> None:
+    study_id = make_study()
+    participant_id = make_participant(study_id, push_token="ExponentPushToken[old]")
+
+    assert db.clear_push_token(conn, participant_id, "ExponentPushToken[other]") is False
+    assert db.clear_push_token(conn, participant_id, "ExponentPushToken[old]") is True
+    row = conn.execute(
+        "SELECT push_token FROM participant WHERE id = %s", (participant_id,)
+    ).fetchone()
+    assert row == (None,)
+
+
+def test_load_response_history_filters_statuses_and_date_range(
+    conn: Connection,
+    make_study: Callable[..., UUID],
+    make_activity: Callable[..., UUID],
+    make_participant: Callable[..., UUID],
+    insert_prompt: Callable[..., UUID],
+) -> None:
+    study_id = make_study()
+    activity_id = make_activity(study_id)
+    participant_id = make_participant(study_id)
+    for offset, status in [
+        (1, "answered"),
+        (2, "sent"),
+        (3, "expired"),
+        (4, "planned"),
+        (5, "unplanned"),
+        (14, "answered"),
+        (15, "answered"),
+        (0, "answered"),
+    ]:
+        day = PLAN_DATE - timedelta(days=offset)
+        scheduled_at = (
+            None if status == "unplanned" else datetime.combine(day, time(9), tzinfo=UTC)
+        )
+        insert_prompt(
+            participant_id,
+            activity_id,
+            plan_date=day,
+            occurrence=0,
+            scheduled_at=scheduled_at,
+            status=status,
+        )
+
+    rows = db.load_response_history(
+        conn, [participant_id], PLAN_DATE - timedelta(days=14), PLAN_DATE - timedelta(days=1)
+    )
+
+    assert sorted(row.status for row in rows) == ["answered", "answered", "expired", "sent"]
 
 
 def _statuses(conn: Connection, prompt_ids: list[UUID]) -> dict[UUID, str]:
