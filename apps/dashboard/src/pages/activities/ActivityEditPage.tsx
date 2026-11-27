@@ -10,6 +10,7 @@ import {
   TextLinesIcon,
   WarningIcon,
 } from '../../components/activities/ActivityIcons'
+import PromptRequestList from '../../components/activities/PromptRequestList'
 import ScalePreview from '../../components/activities/ScalePreview'
 import Toggle from '../../components/activities/Toggle'
 import TypeIcon from '../../components/activities/TypeIcon'
@@ -729,6 +730,17 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
               </span>
             </div>
           </section>
+
+          {activityId && study && study.status !== 'draft' ? (
+            <section className="card ac-section" aria-label={t('promptRequests.title')}>
+              <h2 className="h2">{t('promptRequests.title')}</h2>
+              <PromptRequestList
+                studyId={studyId}
+                activityId={activityId}
+                timezone={study.timezone}
+              />
+            </section>
+          ) : null}
         </div>
 
         <aside className="ac-column ac-edit-aside" aria-label={t('edit.preview.title')}>

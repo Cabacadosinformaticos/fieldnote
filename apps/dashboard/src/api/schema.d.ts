@@ -1511,6 +1511,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/studies/{study_id}/prompt-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prompt Requests */
+        get: operations["list_prompt_requests_api_v1_studies__study_id__prompt_requests_get"];
+        put?: never;
+        /** Create Prompt Requests */
+        post: operations["create_prompt_requests_api_v1_studies__study_id__prompt_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/studies/{study_id}/questions": {
         parameters: {
             query?: never;
@@ -3358,6 +3376,63 @@ export interface components {
             opened_at?: string | null;
             /** Shown At */
             shown_at?: string | null;
+        };
+        /** PromptRequestCreate */
+        PromptRequestCreate: {
+            /**
+             * Activity Id
+             * Format: uuid
+             */
+            activity_id: string;
+            /** Participant Ids */
+            participant_ids: string[];
+        };
+        /** PromptRequestOut */
+        PromptRequestOut: {
+            /**
+             * Activity Id
+             * Format: uuid
+             */
+            activity_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Participant Alias */
+            participant_alias?: string | null;
+            /**
+             * Participant Id
+             * Format: uuid
+             */
+            participant_id: string;
+            /** Processed At */
+            processed_at?: string | null;
+            /** Prompt Id */
+            prompt_id?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Scheduled At */
+            scheduled_at?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "planned" | "unplanned";
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
         };
         /**
          * PromptStatus
@@ -7218,6 +7293,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PoolSendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prompt_requests_api_v1_studies__study_id__prompt_requests_get: {
+        parameters: {
+            query?: {
+                activity_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRequestOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_prompt_requests_api_v1_studies__study_id__prompt_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRequestOut"][];
                 };
             };
             /** @description Validation Error */

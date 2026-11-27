@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { InfoIcon, MapPinIcon, PencilIcon, PlusIcon } from '../../components/activities/ActivityIcons'
+import SendNowDialog from '../../components/activities/SendNowDialog'
 import TypeIcon from '../../components/activities/TypeIcon'
 import {
   shortTime,
@@ -64,6 +66,8 @@ export default function ActivitiesListPage() {
   const loading = studyQuery.isLoading || activitiesQuery.isLoading
   const error = studyQuery.error ?? activitiesQuery.error ?? null
   const canDesign = access.canDesign
+  const canSendNow = canDesign && study?.status === 'running'
+  const [sendActivity, setSendActivity] = useState<Activity | null>(null)
 
   return (
     <div className="ac-page">
@@ -209,14 +213,26 @@ export default function ActivitiesListPage() {
                   </div>
                 </div>
                 {canDesign ? (
-                  <Link
-                    className="btn btn-sm ac-activity-edit"
-                    to={`${basePath}/${activity.id}`}
-                    aria-label={t('list.editAria', { title: activity.title })}
-                  >
-                    <PencilIcon width={16} height={16} />
-                    {t('common.edit')}
-                  </Link>
+                  <div className="ac-activity-actions">
+                    {canSendNow ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-p"
+                        aria-label={t('sendNow.buttonAria', { title: activity.title })}
+                        onClick={() => setSendActivity(activity)}
+                      >
+                        {t('sendNow.button')}
+                      </button>
+                    ) : null}
+                    <Link
+                      className="btn btn-sm ac-activity-edit"
+                      to={`${basePath}/${activity.id}`}
+                      aria-label={t('list.editAria', { title: activity.title })}
+                    >
+                      <PencilIcon width={16} height={16} />
+                      {t('common.edit')}
+                    </Link>
+                  </div>
                 ) : null}
               </div>
 
@@ -281,6 +297,15 @@ export default function ActivitiesListPage() {
           <p className="ac-empty">{t('list.empty')}</p>
         ) : null}
       </section>
+
+      {sendActivity ? (
+        <SendNowDialog
+          studyId={studyId}
+          activity={sendActivity}
+          timezone={study?.timezone ?? 'Europe/Lisbon'}
+          onClose={() => setSendActivity(null)}
+        />
+      ) : null}
     </div>
   )
 }

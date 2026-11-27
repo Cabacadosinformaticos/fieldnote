@@ -246,6 +246,14 @@
   flex-shrink: 0;
 }
 
+.ac-activity-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-8);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
 .ac-type-row {
   display: flex;
   gap: var(--fn-space-8);
@@ -1481,6 +1489,101 @@
   color: var(--fn-color-text);
   font-size: var(--fn-text-16);
   font-weight: 800;
+}
+
+/* Send now dialog and immediate prompt request list */
+
+.ac-send-modes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-8);
+}
+
+.ac-send-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-10);
+  padding: 10px 12px;
+  border: 1px solid var(--fn-color-border-input);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-surface);
+  font-size: var(--fn-text-14);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ac-send-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-8);
+  margin-top: var(--fn-space-4);
+}
+
+.ac-send-picker-actions {
+  display: flex;
+  gap: var(--fn-space-8);
+  flex-wrap: wrap;
+}
+
+.ac-send-participants {
+  display: flex;
+  flex-direction: column;
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--fn-color-border);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-bg);
+}
+
+.ac-send-participant-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-10);
+  padding: 8px 12px;
+  border-top: 1px solid var(--fn-color-border-soft);
+  font-size: var(--fn-text-13);
+  cursor: pointer;
+}
+
+.ac-send-participant-row:first-child {
+  border-top: 0;
+}
+
+.ac-send-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-10);
+  padding-top: var(--fn-space-12);
+  border-top: 1px solid var(--fn-color-border);
+}
+
+.ac-prompt-request-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ac-prompt-request-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fn-space-12);
+  padding: 8px 0;
+  border-top: 1px solid var(--fn-color-border-soft);
+  flex-wrap: wrap;
+}
+
+.ac-prompt-request-row:first-child {
+  border-top: 0;
+}
+
+.ac-prompt-request-alias {
+  font-size: var(--fn-text-13);
+  font-weight: 700;
 }
 
 /* Responsive */
