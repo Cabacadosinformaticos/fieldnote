@@ -9,6 +9,7 @@
       100
     ],
     "coverage_days": 7,
+    "receptivity_days": 7,
     "single_day_node_budget": 20000,
     "scheduler_node_budget": 20000,
     "quality_studies": 300,
@@ -59,13 +60,14 @@
     ],
     "shared_capacity_participants": 50,
     "timings_ms": {
-      "baseline_load_fairness": 7139,
-      "coverage": 29702,
-      "quality": 18797,
-      "scale": 168640,
-      "robustness": 40265,
-      "ablation": 49250,
-      "shared_capacity": 2280
+      "baseline_load_fairness": 11811,
+      "coverage": 51813,
+      "quality": 11514,
+      "scale": 299421,
+      "robustness": 68547,
+      "ablation": 81235,
+      "shared_capacity": 8733,
+      "receptivity": 88328
     }
   },
   "baseline": [
@@ -5152,7 +5154,7 @@
       "nodes": 1000,
       "backtracks": 962,
       "finished": false,
-      "time_ms": 15
+      "time_ms": 46
     },
     {
       "participants": 10,
@@ -5162,7 +5164,7 @@
       "nodes": 10000,
       "backtracks": 9960,
       "finished": false,
-      "time_ms": 187
+      "time_ms": 313
     },
     {
       "participants": 10,
@@ -5172,7 +5174,7 @@
       "nodes": 100000,
       "backtracks": 99961,
       "finished": false,
-      "time_ms": 1796
+      "time_ms": 3093
     },
     {
       "participants": 10,
@@ -5182,7 +5184,7 @@
       "nodes": 1000000,
       "backtracks": 999961,
       "finished": false,
-      "time_ms": 18046
+      "time_ms": 31062
     },
     {
       "participants": 50,
@@ -5192,7 +5194,7 @@
       "nodes": 1000,
       "backtracks": 825,
       "finished": false,
-      "time_ms": 109
+      "time_ms": 125
     },
     {
       "participants": 50,
@@ -5202,7 +5204,7 @@
       "nodes": 10000,
       "backtracks": 9840,
       "finished": false,
-      "time_ms": 515
+      "time_ms": 875
     },
     {
       "participants": 50,
@@ -5212,7 +5214,7 @@
       "nodes": 100000,
       "backtracks": 99840,
       "finished": false,
-      "time_ms": 5014
+      "time_ms": 9610
     },
     {
       "participants": 50,
@@ -5222,7 +5224,7 @@
       "nodes": 1000000,
       "backtracks": 999840,
       "finished": false,
-      "time_ms": 49829
+      "time_ms": 93250
     },
     {
       "participants": 100,
@@ -5232,7 +5234,7 @@
       "nodes": 1000,
       "backtracks": 629,
       "finished": false,
-      "time_ms": 389
+      "time_ms": 406
     },
     {
       "participants": 100,
@@ -5242,7 +5244,7 @@
       "nodes": 10000,
       "backtracks": 9657,
       "finished": false,
-      "time_ms": 1000
+      "time_ms": 1468
     },
     {
       "participants": 100,
@@ -5252,7 +5254,7 @@
       "nodes": 100000,
       "backtracks": 99657,
       "finished": false,
-      "time_ms": 8484
+      "time_ms": 14562
     },
     {
       "participants": 100,
@@ -5262,7 +5264,7 @@
       "nodes": 1000000,
       "backtracks": 999657,
       "finished": false,
-      "time_ms": 83219
+      "time_ms": 144577
     }
   ],
   "robustness": [
@@ -5281,18 +5283,18 @@
         10
       ],
       "metrics": {
-        "planned_mean": 30.7,
-        "planned_std": 10.296115772464876,
-        "unplanned_mean": 25.3,
-        "unplanned_std": 10.119782606360673,
-        "score_mean": 12.05,
-        "score_std": 9.935919685665741,
-        "nodes_mean": 18106.5,
-        "nodes_std": 5680.5,
-        "time_ms_mean": 491.5,
-        "time_ms_std": 362.3893624266584,
+        "planned_mean": 30.8,
+        "planned_std": 10.361467077590895,
+        "unplanned_mean": 25.2,
+        "unplanned_std": 10.146920715172659,
+        "score_mean": 13.3,
+        "score_std": 10.524257693538296,
+        "nodes_mean": 15064.8,
+        "nodes_std": 7613.947672528358,
+        "time_ms_mean": 785.6,
+        "time_ms_std": 559.0299097543888,
         "runs": 10,
-        "finished": 1
+        "finished": 3
       },
       "runs": [
         {
@@ -5302,16 +5304,16 @@
           "score": 2.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 545
+          "time_ms": 1063
         },
         {
           "seed": 2,
           "planned": 23,
           "unplanned": 37,
-          "score": 2.0,
+          "score": 5.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 297
+          "time_ms": 875
         },
         {
           "seed": 3,
@@ -5320,7 +5322,7 @@
           "score": 3.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 406
+          "time_ms": 656
         },
         {
           "seed": 4,
@@ -5329,34 +5331,34 @@
           "score": 2.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 264
+          "time_ms": 468
         },
         {
           "seed": 5,
-          "planned": 37,
-          "unplanned": 23,
-          "score": 29.0,
+          "planned": 38,
+          "unplanned": 22,
+          "score": 30.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1219
+          "time_ms": 1827
         },
         {
           "seed": 6,
           "planned": 28,
           "unplanned": 22,
-          "score": 20.0,
-          "nodes": 20000,
-          "finished": false,
-          "time_ms": 265
+          "score": 26.0,
+          "nodes": 3754,
+          "finished": true,
+          "time_ms": 172
         },
         {
           "seed": 7,
           "planned": 40,
           "unplanned": 20,
-          "score": 15.0,
-          "nodes": 20000,
-          "finished": false,
-          "time_ms": 295
+          "score": 17.5,
+          "nodes": 5829,
+          "finished": true,
+          "time_ms": 281
         },
         {
           "seed": 8,
@@ -5365,7 +5367,7 @@
           "score": 6.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 485
+          "time_ms": 875
         },
         {
           "seed": 9,
@@ -5374,7 +5376,7 @@
           "score": 15.5,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1109
+          "time_ms": 1593
         },
         {
           "seed": 10,
@@ -5383,7 +5385,7 @@
           "score": 26.0,
           "nodes": 1065,
           "finished": true,
-          "time_ms": 30
+          "time_ms": 46
         }
       ]
     },
@@ -5406,14 +5408,14 @@
         "planned_std": 27.352513595646013,
         "unplanned_mean": 122.8,
         "unplanned_std": 40.65907032877166,
-        "score_mean": 55.65,
-        "score_std": 52.72193566249251,
-        "nodes_mean": 20000.0,
-        "nodes_std": 0.0,
-        "time_ms_mean": 1513.8,
-        "time_ms_std": 1516.8423649146935,
+        "score_mean": 58.05,
+        "score_std": 55.5159661719041,
+        "nodes_mean": 19357.9,
+        "nodes_std": 1926.3,
+        "time_ms_mean": 2223.1,
+        "time_ms_std": 1209.6360155021841,
         "runs": 10,
-        "finished": 0
+        "finished": 1
       },
       "runs": [
         {
@@ -5423,7 +5425,7 @@
           "score": 22.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1063
+          "time_ms": 1906
         },
         {
           "seed": 2,
@@ -5432,7 +5434,7 @@
           "score": 3.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1094
+          "time_ms": 1483
         },
         {
           "seed": 3,
@@ -5441,7 +5443,7 @@
           "score": 6.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 860
+          "time_ms": 1469
         },
         {
           "seed": 4,
@@ -5450,7 +5452,7 @@
           "score": 1.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 546
+          "time_ms": 889
         },
         {
           "seed": 5,
@@ -5459,25 +5461,25 @@
           "score": 127.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 5639
+          "time_ms": 5000
         },
         {
           "seed": 6,
           "planned": 153,
           "unplanned": 97,
-          "score": 127.0,
+          "score": 140.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 750
+          "time_ms": 2250
         },
         {
           "seed": 7,
           "planned": 199,
           "unplanned": 101,
-          "score": 83.5,
+          "score": 89.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 969
+          "time_ms": 2313
         },
         {
           "seed": 8,
@@ -5486,25 +5488,25 @@
           "score": 4.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 780
+          "time_ms": 1156
         },
         {
           "seed": 9,
           "planned": 140,
           "unplanned": 160,
-          "score": 58.0,
+          "score": 58.5,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 2890
+          "time_ms": 3859
         },
         {
           "seed": 10,
           "planned": 142,
           "unplanned": 58,
-          "score": 125.0,
-          "nodes": 20000,
-          "finished": false,
-          "time_ms": 547
+          "score": 130.0,
+          "nodes": 13579,
+          "finished": true,
+          "time_ms": 1906
         }
       ]
     },
@@ -5527,12 +5529,12 @@
         "planned_std": 60.13617879446615,
         "unplanned_mean": 250.2,
         "unplanned_std": 88.29699881649432,
-        "score_mean": 105.8,
-        "score_std": 105.95145114626793,
+        "score_mean": 108.75,
+        "score_std": 108.1714495604085,
         "nodes_mean": 20000.0,
         "nodes_std": 0.0,
-        "time_ms_mean": 2009.1,
-        "time_ms_std": 880.8843794732655,
+        "time_ms_mean": 3831.0,
+        "time_ms_std": 1774.679069578497,
         "runs": 10,
         "finished": 0
       },
@@ -5544,16 +5546,16 @@
           "score": 20.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1796
+          "time_ms": 2750
         },
         {
           "seed": 2,
           "planned": 168,
           "unplanned": 432,
-          "score": 2.0,
+          "score": 5.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1562
+          "time_ms": 8016
         },
         {
           "seed": 3,
@@ -5562,16 +5564,16 @@
           "score": 5.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1531
+          "time_ms": 1953
         },
         {
           "seed": 4,
           "planned": 240,
           "unplanned": 260,
-          "score": 5.0,
+          "score": 7.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1297
+          "time_ms": 2797
         },
         {
           "seed": 5,
@@ -5580,25 +5582,25 @@
           "score": 268.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 3187
+          "time_ms": 4608
         },
         {
           "seed": 6,
           "planned": 280,
           "unplanned": 220,
-          "score": 237.0,
+          "score": 248.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1469
+          "time_ms": 3562
         },
         {
           "seed": 7,
           "planned": 367,
           "unplanned": 233,
-          "score": 153.5,
+          "score": 159.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 2046
+          "time_ms": 3656
         },
         {
           "seed": 8,
@@ -5607,7 +5609,7 @@
           "score": 13.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1750
+          "time_ms": 2421
         },
         {
           "seed": 9,
@@ -5616,16 +5618,16 @@
           "score": 109.5,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 4141
+          "time_ms": 5875
         },
         {
           "seed": 10,
           "planned": 297,
           "unplanned": 103,
-          "score": 245.0,
+          "score": 253.0,
           "nodes": 20000,
           "finished": false,
-          "time_ms": 1312
+          "time_ms": 2672
         }
       ]
     }
@@ -5642,7 +5644,7 @@
           "nodes": 20000,
           "backtracks": 171772,
           "finished": false,
-          "time_ms": 280
+          "time_ms": 327
         },
         {
           "seed": 2,
@@ -5651,7 +5653,7 @@
           "nodes": 20000,
           "backtracks": 230871,
           "finished": false,
-          "time_ms": 234
+          "time_ms": 266
         },
         {
           "seed": 3,
@@ -5660,7 +5662,7 @@
           "nodes": 20000,
           "backtracks": 242213,
           "finished": false,
-          "time_ms": 375
+          "time_ms": 406
         },
         {
           "seed": 4,
@@ -5678,7 +5680,7 @@
           "nodes": 20000,
           "backtracks": 85234,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 233
         }
       ],
       "metrics": {
@@ -5688,7 +5690,7 @@
         "nodes_mean": 16018.6,
         "backtracks_mean": 146084.0,
         "finished": 1,
-        "time_ms_mean": 221.6
+        "time_ms_mean": 246.4
       }
     },
     {
@@ -5711,7 +5713,7 @@
           "nodes": 20000,
           "backtracks": 19972,
           "finished": false,
-          "time_ms": 109
+          "time_ms": 125
         },
         {
           "seed": 3,
@@ -5720,7 +5722,7 @@
           "nodes": 20000,
           "backtracks": 19964,
           "finished": false,
-          "time_ms": 110
+          "time_ms": 125
         },
         {
           "seed": 4,
@@ -5738,7 +5740,7 @@
           "nodes": 20000,
           "backtracks": 19974,
           "finished": false,
-          "time_ms": 139
+          "time_ms": 156
         }
       ],
       "metrics": {
@@ -5748,7 +5750,7 @@
         "nodes_mean": 16018.6,
         "backtracks_mean": 15994.6,
         "finished": 1,
-        "time_ms_mean": 96.6
+        "time_ms_mean": 106.2
       }
     },
     {
@@ -5762,7 +5764,7 @@
           "nodes": 20000,
           "backtracks": 19971,
           "finished": false,
-          "time_ms": 156
+          "time_ms": 171
         },
         {
           "seed": 2,
@@ -5771,7 +5773,7 @@
           "nodes": 20000,
           "backtracks": 19974,
           "finished": false,
-          "time_ms": 125
+          "time_ms": 156
         },
         {
           "seed": 3,
@@ -5780,7 +5782,7 @@
           "nodes": 20000,
           "backtracks": 19964,
           "finished": false,
-          "time_ms": 170
+          "time_ms": 172
         },
         {
           "seed": 4,
@@ -5798,7 +5800,7 @@
           "nodes": 20000,
           "backtracks": 19975,
           "finished": false,
-          "time_ms": 141
+          "time_ms": 140
         }
       ],
       "metrics": {
@@ -5808,7 +5810,7 @@
         "nodes_mean": 16018.6,
         "backtracks_mean": 15995.2,
         "finished": 1,
-        "time_ms_mean": 118.4
+        "time_ms_mean": 127.8
       }
     },
     {
@@ -5822,7 +5824,7 @@
           "nodes": 20000,
           "backtracks": 19972,
           "finished": false,
-          "time_ms": 202
+          "time_ms": 218
         },
         {
           "seed": 2,
@@ -5831,7 +5833,7 @@
           "nodes": 20000,
           "backtracks": 19972,
           "finished": false,
-          "time_ms": 155
+          "time_ms": 203
         },
         {
           "seed": 3,
@@ -5840,7 +5842,7 @@
           "nodes": 20000,
           "backtracks": 19964,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 233
         },
         {
           "seed": 4,
@@ -5858,7 +5860,7 @@
           "nodes": 20000,
           "backtracks": 19974,
           "finished": false,
-          "time_ms": 188
+          "time_ms": 218
         }
       ],
       "metrics": {
@@ -5868,7 +5870,7 @@
         "nodes_mean": 16018.6,
         "backtracks_mean": 15994.8,
         "finished": 1,
-        "time_ms_mean": 152.8
+        "time_ms_mean": 174.4
       }
     },
     {
@@ -5882,7 +5884,7 @@
           "nodes": 20000,
           "backtracks": 19972,
           "finished": false,
-          "time_ms": 202
+          "time_ms": 218
         },
         {
           "seed": 2,
@@ -5891,7 +5893,7 @@
           "nodes": 20000,
           "backtracks": 19972,
           "finished": false,
-          "time_ms": 156
+          "time_ms": 187
         },
         {
           "seed": 3,
@@ -5900,7 +5902,7 @@
           "nodes": 20000,
           "backtracks": 19964,
           "finished": false,
-          "time_ms": 218
+          "time_ms": 250
         },
         {
           "seed": 4,
@@ -5918,7 +5920,7 @@
           "nodes": 20000,
           "backtracks": 19974,
           "finished": false,
-          "time_ms": 187
+          "time_ms": 203
         }
       ],
       "metrics": {
@@ -5928,7 +5930,7 @@
         "nodes_mean": 16018.6,
         "backtracks_mean": 15994.8,
         "finished": 1,
-        "time_ms_mean": 152.6
+        "time_ms_mean": 171.6
       }
     },
     {
@@ -5942,7 +5944,7 @@
           "nodes": 20000,
           "backtracks": 19988,
           "finished": false,
-          "time_ms": 765
+          "time_ms": 827
         },
         {
           "seed": 2,
@@ -5951,7 +5953,7 @@
           "nodes": 20000,
           "backtracks": 19974,
           "finished": false,
-          "time_ms": 250
+          "time_ms": 297
         },
         {
           "seed": 3,
@@ -5960,7 +5962,7 @@
           "nodes": 20000,
           "backtracks": 19965,
           "finished": false,
-          "time_ms": 594
+          "time_ms": 640
         },
         {
           "seed": 4,
@@ -5978,7 +5980,7 @@
           "nodes": 6193,
           "backtracks": 6192,
           "finished": true,
-          "time_ms": 264
+          "time_ms": 297
         }
       ],
       "metrics": {
@@ -5988,7 +5990,67 @@
         "nodes_mean": 13242.4,
         "backtracks_mean": 13227.4,
         "finished": 2,
-        "time_ms_mean": 374.6
+        "time_ms_mean": 412.2
+      }
+    },
+    {
+      "participants": 6,
+      "variant": "+ AC-3 conflict bound",
+      "runs": [
+        {
+          "seed": 1,
+          "planned": 25,
+          "score": 9.0,
+          "nodes": 20000,
+          "backtracks": 19989,
+          "finished": false,
+          "time_ms": 1360
+        },
+        {
+          "seed": 2,
+          "planned": 16,
+          "score": 3.0,
+          "nodes": 20000,
+          "backtracks": 19975,
+          "finished": false,
+          "time_ms": 546
+        },
+        {
+          "seed": 3,
+          "planned": 25,
+          "score": 3.0,
+          "nodes": 20000,
+          "backtracks": 19966,
+          "finished": false,
+          "time_ms": 828
+        },
+        {
+          "seed": 4,
+          "planned": 2,
+          "score": 0.0,
+          "nodes": 1,
+          "backtracks": 0,
+          "finished": true,
+          "time_ms": 0
+        },
+        {
+          "seed": 5,
+          "planned": 23,
+          "score": 20.0,
+          "nodes": 3742,
+          "backtracks": 3741,
+          "finished": true,
+          "time_ms": 233
+        }
+      ],
+      "metrics": {
+        "runs": 5,
+        "planned_mean": 18.2,
+        "score_mean": 7.0,
+        "nodes_mean": 12748.6,
+        "backtracks_mean": 12734.2,
+        "finished": 2,
+        "time_ms_mean": 593.4
       }
     },
     {
@@ -6002,7 +6064,7 @@
           "nodes": 20000,
           "backtracks": 268218,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 217
         },
         {
           "seed": 2,
@@ -6011,7 +6073,7 @@
           "nodes": 20000,
           "backtracks": 108490,
           "finished": false,
-          "time_ms": 108
+          "time_ms": 141
         },
         {
           "seed": 3,
@@ -6020,7 +6082,7 @@
           "nodes": 20000,
           "backtracks": 171073,
           "finished": false,
-          "time_ms": 454
+          "time_ms": 516
         },
         {
           "seed": 4,
@@ -6029,7 +6091,7 @@
           "nodes": 20000,
           "backtracks": 25813,
           "finished": false,
-          "time_ms": 78
+          "time_ms": 77
         },
         {
           "seed": 5,
@@ -6038,7 +6100,7 @@
           "nodes": 20000,
           "backtracks": 261299,
           "finished": false,
-          "time_ms": 655
+          "time_ms": 718
         }
       ],
       "metrics": {
@@ -6048,7 +6110,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 166978.6,
         "finished": 0,
-        "time_ms_mean": 302.8
+        "time_ms_mean": 333.8
       }
     },
     {
@@ -6062,7 +6124,7 @@
           "nodes": 20000,
           "backtracks": 19951,
           "finished": false,
-          "time_ms": 140
+          "time_ms": 156
         },
         {
           "seed": 2,
@@ -6071,7 +6133,7 @@
           "nodes": 20000,
           "backtracks": 19957,
           "finished": false,
-          "time_ms": 93
+          "time_ms": 109
         },
         {
           "seed": 3,
@@ -6080,7 +6142,7 @@
           "nodes": 20000,
           "backtracks": 19946,
           "finished": false,
-          "time_ms": 125
+          "time_ms": 140
         },
         {
           "seed": 4,
@@ -6089,7 +6151,7 @@
           "nodes": 20000,
           "backtracks": 19988,
           "finished": false,
-          "time_ms": 94
+          "time_ms": 109
         },
         {
           "seed": 5,
@@ -6098,7 +6160,7 @@
           "nodes": 20000,
           "backtracks": 19955,
           "finished": false,
-          "time_ms": 108
+          "time_ms": 125
         }
       ],
       "metrics": {
@@ -6108,7 +6170,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19959.4,
         "finished": 0,
-        "time_ms_mean": 112.0
+        "time_ms_mean": 127.8
       }
     },
     {
@@ -6122,7 +6184,7 @@
           "nodes": 20000,
           "backtracks": 19950,
           "finished": false,
-          "time_ms": 204
+          "time_ms": 218
         },
         {
           "seed": 2,
@@ -6131,7 +6193,7 @@
           "nodes": 20000,
           "backtracks": 19954,
           "finished": false,
-          "time_ms": 155
+          "time_ms": 171
         },
         {
           "seed": 3,
@@ -6140,7 +6202,7 @@
           "nodes": 20000,
           "backtracks": 19946,
           "finished": false,
-          "time_ms": 156
+          "time_ms": 172
         },
         {
           "seed": 4,
@@ -6149,7 +6211,7 @@
           "nodes": 20000,
           "backtracks": 19988,
           "finished": false,
-          "time_ms": 108
+          "time_ms": 125
         },
         {
           "seed": 5,
@@ -6158,7 +6220,7 @@
           "nodes": 20000,
           "backtracks": 19954,
           "finished": false,
-          "time_ms": 172
+          "time_ms": 171
         }
       ],
       "metrics": {
@@ -6168,7 +6230,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19958.4,
         "finished": 0,
-        "time_ms_mean": 159.0
+        "time_ms_mean": 171.4
       }
     },
     {
@@ -6182,7 +6244,7 @@
           "nodes": 20000,
           "backtracks": 19952,
           "finished": false,
-          "time_ms": 235
+          "time_ms": 233
         },
         {
           "seed": 2,
@@ -6191,7 +6253,7 @@
           "nodes": 20000,
           "backtracks": 19954,
           "finished": false,
-          "time_ms": 186
+          "time_ms": 203
         },
         {
           "seed": 3,
@@ -6200,7 +6262,7 @@
           "nodes": 20000,
           "backtracks": 19946,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 235
         },
         {
           "seed": 4,
@@ -6209,7 +6271,7 @@
           "nodes": 20000,
           "backtracks": 19988,
           "finished": false,
-          "time_ms": 140
+          "time_ms": 139
         },
         {
           "seed": 5,
@@ -6218,7 +6280,7 @@
           "nodes": 20000,
           "backtracks": 19955,
           "finished": false,
-          "time_ms": 218
+          "time_ms": 250
         }
       ],
       "metrics": {
@@ -6228,7 +6290,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19959.0,
         "finished": 0,
-        "time_ms_mean": 199.6
+        "time_ms_mean": 212.0
       }
     },
     {
@@ -6242,7 +6304,7 @@
           "nodes": 20000,
           "backtracks": 19952,
           "finished": false,
-          "time_ms": 234
+          "time_ms": 266
         },
         {
           "seed": 2,
@@ -6251,7 +6313,7 @@
           "nodes": 20000,
           "backtracks": 19954,
           "finished": false,
-          "time_ms": 202
+          "time_ms": 218
         },
         {
           "seed": 3,
@@ -6260,7 +6322,7 @@
           "nodes": 20000,
           "backtracks": 19946,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 250
         },
         {
           "seed": 4,
@@ -6269,7 +6331,7 @@
           "nodes": 20000,
           "backtracks": 19988,
           "finished": false,
-          "time_ms": 140
+          "time_ms": 156
         },
         {
           "seed": 5,
@@ -6278,7 +6340,7 @@
           "nodes": 20000,
           "backtracks": 19955,
           "finished": false,
-          "time_ms": 219
+          "time_ms": 281
         }
       ],
       "metrics": {
@@ -6288,7 +6350,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19959.0,
         "finished": 0,
-        "time_ms_mean": 202.8
+        "time_ms_mean": 234.2
       }
     },
     {
@@ -6302,7 +6364,7 @@
           "nodes": 20000,
           "backtracks": 19959,
           "finished": false,
-          "time_ms": 562
+          "time_ms": 625
         },
         {
           "seed": 2,
@@ -6311,7 +6373,7 @@
           "nodes": 20000,
           "backtracks": 19955,
           "finished": false,
-          "time_ms": 312
+          "time_ms": 343
         },
         {
           "seed": 3,
@@ -6320,7 +6382,7 @@
           "nodes": 20000,
           "backtracks": 19948,
           "finished": false,
-          "time_ms": 420
+          "time_ms": 436
         },
         {
           "seed": 4,
@@ -6329,7 +6391,7 @@
           "nodes": 20000,
           "backtracks": 19990,
           "finished": false,
-          "time_ms": 266
+          "time_ms": 328
         },
         {
           "seed": 5,
@@ -6338,7 +6400,7 @@
           "nodes": 20000,
           "backtracks": 19981,
           "finished": false,
-          "time_ms": 1233
+          "time_ms": 1343
         }
       ],
       "metrics": {
@@ -6348,7 +6410,67 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19966.6,
         "finished": 0,
-        "time_ms_mean": 558.6
+        "time_ms_mean": 615.0
+      }
+    },
+    {
+      "participants": 10,
+      "variant": "+ AC-3 conflict bound",
+      "runs": [
+        {
+          "seed": 1,
+          "planned": 46,
+          "score": 2.0,
+          "nodes": 20000,
+          "backtracks": 19960,
+          "finished": false,
+          "time_ms": 1077
+        },
+        {
+          "seed": 2,
+          "planned": 23,
+          "score": 5.0,
+          "nodes": 20000,
+          "backtracks": 19963,
+          "finished": false,
+          "time_ms": 891
+        },
+        {
+          "seed": 3,
+          "planned": 27,
+          "score": 3.0,
+          "nodes": 20000,
+          "backtracks": 19948,
+          "finished": false,
+          "time_ms": 656
+        },
+        {
+          "seed": 4,
+          "planned": 9,
+          "score": 2.0,
+          "nodes": 20000,
+          "backtracks": 19990,
+          "finished": false,
+          "time_ms": 468
+        },
+        {
+          "seed": 5,
+          "planned": 38,
+          "score": 30.0,
+          "nodes": 20000,
+          "backtracks": 19982,
+          "finished": false,
+          "time_ms": 1875
+        }
+      ],
+      "metrics": {
+        "runs": 5,
+        "planned_mean": 28.6,
+        "score_mean": 8.4,
+        "nodes_mean": 20000.0,
+        "backtracks_mean": 19968.6,
+        "finished": 0,
+        "time_ms_mean": 993.4
       }
     },
     {
@@ -6362,7 +6484,7 @@
           "nodes": 20000,
           "backtracks": 75157,
           "finished": false,
-          "time_ms": 891
+          "time_ms": 968
         },
         {
           "seed": 2,
@@ -6371,7 +6493,7 @@
           "nodes": 20000,
           "backtracks": 597827,
           "finished": false,
-          "time_ms": 593
+          "time_ms": 672
         },
         {
           "seed": 3,
@@ -6380,7 +6502,7 @@
           "nodes": 20000,
           "backtracks": 156158,
           "finished": false,
-          "time_ms": 2594
+          "time_ms": 2858
         },
         {
           "seed": 4,
@@ -6389,7 +6511,7 @@
           "nodes": 20000,
           "backtracks": 537825,
           "finished": false,
-          "time_ms": 639
+          "time_ms": 687
         },
         {
           "seed": 5,
@@ -6398,7 +6520,7 @@
           "nodes": 20000,
           "backtracks": 268741,
           "finished": false,
-          "time_ms": 4860
+          "time_ms": 5281
         }
       ],
       "metrics": {
@@ -6408,7 +6530,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 327141.6,
         "finished": 0,
-        "time_ms_mean": 1915.4
+        "time_ms_mean": 2093.2
       }
     },
     {
@@ -6422,7 +6544,7 @@
           "nodes": 20000,
           "backtracks": 19622,
           "finished": false,
-          "time_ms": 468
+          "time_ms": 500
         },
         {
           "seed": 2,
@@ -6431,7 +6553,7 @@
           "nodes": 20000,
           "backtracks": 19560,
           "finished": false,
-          "time_ms": 327
+          "time_ms": 360
         },
         {
           "seed": 3,
@@ -6440,7 +6562,7 @@
           "nodes": 20000,
           "backtracks": 19583,
           "finished": false,
-          "time_ms": 610
+          "time_ms": 656
         },
         {
           "seed": 4,
@@ -6449,7 +6571,7 @@
           "nodes": 20000,
           "backtracks": 19688,
           "finished": false,
-          "time_ms": 297
+          "time_ms": 311
         },
         {
           "seed": 5,
@@ -6458,7 +6580,7 @@
           "nodes": 20000,
           "backtracks": 19578,
           "finished": false,
-          "time_ms": 592
+          "time_ms": 641
         }
       ],
       "metrics": {
@@ -6468,7 +6590,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19606.2,
         "finished": 0,
-        "time_ms_mean": 458.8
+        "time_ms_mean": 493.6
       }
     },
     {
@@ -6482,7 +6604,7 @@
           "nodes": 20000,
           "backtracks": 19622,
           "finished": false,
-          "time_ms": 812
+          "time_ms": 875
         },
         {
           "seed": 2,
@@ -6491,7 +6613,7 @@
           "nodes": 20000,
           "backtracks": 19581,
           "finished": false,
-          "time_ms": 468
+          "time_ms": 516
         },
         {
           "seed": 3,
@@ -6500,7 +6622,7 @@
           "nodes": 20000,
           "backtracks": 19583,
           "finished": false,
-          "time_ms": 781
+          "time_ms": 858
         },
         {
           "seed": 4,
@@ -6509,7 +6631,7 @@
           "nodes": 20000,
           "backtracks": 19677,
           "finished": false,
-          "time_ms": 609
+          "time_ms": 671
         },
         {
           "seed": 5,
@@ -6518,7 +6640,7 @@
           "nodes": 20000,
           "backtracks": 19578,
           "finished": false,
-          "time_ms": 1000
+          "time_ms": 1109
         }
       ],
       "metrics": {
@@ -6528,7 +6650,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19608.2,
         "finished": 0,
-        "time_ms_mean": 734.0
+        "time_ms_mean": 805.8
       }
     },
     {
@@ -6542,7 +6664,7 @@
           "nodes": 20000,
           "backtracks": 19622,
           "finished": false,
-          "time_ms": 1250
+          "time_ms": 1343
         },
         {
           "seed": 2,
@@ -6551,7 +6673,7 @@
           "nodes": 20000,
           "backtracks": 19565,
           "finished": false,
-          "time_ms": 625
+          "time_ms": 641
         },
         {
           "seed": 3,
@@ -6569,7 +6691,7 @@
           "nodes": 20000,
           "backtracks": 19676,
           "finished": false,
-          "time_ms": 750
+          "time_ms": 812
         },
         {
           "seed": 5,
@@ -6578,7 +6700,7 @@
           "nodes": 20000,
           "backtracks": 19578,
           "finished": false,
-          "time_ms": 1594
+          "time_ms": 1639
         }
       ],
       "metrics": {
@@ -6588,7 +6710,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19604.8,
         "finished": 0,
-        "time_ms_mean": 1093.8
+        "time_ms_mean": 1137.0
       }
     },
     {
@@ -6602,7 +6724,7 @@
           "nodes": 20000,
           "backtracks": 19622,
           "finished": false,
-          "time_ms": 1344
+          "time_ms": 1343
         },
         {
           "seed": 2,
@@ -6620,7 +6742,7 @@
           "nodes": 20000,
           "backtracks": 19583,
           "finished": false,
-          "time_ms": 1234
+          "time_ms": 1218
         },
         {
           "seed": 4,
@@ -6629,7 +6751,7 @@
           "nodes": 20000,
           "backtracks": 19676,
           "finished": false,
-          "time_ms": 750
+          "time_ms": 812
         },
         {
           "seed": 5,
@@ -6638,7 +6760,7 @@
           "nodes": 20000,
           "backtracks": 19578,
           "finished": false,
-          "time_ms": 1530
+          "time_ms": 1625
         }
       ],
       "metrics": {
@@ -6648,7 +6770,7 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19604.8,
         "finished": 0,
-        "time_ms_mean": 1096.6
+        "time_ms_mean": 1124.6
       }
     },
     {
@@ -6662,7 +6784,7 @@
           "nodes": 20000,
           "backtracks": 19648,
           "finished": false,
-          "time_ms": 1797
+          "time_ms": 1968
         },
         {
           "seed": 2,
@@ -6671,7 +6793,7 @@
           "nodes": 20000,
           "backtracks": 19581,
           "finished": false,
-          "time_ms": 1577
+          "time_ms": 1687
         },
         {
           "seed": 3,
@@ -6680,7 +6802,7 @@
           "nodes": 20000,
           "backtracks": 19586,
           "finished": false,
-          "time_ms": 1530
+          "time_ms": 1656
         },
         {
           "seed": 4,
@@ -6689,7 +6811,7 @@
           "nodes": 20000,
           "backtracks": 19679,
           "finished": false,
-          "time_ms": 1265
+          "time_ms": 1327
         },
         {
           "seed": 5,
@@ -6698,7 +6820,7 @@
           "nodes": 20000,
           "backtracks": 19636,
           "finished": false,
-          "time_ms": 3171
+          "time_ms": 3406
         }
       ],
       "metrics": {
@@ -6708,7 +6830,67 @@
         "nodes_mean": 20000.0,
         "backtracks_mean": 19626.0,
         "finished": 0,
-        "time_ms_mean": 1868.0
+        "time_ms_mean": 2008.8
+      }
+    },
+    {
+      "participants": 100,
+      "variant": "+ AC-3 conflict bound",
+      "runs": [
+        {
+          "seed": 1,
+          "planned": 356,
+          "score": 20.0,
+          "nodes": 20000,
+          "backtracks": 19648,
+          "finished": false,
+          "time_ms": 2860
+        },
+        {
+          "seed": 2,
+          "planned": 168,
+          "score": 5.0,
+          "nodes": 20000,
+          "backtracks": 19624,
+          "finished": false,
+          "time_ms": 8108
+        },
+        {
+          "seed": 3,
+          "planned": 284,
+          "score": 5.0,
+          "nodes": 20000,
+          "backtracks": 19586,
+          "finished": false,
+          "time_ms": 2031
+        },
+        {
+          "seed": 4,
+          "planned": 240,
+          "score": 7.0,
+          "nodes": 20000,
+          "backtracks": 19694,
+          "finished": false,
+          "time_ms": 2562
+        },
+        {
+          "seed": 5,
+          "planned": 345,
+          "score": 268.0,
+          "nodes": 20000,
+          "backtracks": 19637,
+          "finished": false,
+          "time_ms": 4391
+        }
+      ],
+      "metrics": {
+        "runs": 5,
+        "planned_mean": 278.6,
+        "score_mean": 61.0,
+        "nodes_mean": 20000.0,
+        "backtracks_mean": 19637.8,
+        "finished": 0,
+        "time_ms_mean": 3990.4
       }
     }
   ],
@@ -6738,5 +6920,187 @@
       "finished": false
     },
     "combined_independent_peak": 50
-  }
+  },
+  "receptivity": [
+    {
+      "participants": 10,
+      "mode": "R off",
+      "receptivity_on": false,
+      "total_planned": 238,
+      "total_answered": 121,
+      "mean_expected_answer_rate": 0.45183336031659105,
+      "share_answered": 0.5084033613445378,
+      "mean_daily_score": 22.428571428571427,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.44711548852010385,
+        0.4320205844062669,
+        0.4538938956805735,
+        0.44049371376749125,
+        0.472160483613006,
+        0.4780051602217299,
+        0.44283087427857026
+      ],
+      "daily_answered_shares": [
+        0.5789473684210527,
+        0.4411764705882353,
+        0.4230769230769231,
+        0.5405405405405406,
+        0.5666666666666667,
+        0.5277777777777778,
+        0.4594594594594595
+      ]
+    },
+    {
+      "participants": 10,
+      "mode": "R on",
+      "receptivity_on": true,
+      "total_planned": 238,
+      "total_answered": 126,
+      "mean_expected_answer_rate": 0.45829156200181154,
+      "share_answered": 0.5294117647058824,
+      "mean_daily_score": 25.046739529144993,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.44711548852010385,
+        0.4320205844062669,
+        0.4870219772285307,
+        0.44049371376749125,
+        0.472160483613006,
+        0.4967752124671631,
+        0.44283087427857026
+      ],
+      "daily_answered_shares": [
+        0.5789473684210527,
+        0.4411764705882353,
+        0.46153846153846156,
+        0.5405405405405406,
+        0.5666666666666667,
+        0.6388888888888888,
+        0.4594594594594595
+      ]
+    },
+    {
+      "participants": 50,
+      "mode": "R off",
+      "receptivity_on": false,
+      "total_planned": 1089,
+      "total_answered": 554,
+      "mean_expected_answer_rate": 0.49802022299198495,
+      "share_answered": 0.5087235996326905,
+      "mean_daily_score": 96.14285714285714,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.5021405569285573,
+        0.5166564393271855,
+        0.4905907391051659,
+        0.4886376901376221,
+        0.5032846442493092,
+        0.49743063474416005,
+        0.4889132507608299
+      ],
+      "daily_answered_shares": [
+        0.535031847133758,
+        0.5302013422818792,
+        0.46153846153846156,
+        0.453416149068323,
+        0.5608108108108109,
+        0.53125,
+        0.4936708860759494
+      ]
+    },
+    {
+      "participants": 50,
+      "mode": "R on",
+      "receptivity_on": true,
+      "total_planned": 1089,
+      "total_answered": 566,
+      "mean_expected_answer_rate": 0.5102224093864265,
+      "share_answered": 0.519742883379247,
+      "mean_daily_score": 111.00919663028381,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.5021405569285573,
+        0.5183614793355559,
+        0.501878801036228,
+        0.5048321830588152,
+        0.528038748325421,
+        0.5139304634361712,
+        0.5038645102972579
+      ],
+      "daily_answered_shares": [
+        0.535031847133758,
+        0.5369127516778524,
+        0.46794871794871795,
+        0.4658385093167702,
+        0.581081081081081,
+        0.5375,
+        0.5189873417721519
+      ]
+    },
+    {
+      "participants": 100,
+      "mode": "R off",
+      "receptivity_on": false,
+      "total_planned": 2233,
+      "total_answered": 1071,
+      "mean_expected_answer_rate": 0.4764877268324083,
+      "share_answered": 0.47962382445141066,
+      "mean_daily_score": 200.57142857142858,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.46816987045888764,
+        0.4918607190012409,
+        0.47167182848551376,
+        0.46527798830937434,
+        0.4842773935399411,
+        0.48043797286855133,
+        0.4753126054678995
+      ],
+      "daily_answered_shares": [
+        0.463855421686747,
+        0.5,
+        0.4533762057877814,
+        0.4599406528189911,
+        0.5111821086261981,
+        0.5146579804560261,
+        0.4582043343653251
+      ]
+    },
+    {
+      "participants": 100,
+      "mode": "R on",
+      "receptivity_on": true,
+      "total_planned": 2233,
+      "total_answered": 1081,
+      "mean_expected_answer_rate": 0.4827226233173294,
+      "share_answered": 0.48410210479175997,
+      "mean_daily_score": 235.56322132628665,
+      "runs_finished": 0,
+      "runs": 7,
+      "daily_expected_rates": [
+        0.46816987045888764,
+        0.5006962197863327,
+        0.4811121239591686,
+        0.4677115866319826,
+        0.49335266006361383,
+        0.48990259839431655,
+        0.4805177621926838
+      ],
+      "daily_answered_shares": [
+        0.463855421686747,
+        0.5096774193548387,
+        0.45980707395498394,
+        0.456973293768546,
+        0.5143769968051118,
+        0.5244299674267101,
+        0.46439628482972134
+      ]
+    }
+  ]
 }

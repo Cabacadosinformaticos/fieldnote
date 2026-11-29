@@ -193,6 +193,9 @@ PART_MASKS: tuple[int, ...] = tuple(
     indexes_to_mask(index for index in range(SLOTS_PER_DAY) if part_of_slot(index) == part)
     for part in range(4)
 )
+OUTSIDE_PARTS_MASK: int = FULL_SLOT_MASK & ~(
+    PART_MASKS[0] | PART_MASKS[1] | PART_MASKS[2] | PART_MASKS[3]
+)
 
 
 def revise(domains: Sequence[int], gaps: Sequence[int], left: int, right: int) -> tuple[int, int]:
@@ -200,21 +203,153 @@ def revise(domains: Sequence[int], gaps: Sequence[int], left: int, right: int) -
 
     Returns the values removed from ``left`` and the new domain as a pair ``(removed, domain)``
     so the caller can keep the function free of side effects.
+
+    A slot ``s`` in ``left`` has no min-gap support in ``right`` if and only if it is within
+    ``radius = (gap - 1) // SLOT_MINUTES`` slots of *every* slot in ``right``, which holds iff
+    ``hi_right - radius <= s <= lo_right + radius``.
     """
     left_domain = domains[left]
     right_domain = domains[right]
     if left_domain == 0 or right_domain == 0:
         return 0, left_domain
     gap = max(gaps[left], gaps[right])
-    removed = 0
-    remaining = left_domain
-    while remaining:
-        bit = remaining & -remaining
-        slot_index = bit.bit_length() - 1
-        if right_domain & ~forbidden_mask_for_slot(slot_index, gap) == 0:
-            removed |= bit
-        remaining ^= bit
+    if gap <= 0:
+        return 0, left_domain
+    radius = (gap - 1) // SLOT_MINUTES
+    lo_right = (right_domain & -right_domain).bit_length() - 1
+    hi_right = right_domain.bit_length() - 1
+    unsupported = mask_between(hi_right - radius, lo_right + radius)
+    removed = left_domain & unsupported
     return removed, left_domain & ~removed
+
+
+def domains_conflict(left_domain: int, right_domain: int, gap_minutes: int) -> bool:
+    """True when two non-empty domains cannot both be planned under ``gap_minutes``.
+
+    Equivalently, AC-3's ``revise`` empties ``left_domain`` against ``right_domain`` (and
+    symmetrically ``right_domain`` against ``left_domain``): every slot in ``left_domain`` is
+    closer than ``gap_minutes`` to every slot in ``right_domain``.
+    """
+    if gap_minutes <= 0 or left_domain == 0 or right_domain == 0:
+        return False
+    lo_left = (left_domain & -left_domain).bit_length() - 1
+    hi_left = left_domain.bit_length() - 1
+    lo_right = (right_domain & -right_domain).bit_length() - 1
+    hi_right = right_domain.bit_length() - 1
+    return (
+        (hi_left - lo_right) * SLOT_MINUTES < gap_minutes
+        and (hi_right - lo_left) * SLOT_MINUTES < gap_minutes
+    )
+
+
+def conflict_clique_cover_bound(domains: Sequence[int], gaps: Sequence[int]) -> int:
+    """Sound upper bound on simultaneously plannable prompts via greedy clique cover.
+
+    Two unassigned prompts of the same participant share an edge in the conflict graph when
+    :func:`domains_conflict` holds for their current domains and larger minimum gap. Any
+    feasible planned subset is an independent set of this graph, so it can contain at most one
+    prompt from each clique of a clique cover. Therefore the number of cliques is a sound upper
+    bound on the maximum number of prompts that can be planned together.
+    """
+    count = len(domains)
+    if count <= 1:
+        return count
+    bounds: list[tuple[int, int, int]] = []
+    for domain, gap in zip(domains, gaps, strict=True):
+        lo = (domain & -domain).bit_length() - 1
+        hi = domain.bit_length() - 1
+        bounds.append((lo, hi, gap))
+
+    cliques: list[list[tuple[int, int, int]]] = []
+    for item in bounds:
+        lo_a, hi_a, gap_a = item
+        placed = False
+        for clique in cliques:
+            conflicts_all = True
+            for lo_b, hi_b, gap_b in clique:
+                gap = gap_a if gap_a >= gap_b else gap_b
+                if (
+                    gap <= 0
+                    or (hi_a - lo_b) * SLOT_MINUTES >= gap
+                    or (hi_b - lo_a) * SLOT_MINUTES >= gap
+                ):
+                    conflicts_all = False
+                    break
+            if conflicts_all:
+                clique.append(item)
+                placed = True
+                break
+        if not placed:
+            cliques.append([item])
+    return len(cliques)
+
+
+def gap_packing_bound(domains: Sequence[int], gaps: Sequence[int], limit: int) -> int:
+    """Sound upper bound on plannable prompts by greedy left-to-right gap packing.
+
+    For any positive gap threshold ``g``, every planned prompt with ``min_gap_minutes >= g``
+    must lie in the union of their domains with pairwise distance at least ``g`` minutes.
+    Packing earliest feasible slots left to right gives the exact maximum number of mutually
+    ``g``-separated slots in that union (standard interval-scheduling exchange argument), so
+    ``|{i : gap_i < g}| + packed(union_{gap_i >= g} D_i, g)`` is a sound upper bound on total
+    plannable prompts. Taking the minimum over distinct positive gaps tightens mixed-gap sets.
+    """
+    best = min(limit, len(domains))
+    if best <= 1:
+        return best
+    distinct_gaps = {gap for gap in gaps if gap > 0}
+    for threshold in distinct_gaps:
+        union_mask = 0
+        below = 0
+        for domain, gap in zip(domains, gaps, strict=True):
+            if gap >= threshold:
+                union_mask |= domain
+            else:
+                below += 1
+        if below >= best:
+            continue
+        step = (threshold + SLOT_MINUTES - 1) // SLOT_MINUTES
+        packed = 0
+        mask = union_mask
+        while mask and below + packed < best:
+            bit = mask & -mask
+            slot = bit.bit_length() - 1
+            packed += 1
+            mask &= -(1 << (slot + step))
+        if below + packed < best:
+            best = below + packed
+            if best <= 1:
+                return best
+    return best
+
+
+def ac3_has_conflict(domains: Sequence[int], gaps: Sequence[int]) -> bool:
+    """True when AC-3 proves that not all prompts in ``domains`` can be planned together.
+
+    Because AC-3 only removes a slot when it has no compatible support in a peer domain, any
+    assignment that plans *all* prompts in ``domains`` simultaneously preserves its chosen slots
+    through every AC-3 revision and can never empty a domain. Contrapositively, if AC-3 empties
+    any domain, at least one prompt must stay unplanned (⊥).
+    """
+    count = len(domains)
+    if count <= 1:
+        return False
+    max_gap = max(gaps)
+    if max_gap <= 0:
+        return False
+    max_radius = (max_gap - 1) // SLOT_MINUTES
+    # Quick filter: revise(i, j) can only remove values when right's span <= 2 * radius.
+    has_tight = False
+    for domain in domains:
+        lo = (domain & -domain).bit_length() - 1
+        hi = domain.bit_length() - 1
+        if hi - lo <= 2 * max_radius:
+            has_tight = True
+            break
+    if not has_tight:
+        return False
+    work = list(domains)
+    return bool(ac3(work, gaps, range(count)))
 
 
 def ac3(domains: list[int], gaps: Sequence[int], active: Sequence[int]) -> list[int]:
@@ -253,17 +388,22 @@ __all__ = [
     "DAY_PART_START",
     "FULL_SLOT_MASK",
     "MINUTES_PER_DAY",
+    "OUTSIDE_PARTS_MASK",
     "PART_MASKS",
     "SECONDS_PER_DAY",
     "SECONDS_PER_SLOT",
     "SLOT_MINUTES",
     "SLOTS_PER_DAY",
     "ac3",
+    "ac3_has_conflict",
     "availability_slot_indexes",
+    "conflict_clique_cover_bound",
     "distance_mask",
+    "domains_conflict",
     "forbidden_mask_for_minute",
     "forbidden_mask_for_second",
     "forbidden_mask_for_slot",
+    "gap_packing_bound",
     "indexes_to_mask",
     "interval_slot_indexes",
     "mask_between",

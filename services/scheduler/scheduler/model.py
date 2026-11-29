@@ -33,6 +33,14 @@ class ScheduleStyle(StrEnum):
     VARIED = "varied"
 
 
+STYLE_RECEPTIVITY_WEIGHTS: dict[ScheduleStyle, float] = {
+    ScheduleStyle.VARIED: 0.5,
+    ScheduleStyle.BALANCED: 0.5,
+    ScheduleStyle.FIXED: 0.25,
+}
+"""Default weight of the receptivity score term R per schedule style."""
+
+
 class UnplannedReason(StrEnum):
     """The values stored in ``prompt.unplanned_reason`` (FR-35, FR-51)."""
 
@@ -161,6 +169,7 @@ class StudyConfig:
     max_prompts_per_slot: int = 1
     time_zone: tzinfo = UTC
     slot_capacity: int | None = None
+    receptivity_weight: float | None = None
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -171,6 +180,15 @@ class StudyConfig:
             raise ValueError("max_prompts_per_slot must be at least 1")
         if self.slot_capacity is not None and self.slot_capacity < 1:
             raise ValueError("slot_capacity must be at least 1 when set")
+        if self.receptivity_weight is not None and self.receptivity_weight < 0:
+            raise ValueError("receptivity_weight must not be negative")
+
+    @property
+    def effective_receptivity_weight(self) -> float:
+        """The weight of the receptivity term R, defaulting to the style's moderate weight."""
+        if self.receptivity_weight is not None:
+            return self.receptivity_weight
+        return STYLE_RECEPTIVITY_WEIGHTS[self.schedule_style]
 
 
 @dataclass(frozen=True)
@@ -353,6 +371,7 @@ __all__ = [
     "PlannedPrompt",
     "PromptKey",
     "RecentDayParts",
+    "STYLE_RECEPTIVITY_WEIGHTS",
     "ScheduleStyle",
     "StudyConfig",
     "StudyDay",

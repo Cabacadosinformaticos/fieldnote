@@ -36,7 +36,7 @@ from .domains import (
     window_slot_indexes,
 )
 from .evaluate import VARIANT_OPTIONS
-from .generator import DEFAULT_PLAN_DATE, generate_study
+from .generator import DEFAULT_PLAN_DATE, generate_response_probabilities, generate_study
 from .model import (
     Activity,
     AvailabilityInterval,
@@ -44,6 +44,7 @@ from .model import (
     HistoricalPrompt,
     History,
     Participant,
+    PartResponses,
     PlannedPrompt,
     RecentDayParts,
     ScheduleStyle,
@@ -54,11 +55,18 @@ from .model import (
     UnplannedReason,
 )
 from .plan import plan_day
-from .solver import DEFAULT_NODE_LIMIT, SearchOptions, score_plan, style_weights
+from .solver import (
+    DEFAULT_NODE_LIMIT,
+    SearchOptions,
+    response_rates,
+    score_plan,
+    score_weights,
+)
 
 DEFAULT_SEED = 2026
 ACTIVITY_COUNT = 4
 COVERAGE_DAYS = 7
+RECEPTIVITY_DAYS = 7
 QUALITY_SEED = 4242
 QUALITY_STUDIES = 300
 QUICK_QUALITY_STUDIES = 60
@@ -814,7 +822,9 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
     recent: dict[str, set[int]] = {}
     for item in study_day.history.recent_parts:
         recent.setdefault(item.participant_id, set()).update(item.parts)
-    variety_weight, routine_weight = style_weights(study_day.study.schedule_style)
+    variety_weight, routine_weight, receptivity_weight = score_weights(study_day.study)
+    has_responses, rates = response_rates(study_day.history)
+    r_active = receptivity_weight > 0.0 and has_responses
 
     daily: Counter[str] = Counter()
     slots: Counter[int] = Counter()
@@ -852,14 +862,17 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
         equivalent = yesterday.get(
             (variable.participant_id, variable.activity.id, variable.occurrence)
         )
-        if equivalent is None:
-            return 0.0
-        minute = slot_index * SLOT_MINUTES
         value = 0.0
-        if abs(minute - equivalent) >= 60:
-            value += variety_weight
-        if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:
-            value += routine_weight
+        if equivalent is not None:
+            minute = slot_index * SLOT_MINUTES
+            if abs(minute - equivalent) >= 60:
+                value += variety_weight
+            if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:
+                value += routine_weight
+        if r_active:
+            part = part_of_slot(slot_index)
+            rate = rates.get((variable.participant_id, part), 0.5) if part is not None else 0.5
+            value += receptivity_weight * rate
         return value
 
     def gain(variable: _Variable, slot_index: int) -> tuple[float, int | None]:
@@ -903,9 +916,14 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
                         value += variety_weight
                     if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:
                         value += routine_weight
+                part = part_of_slot(slot_index)
+                if r_active:
+                    rate = (
+                        rates.get((variable.participant_id, part), 0.5) if part is not None else 0.5
+                    )
+                    value += receptivity_weight * rate
                 if value > best_prompt:
                     best_prompt = value
-                part = part_of_slot(slot_index)
                 if (
                     part is not None
                     and part not in covered.get(variable.participant_id, set())
@@ -1141,8 +1159,11 @@ def _mean_and_std(runs: Sequence[dict[str, Any]]) -> dict[str, float]:
 
 
 def _ablation_variants() -> tuple[tuple[str, SearchOptions], ...]:
-    """The five variants of ``evaluate.py`` plus branch and bound on top of all of them."""
-    return tuple(VARIANT_OPTIONS) + (("+ branch and bound", SearchOptions()),)
+    """The five variants of ``evaluate.py``, branch and bound, and the AC-3 conflict bound."""
+    return tuple(VARIANT_OPTIONS) + (
+        ("+ branch and bound", SearchOptions(conflict_bound=False)),
+        ("+ AC-3 conflict bound", SearchOptions(conflict_bound=True)),
+    )
 
 
 def run_ablation(config: EvaluationConfig) -> list[dict[str, Any]]:
@@ -1410,6 +1431,177 @@ def run_coverage_sections(config: EvaluationConfig) -> list[dict[str, Any]]:
     return rows
 
 
+@dataclass(frozen=True)
+class ReceptivityMetrics:
+    """Outcome of a multi-day simulation with hidden participant answer probabilities."""
+
+    total_planned: int
+    total_answered: int
+    mean_expected_answer_rate: float
+    share_answered: float
+    mean_daily_score: float
+    runs_finished: int
+    runs: int
+    daily_expected_rates: tuple[float, ...]
+    daily_answered_shares: tuple[float, ...]
+
+
+def run_receptivity_chain(
+    study_day: StudyDay,
+    probabilities: dict[str, tuple[float, float, float, float]],
+    *,
+    seed: int,
+    days: int,
+    node_limit: int,
+    receptivity_on: bool,
+) -> ReceptivityMetrics:
+    """Plan ``days`` consecutive days, draw answers from ``probabilities`` and feed them back.
+
+    Each planned prompt draws its answered outcome from a deterministic common random number
+    keyed by ``(seed, day_offset, participant_id, activity_id, occurrence)``, so turning R on
+    versus off faces the same per-prompt random thresholds. Observed ``(sent, answered)`` counts
+    per ``(participant_id, part)`` accumulate into ``History.responses`` for the next day.
+    """
+    configured = (
+        study_day
+        if receptivity_on
+        else replace(study_day, study=replace(study_day.study, receptivity_weight=0.0))
+    )
+    time_zone = configured.study.time_zone
+    participant_ids = tuple(
+        participant.id for participant in sorted(configured.participants, key=lambda item: item.id)
+    )
+    recent: dict[str, deque[frozenset[int]]] = {
+        participant_id: deque(maxlen=3) for participant_id in participant_ids
+    }
+    for item in configured.history.recent_parts:
+        if item.participant_id in recent:
+            recent[item.participant_id].append(item.parts)
+    response_counts: dict[tuple[str, int], list[int]] = {}
+    previous_planned: tuple[PlannedPrompt, ...] = ()
+
+    total_planned = 0
+    total_answered = 0
+    total_expected = 0.0
+    scores: list[float] = []
+    daily_expected: list[float] = []
+    daily_shares: list[float] = []
+    finished_runs = 0
+
+    for offset in range(days):
+        plan_date = DEFAULT_PLAN_DATE + timedelta(days=offset)
+        if offset == 0:
+            history = configured.history
+        else:
+            history = History(
+                yesterday=tuple(
+                    HistoricalPrompt(
+                        prompt.participant_id,
+                        prompt.activity_id,
+                        prompt.occurrence,
+                        prompt.scheduled_at,
+                    )
+                    for prompt in previous_planned
+                ),
+                recent_parts=tuple(
+                    RecentDayParts(participant_id, _union_parts(recent[participant_id]))
+                    for participant_id in participant_ids
+                ),
+                responses=tuple(
+                    PartResponses(
+                        participant_id=participant_id,
+                        part=part,
+                        sent=sent_count,
+                        answered=answered_count,
+                    )
+                    for (participant_id, part), (sent_count, answered_count) in sorted(
+                        response_counts.items()
+                    )
+                ),
+            )
+        day = replace(configured, plan_date=plan_date, history=history)
+        plan = plan_day(day, seed=seed, node_limit=node_limit)
+        violations = validate_plan(day, plan)
+        if violations.total:
+            raise AssertionError(f"receptivity day {plan_date} has violations: {violations}")
+        if plan.finished:
+            finished_runs += 1
+
+        day_planned = len(plan.planned)
+        day_answered = 0
+        day_expected = 0.0
+        for prompt in plan.planned:
+            slot_index = minute_of_day(prompt.scheduled_at, time_zone) // SLOT_MINUTES
+            part = part_of_slot(slot_index)
+            part_probs = probabilities[prompt.participant_id]
+            prob = part_probs[part] if part is not None else statistics.fmean(part_probs)
+            draw = random.Random(
+                f"{seed}-answer-{offset}-{prompt.participant_id}-"
+                f"{prompt.activity_id}-{prompt.occurrence}"
+            ).random()
+            answered = draw < prob
+            day_expected += prob
+            if answered:
+                day_answered += 1
+            if part is not None:
+                counts = response_counts.setdefault((prompt.participant_id, part), [0, 0])
+                counts[0] += 1
+                if answered:
+                    counts[1] += 1
+
+        total_planned += day_planned
+        total_answered += day_answered
+        total_expected += day_expected
+        daily_expected.append(day_expected / day_planned if day_planned else 0.0)
+        daily_shares.append(day_answered / day_planned if day_planned else 0.0)
+        scores.append(plan.score)
+
+        parts = _parts_by_participant(plan.planned, participant_ids, time_zone)
+        for participant_id in participant_ids:
+            recent[participant_id].append(frozenset(parts[participant_id]))
+        previous_planned = plan.planned
+
+    return ReceptivityMetrics(
+        total_planned=total_planned,
+        total_answered=total_answered,
+        mean_expected_answer_rate=total_expected / total_planned if total_planned else 0.0,
+        share_answered=total_answered / total_planned if total_planned else 0.0,
+        mean_daily_score=statistics.fmean(scores) if scores else 0.0,
+        runs_finished=finished_runs,
+        runs=days,
+        daily_expected_rates=tuple(daily_expected),
+        daily_answered_shares=tuple(daily_shares),
+    )
+
+
+def run_receptivity_sections(config: EvaluationConfig) -> list[dict[str, Any]]:
+    """Run the seven-day receptivity simulation with R off and R on at every load size."""
+    rows: list[dict[str, Any]] = []
+    for size in config.load_sizes:
+        study_day = generate_study(
+            config.seed, participant_count=size, activity_count=ACTIVITY_COUNT
+        )
+        probabilities = generate_response_probabilities(config.seed, study_day.participants)
+        for receptivity_on, label in ((False, "R off"), (True, "R on")):
+            metrics = run_receptivity_chain(
+                study_day,
+                probabilities,
+                seed=config.seed,
+                days=RECEPTIVITY_DAYS,
+                node_limit=SINGLE_DAY_NODE_LIMIT,
+                receptivity_on=receptivity_on,
+            )
+            rows.append(
+                {
+                    "participants": size,
+                    "mode": label,
+                    "receptivity_on": receptivity_on,
+                    **asdict(metrics),
+                }
+            )
+    return rows
+
+
 def run_all(config: EvaluationConfig) -> dict[str, Any]:
     """Run every section and assemble the raw report that both output files are built from."""
     timings: dict[str, int] = {}
@@ -1428,6 +1620,7 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
     robustness = timed("robustness", lambda: run_robustness(config))
     ablation = timed("ablation", lambda: run_ablation(config))
     shared_capacity = timed("shared_capacity", lambda: run_shared_capacity(config))
+    receptivity = timed("receptivity", lambda: run_receptivity_sections(config))
     return {
         "meta": {
             "quick": config.quick,
@@ -1435,6 +1628,7 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
             "activity_count": ACTIVITY_COUNT,
             "load_sizes": list(config.load_sizes),
             "coverage_days": COVERAGE_DAYS,
+            "receptivity_days": RECEPTIVITY_DAYS,
             "single_day_node_budget": SINGLE_DAY_NODE_LIMIT,
             "scheduler_node_budget": DEFAULT_NODE_LIMIT,
             "quality_studies": config.quality_studies,
@@ -1462,6 +1656,7 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
         "robustness": robustness,
         "ablation": ablation,
         "shared_capacity": shared_capacity,
+        "receptivity": receptivity,
     }
 
 
@@ -1899,9 +2094,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"seeds {_join_numbers(meta['ablation_seeds'])}, sizes "
         f"{_join_numbers(meta['ablation_sizes'])} participants, {meta['activity_count']} "
         f"activities, scheduler node budget {meta['ablation_node_budget']}. The first five "
-        "variants match `evaluate.py`; the last one turns on branch and bound on top of AC-3. "
-        "Means over the seeds; time ms is machine-dependent. A cut run reports the best plan "
-        "found within the budget, not a proven optimum.",
+        "variants match `evaluate.py`; `+ branch and bound` turns on the Milestone 2 bound on "
+        "top of AC-3, and `+ AC-3 conflict bound` adds the per-participant AC-3 conflict clique "
+        "cover, gap-packing, daily-cap and slot-room bound. Means over the seeds; time ms is "
+        "machine-dependent. A cut run reports the best plan found within the budget, not a "
+        "proven optimum.",
         (
             "Participants",
             "Variant",
@@ -1914,6 +2111,43 @@ def render_markdown(report: dict[str, Any]) -> str:
             "Time ms mean (machine-dependent)",
         ),
         ablation_rows,
+    )
+
+    receptivity_rows = [
+        (
+            row["participants"],
+            row["mode"],
+            f"{row['runs_finished']} of {row['runs']}",
+            row["total_planned"],
+            row["total_answered"],
+            _number(row["mean_expected_answer_rate"], 3),
+            _number(row["share_answered"], 3),
+            _number(row["mean_daily_score"]),
+        )
+        for row in report["receptivity"]
+    ]
+    lines += _section(
+        "9. Receptivity",
+        f"seed {meta['seed']}, sizes {sizes} participants, {meta['activity_count']} activities, "
+        f"scheduler node budget {meta['scheduler_node_budget']}, {meta['receptivity_days']} "
+        f"consecutive days from {DEFAULT_PLAN_DATE.isoformat()}. Each participant has hidden "
+        "answer probabilities per part of the day (deterministic from the seed). Each day is "
+        "planned, answers are drawn using common random numbers per prompt and day, and observed "
+        "counts feed back into `History.responses` for the following days. `R off` sets "
+        "`receptivity_weight=0.0`; `R on` uses the style's default receptivity weight. "
+        '"Mean expected answer rate" is the mean hidden answer probability of all planned '
+        'prompts over the 7 days; "Share answered" is the empirical fraction answered.',
+        (
+            "Participants",
+            "Mode",
+            "Runs finished",
+            "Total planned",
+            "Total answered",
+            "Mean expected answer rate",
+            "Share answered",
+            "Mean daily score",
+        ),
+        receptivity_rows,
     )
     return "\n".join(lines) + "\n"
 
@@ -2003,6 +2237,7 @@ __all__ = [
     "render_markdown",
     "run_all",
     "run_coverage_chain",
+    "run_receptivity_chain",
     "validate_plan",
     "write_outputs",
 ]

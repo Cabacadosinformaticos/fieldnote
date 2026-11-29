@@ -92,22 +92,22 @@ Scheduler plans use the default `SearchOptions`; the node budget is per study. A
 
 ## 6. Scale
 
-*Caption: seed 2026, sizes 10/50/100 participants, 4 activities, scheduler node budgets 1000/10000/100000/1000000, default options. Time ms is machine-dependent. The 1000000-node run at 100 participants took 83219 ms in this run.*
+*Caption: seed 2026, sizes 10/50/100 participants, 4 activities, scheduler node budgets 1000/10000/100000/1000000, default options. Time ms is machine-dependent. The 1000000-node run at 100 participants took 144577 ms in this run.*
 
 | Participants | Node budget | Planned | Score | Nodes | Backtracks | Finished | Time ms (machine-dependent) |
 |---|---|---|---|---|---|---|---|
-| 10 | 1000 | 38 | 3.00 | 1000 | 962 | no | 15 (machine-dependent) |
-| 10 | 10000 | 38 | 3.00 | 10000 | 9960 | no | 187 (machine-dependent) |
-| 10 | 100000 | 38 | 3.00 | 100000 | 99961 | no | 1796 (machine-dependent) |
-| 10 | 1000000 | 38 | 3.00 | 1000000 | 999961 | no | 18046 (machine-dependent) |
-| 50 | 1000 | 157 | 9.00 | 1000 | 825 | no | 109 (machine-dependent) |
-| 50 | 10000 | 157 | 15.00 | 10000 | 9840 | no | 515 (machine-dependent) |
-| 50 | 100000 | 157 | 15.00 | 100000 | 99840 | no | 5014 (machine-dependent) |
-| 50 | 1000000 | 157 | 17.00 | 1000000 | 999840 | no | 49829 (machine-dependent) |
-| 100 | 1000 | 332 | 15.00 | 1000 | 629 | no | 389 (machine-dependent) |
-| 100 | 10000 | 332 | 23.00 | 10000 | 9657 | no | 1000 (machine-dependent) |
-| 100 | 100000 | 332 | 23.00 | 100000 | 99657 | no | 8484 (machine-dependent) |
-| 100 | 1000000 | 332 | 23.00 | 1000000 | 999657 | no | 83219 (machine-dependent) |
+| 10 | 1000 | 38 | 3.00 | 1000 | 962 | no | 46 (machine-dependent) |
+| 10 | 10000 | 38 | 3.00 | 10000 | 9960 | no | 313 (machine-dependent) |
+| 10 | 100000 | 38 | 3.00 | 100000 | 99961 | no | 3093 (machine-dependent) |
+| 10 | 1000000 | 38 | 3.00 | 1000000 | 999961 | no | 31062 (machine-dependent) |
+| 50 | 1000 | 157 | 9.00 | 1000 | 825 | no | 125 (machine-dependent) |
+| 50 | 10000 | 157 | 15.00 | 10000 | 9840 | no | 875 (machine-dependent) |
+| 50 | 100000 | 157 | 15.00 | 100000 | 99840 | no | 9610 (machine-dependent) |
+| 50 | 1000000 | 157 | 17.00 | 1000000 | 999840 | no | 93250 (machine-dependent) |
+| 100 | 1000 | 332 | 15.00 | 1000 | 629 | no | 406 (machine-dependent) |
+| 100 | 10000 | 332 | 23.00 | 10000 | 9657 | no | 1468 (machine-dependent) |
+| 100 | 100000 | 332 | 23.00 | 100000 | 99657 | no | 14562 (machine-dependent) |
+| 100 | 1000000 | 332 | 23.00 | 1000000 | 999657 | no | 144577 (machine-dependent) |
 
 ## 7. Robustness
 
@@ -115,32 +115,48 @@ Scheduler plans use the default `SearchOptions`; the node budget is per study. A
 
 | Participants | Seeds | Runs finished | Planned mean | Planned std | Unplanned mean | Unplanned std | Score mean | Score std | Nodes mean | Nodes std | Time ms mean (machine-dependent) | Time ms std (machine-dependent) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 10 | 10 | 1 of 10 | 30.70 | 10.30 | 25.30 | 10.12 | 12.05 | 9.94 | 18106.50 | 5680.50 | 491.50 (machine-dependent) | 362.39 (machine-dependent) |
-| 50 | 10 | 0 of 10 | 152.20 | 27.35 | 122.80 | 40.66 | 55.65 | 52.72 | 20000.00 | 0.00 | 1513.80 (machine-dependent) | 1516.84 (machine-dependent) |
-| 100 | 10 | 0 of 10 | 299.80 | 60.14 | 250.20 | 88.30 | 105.80 | 105.95 | 20000.00 | 0.00 | 2009.10 (machine-dependent) | 880.88 (machine-dependent) |
+| 10 | 10 | 3 of 10 | 30.80 | 10.36 | 25.20 | 10.15 | 13.30 | 10.52 | 15064.80 | 7613.95 | 785.60 (machine-dependent) | 559.03 (machine-dependent) |
+| 50 | 10 | 1 of 10 | 152.20 | 27.35 | 122.80 | 40.66 | 58.05 | 55.52 | 19357.90 | 1926.30 | 2223.10 (machine-dependent) | 1209.64 (machine-dependent) |
+| 100 | 10 | 0 of 10 | 299.80 | 60.14 | 250.20 | 88.30 | 108.75 | 108.17 | 20000.00 | 0.00 | 3831.00 (machine-dependent) | 1774.68 (machine-dependent) |
 
 ## 8. Ablation
 
-*Caption: seeds 1/2/3/4/5, sizes 6/10/100 participants, 4 activities, scheduler node budget 20000. The first five variants match `evaluate.py`; the last one turns on branch and bound on top of AC-3. Means over the seeds; time ms is machine-dependent. A cut run reports the best plan found within the budget, not a proven optimum.*
+*Caption: seeds 1/2/3/4/5, sizes 6/10/100 participants, 4 activities, scheduler node budget 20000. The first five variants match `evaluate.py`; `+ branch and bound` turns on the Milestone 2 bound on top of AC-3, and `+ AC-3 conflict bound` adds the per-participant AC-3 conflict clique cover, gap-packing, daily-cap and slot-room bound. Means over the seeds; time ms is machine-dependent. A cut run reports the best plan found within the budget, not a proven optimum.*
 
 | Participants | Variant | Runs | Planned mean | Score mean | Nodes mean | Backtracks mean | Runs finished (of 5) | Time ms mean (machine-dependent) |
 |---|---|---|---|---|---|---|---|---|
-| 6 | plain backtracking | 5 | 18.20 | 3.80 | 16018.60 | 146084.00 | 1 | 221.60 (machine-dependent) |
-| 6 | + forward checking | 5 | 18.20 | 3.80 | 16018.60 | 15994.60 | 1 | 96.60 (machine-dependent) |
-| 6 | + MRV | 5 | 17.20 | 4.00 | 16018.60 | 15995.20 | 1 | 118.40 (machine-dependent) |
-| 6 | + LCV | 5 | 17.60 | 4.00 | 16018.60 | 15994.80 | 1 | 152.80 (machine-dependent) |
-| 6 | + AC-3 | 5 | 17.60 | 4.00 | 16018.60 | 15994.80 | 1 | 152.60 (machine-dependent) |
-| 6 | + branch and bound | 5 | 18.20 | 6.60 | 13242.40 | 13227.40 | 2 | 374.60 (machine-dependent) |
-| 10 | plain backtracking | 5 | 28.20 | 7.20 | 20000.00 | 166978.60 | 0 | 302.80 (machine-dependent) |
-| 10 | + forward checking | 5 | 28.20 | 7.20 | 20000.00 | 19959.40 | 0 | 112.00 (machine-dependent) |
-| 10 | + MRV | 5 | 27.60 | 6.00 | 20000.00 | 19958.40 | 0 | 159.00 (machine-dependent) |
-| 10 | + LCV | 5 | 28.40 | 6.80 | 20000.00 | 19959.00 | 0 | 199.60 (machine-dependent) |
-| 10 | + AC-3 | 5 | 28.40 | 6.80 | 20000.00 | 19959.00 | 0 | 202.80 (machine-dependent) |
-| 10 | + branch and bound | 5 | 28.40 | 7.60 | 20000.00 | 19966.60 | 0 | 558.60 (machine-dependent) |
-| 100 | plain backtracking | 5 | 277.20 | 48.80 | 20000.00 | 327141.60 | 0 | 1915.40 (machine-dependent) |
-| 100 | + forward checking | 5 | 277.20 | 48.80 | 20000.00 | 19606.20 | 0 | 458.80 (machine-dependent) |
-| 100 | + MRV | 5 | 271.60 | 47.20 | 20000.00 | 19608.20 | 0 | 734.00 (machine-dependent) |
-| 100 | + LCV | 5 | 278.60 | 54.80 | 20000.00 | 19604.80 | 0 | 1093.80 (machine-dependent) |
-| 100 | + AC-3 | 5 | 278.60 | 54.80 | 20000.00 | 19604.80 | 0 | 1096.60 (machine-dependent) |
-| 100 | + branch and bound | 5 | 278.60 | 60.00 | 20000.00 | 19626.00 | 0 | 1868.00 (machine-dependent) |
+| 6 | plain backtracking | 5 | 18.20 | 3.80 | 16018.60 | 146084.00 | 1 | 246.40 (machine-dependent) |
+| 6 | + forward checking | 5 | 18.20 | 3.80 | 16018.60 | 15994.60 | 1 | 106.20 (machine-dependent) |
+| 6 | + MRV | 5 | 17.20 | 4.00 | 16018.60 | 15995.20 | 1 | 127.80 (machine-dependent) |
+| 6 | + LCV | 5 | 17.60 | 4.00 | 16018.60 | 15994.80 | 1 | 174.40 (machine-dependent) |
+| 6 | + AC-3 | 5 | 17.60 | 4.00 | 16018.60 | 15994.80 | 1 | 171.60 (machine-dependent) |
+| 6 | + branch and bound | 5 | 18.20 | 6.60 | 13242.40 | 13227.40 | 2 | 412.20 (machine-dependent) |
+| 6 | + AC-3 conflict bound | 5 | 18.20 | 7.00 | 12748.60 | 12734.20 | 2 | 593.40 (machine-dependent) |
+| 10 | plain backtracking | 5 | 28.20 | 7.20 | 20000.00 | 166978.60 | 0 | 333.80 (machine-dependent) |
+| 10 | + forward checking | 5 | 28.20 | 7.20 | 20000.00 | 19959.40 | 0 | 127.80 (machine-dependent) |
+| 10 | + MRV | 5 | 27.60 | 6.00 | 20000.00 | 19958.40 | 0 | 171.40 (machine-dependent) |
+| 10 | + LCV | 5 | 28.40 | 6.80 | 20000.00 | 19959.00 | 0 | 212.00 (machine-dependent) |
+| 10 | + AC-3 | 5 | 28.40 | 6.80 | 20000.00 | 19959.00 | 0 | 234.20 (machine-dependent) |
+| 10 | + branch and bound | 5 | 28.40 | 7.60 | 20000.00 | 19966.60 | 0 | 615.00 (machine-dependent) |
+| 10 | + AC-3 conflict bound | 5 | 28.60 | 8.40 | 20000.00 | 19968.60 | 0 | 993.40 (machine-dependent) |
+| 100 | plain backtracking | 5 | 277.20 | 48.80 | 20000.00 | 327141.60 | 0 | 2093.20 (machine-dependent) |
+| 100 | + forward checking | 5 | 277.20 | 48.80 | 20000.00 | 19606.20 | 0 | 493.60 (machine-dependent) |
+| 100 | + MRV | 5 | 271.60 | 47.20 | 20000.00 | 19608.20 | 0 | 805.80 (machine-dependent) |
+| 100 | + LCV | 5 | 278.60 | 54.80 | 20000.00 | 19604.80 | 0 | 1137.00 (machine-dependent) |
+| 100 | + AC-3 | 5 | 278.60 | 54.80 | 20000.00 | 19604.80 | 0 | 1124.60 (machine-dependent) |
+| 100 | + branch and bound | 5 | 278.60 | 60.00 | 20000.00 | 19626.00 | 0 | 2008.80 (machine-dependent) |
+| 100 | + AC-3 conflict bound | 5 | 278.60 | 61.00 | 20000.00 | 19637.80 | 0 | 3990.40 (machine-dependent) |
+
+## 9. Receptivity
+
+*Caption: seed 2026, sizes 10/50/100 participants, 4 activities, scheduler node budget 20000, 7 consecutive days from 2026-11-02. Each participant has hidden answer probabilities per part of the day (deterministic from the seed). Each day is planned, answers are drawn using common random numbers per prompt and day, and observed counts feed back into `History.responses` for the following days. `R off` sets `receptivity_weight=0.0`; `R on` uses the style's default receptivity weight. "Mean expected answer rate" is the mean hidden answer probability of all planned prompts over the 7 days; "Share answered" is the empirical fraction answered.*
+
+| Participants | Mode | Runs finished | Total planned | Total answered | Mean expected answer rate | Share answered | Mean daily score |
+|---|---|---|---|---|---|---|---|
+| 10 | R off | 0 of 7 | 238 | 121 | 0.452 | 0.508 | 22.43 |
+| 10 | R on | 0 of 7 | 238 | 126 | 0.458 | 0.529 | 25.05 |
+| 50 | R off | 0 of 7 | 1089 | 554 | 0.498 | 0.509 | 96.14 |
+| 50 | R on | 0 of 7 | 1089 | 566 | 0.510 | 0.520 | 111.01 |
+| 100 | R off | 0 of 7 | 2233 | 1071 | 0.476 | 0.480 | 200.57 |
+| 100 | R on | 0 of 7 | 2233 | 1081 | 0.483 | 0.484 | 235.56 |
 

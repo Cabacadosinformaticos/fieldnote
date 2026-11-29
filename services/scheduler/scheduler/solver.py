@@ -17,12 +17,16 @@ from typing import Final
 
 from .domains import (
     FULL_SLOT_MASK,
+    OUTSIDE_PARTS_MASK,
     PART_MASKS,
     SLOT_MINUTES,
     ac3,
+    ac3_has_conflict,
+    conflict_clique_cover_bound,
     distance_mask,
     forbidden_mask_for_second,
     forbidden_mask_for_slot,
+    gap_packing_bound,
     indexes_to_mask,
     minute_of_day,
     part_of_minute,
@@ -53,13 +57,14 @@ BOTTOM: Final = -1
 
 @dataclass(frozen=True)
 class SearchOptions:
-    """Explicit switches for the algorithm and its five ablation variants."""
+    """Explicit switches for the algorithm and its ablation variants."""
 
     forward_checking: bool = True
     mrv: bool = True
     lcv: bool = True
     ac3: bool = True
     branch_and_bound: bool = True
+    conflict_bound: bool = True
 
 
 @dataclass(frozen=True)
@@ -109,16 +114,56 @@ def style_weights(style: ScheduleStyle) -> tuple[float, float]:
     return 0.5, 0.5
 
 
+def score_weights(study: StudyConfig) -> tuple[float, float, float]:
+    """The weights ``(V, F, R)`` of variety, routine and receptivity for a study."""
+    variety_weight, routine_weight = style_weights(study.schedule_style)
+    return variety_weight, routine_weight, study.effective_receptivity_weight
+
+
+def receptivity_rate(sent: int, answered: int) -> float:
+    """Laplace-smoothed answer rate ``(answered + 1) / (sent + 2)``.
+
+    A participant with no response history (``sent = 0, answered = 0``) scores ``0.5``.
+    """
+    return (answered + 1) / (sent + 2)
+
+
+def response_rates(history: History) -> tuple[bool, dict[tuple[str, int], float]]:
+    """Aggregate response counts per ``(participant_id, part)`` into Laplace-smoothed rates.
+
+    Returns ``(has_responses, rates)`` where ``has_responses`` is True only when at least one
+    sent prompt is recorded in ``history.responses``.
+    """
+    totals: dict[tuple[str, int], list[int]] = {}
+    for item in history.responses:
+        if item.sent <= 0:
+            continue
+        counts = totals.setdefault((item.participant_id, item.part), [0, 0])
+        counts[0] += item.sent
+        counts[1] += item.answered
+    if not totals:
+        return False, {}
+    return True, {
+        key: receptivity_rate(sent, answered) for key, (sent, answered) in totals.items()
+    }
+
+
 def score_plan(planned: Iterable[PlannedPrompt], study: StudyConfig, history: History) -> float:
     """The soft score of a whole day plan (fixed prompts included).
 
     V: +1 per prompt at least 60 minutes from yesterday's equivalent prompt, and +1 per
     participant and part of the day that the plan covers today but the last three days did not.
-    F: +1 per prompt in the same 15-minute slot as yesterday's equivalent prompt. The style
-    decides the weights. Equivalent means the same activity and occurrence. A prompt outside
-    08:00-22:00 covers none of the four parts of scheduler.md.
+    F: +1 per prompt in the same 15-minute slot as yesterday's equivalent prompt.
+    R: for each planned prompt, the participant's Laplace-smoothed answer rate
+    ``(answered + 1) / (sent + 2)`` in that part of the day (``0.5`` with no observations in that
+    part or outside 08:00-22:00). When ``history.responses`` carries no sent prompts at all, every
+    slot would receive the same uniform prior ``0.5``, a constant per planned prompt that does not
+    change the lexicographic ordering ``(planned count, score)``, so R contributes ``0.0`` and
+    studies without response history keep the exact V+F score scale.
     """
-    variety_weight, routine_weight = style_weights(study.schedule_style)
+    variety_weight, routine_weight, receptivity_weight = score_weights(study)
+    has_responses, rates = response_rates(history)
+    r_active = receptivity_weight > 0.0 and has_responses
     yesterday: dict[tuple[str, str, int], int] = {}
     for item in history.yesterday:
         yesterday[(item.participant_id, item.activity_id, item.occurrence)] = minute_of_day(
@@ -141,6 +186,9 @@ def score_plan(planned: Iterable[PlannedPrompt], study: StudyConfig, history: Hi
         part = part_of_minute(minute)
         if part is not None:
             covered.setdefault(prompt.participant_id, set()).add(part)
+        if r_active:
+            rate = rates.get((prompt.participant_id, part), 0.5) if part is not None else 0.5
+            score += receptivity_weight * rate
 
     for participant_id, parts in covered.items():
         for part in parts:
@@ -167,6 +215,8 @@ class _Prepared:
     covered_parts: dict[str, set[int]]
     recent_parts: dict[str, frozenset[int]]
     yesterday: dict[tuple[str, PromptKey], int]
+    has_responses: bool
+    response_rates: dict[tuple[str, int], float]
 
 
 def solve_study(
@@ -257,9 +307,12 @@ def solve_study(
         covered_parts=prepared.covered_parts,
         recent_parts=prepared.recent_parts,
         yesterday=prepared.yesterday,
+        has_responses=prepared.has_responses,
+        response_rates=prepared.response_rates,
         max_prompts_per_day=study_day.study.max_prompts_per_day,
         max_prompts_per_slot=study_day.study.max_prompts_per_slot,
         style=study_day.study.schedule_style,
+        receptivity_weight=study_day.study.effective_receptivity_weight,
         options=options,
         node_limit=node_limit,
         deadline=deadline,
@@ -346,9 +399,12 @@ def solve_participant(
         covered_parts=prepared.covered_parts,
         recent_parts=prepared.recent_parts,
         yesterday=prepared.yesterday,
+        has_responses=prepared.has_responses,
+        response_rates=prepared.response_rates,
         max_prompts_per_day=study.max_prompts_per_day,
         max_prompts_per_slot=study.max_prompts_per_slot,
         style=study.schedule_style,
+        receptivity_weight=study.effective_receptivity_weight,
         options=options,
         node_limit=node_limit,
         deadline=deadline,
@@ -497,6 +553,8 @@ def _prepare(
     if options.ac3:
         _run_ac3(variables, reasons)
 
+    has_responses, rates = response_rates(history)
+
     return _Prepared(
         variables=[variable for variable in variables if variable.domain],
         reasons=reasons,
@@ -505,6 +563,8 @@ def _prepare(
         covered_parts=covered_parts,
         recent_parts=recent,
         yesterday=yesterday,
+        has_responses=has_responses,
+        response_rates=rates,
     )
 
 
@@ -639,9 +699,12 @@ class _Search:
         covered_parts: Mapping[str, set[int]],
         recent_parts: Mapping[str, frozenset[int]],
         yesterday: Mapping[tuple[str, PromptKey], int],
+        has_responses: bool,
+        response_rates: Mapping[tuple[str, int], float],
         max_prompts_per_day: int,
         max_prompts_per_slot: int,
         style: ScheduleStyle,
+        receptivity_weight: float,
         options: SearchOptions,
         node_limit: int | None,
         deadline: float | None,
@@ -666,9 +729,27 @@ class _Search:
         self.max_daily = max_prompts_per_day
         self.max_slot = max_prompts_per_slot
         self.v_weight, self.f_weight = style_weights(style)
+        self.r_weight = receptivity_weight
+        self.r_active = receptivity_weight > 0.0 and has_responses
         self.options = options
         self.node_limit = node_limit
         self.deadline = deadline
+
+        by_participant: dict[str, list[int]] = {}
+        for index, participant_id in enumerate(self.participants):
+            by_participant.setdefault(participant_id, []).append(index)
+        self.participant_groups: tuple[tuple[str, tuple[int, ...]], ...] = tuple(
+            (participant_id, tuple(indexes)) for participant_id, indexes in by_participant.items()
+        )
+        self.participant_rates: dict[str, tuple[float, float, float, float]] = {}
+        if self.r_active:
+            for participant_id in by_participant:
+                self.participant_rates[participant_id] = (
+                    response_rates.get((participant_id, 0), 0.5),
+                    response_rates.get((participant_id, 1), 0.5),
+                    response_rates.get((participant_id, 2), 0.5),
+                    response_rates.get((participant_id, 3), 0.5),
+                )
 
         self.remaining = Counter(self.participants)
         self.score = 0.0
@@ -759,15 +840,19 @@ class _Search:
     # -- scoring and ordering --------------------------------------------------------
 
     def _prompt_gain(self, index: int, slot_index: int) -> float:
-        equivalent = self.yesterday.get((self.participants[index], self.keys[index]))
-        if equivalent is None:
-            return 0.0
-        minute = slot_index * SLOT_MINUTES
+        participant = self.participants[index]
+        equivalent = self.yesterday.get((participant, self.keys[index]))
         gain = 0.0
-        if abs(minute - equivalent) >= 60:
-            gain += self.v_weight
-        if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:
-            gain += self.f_weight
+        if equivalent is not None:
+            minute = slot_index * SLOT_MINUTES
+            if abs(minute - equivalent) >= 60:
+                gain += self.v_weight
+            if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:
+                gain += self.f_weight
+        if self.r_active:
+            part = part_of_slot(slot_index)
+            rate = self.participant_rates[participant][part] if part is not None else 0.5
+            gain += self.r_weight * rate
         return gain
 
     def _soft_gain(self, index: int, slot_index: int) -> float:
@@ -783,15 +868,26 @@ class _Search:
         return gain
 
     def _max_prompt_gain(self, index: int) -> float:
-        equivalent = self.yesterday.get((self.participants[index], self.keys[index]))
-        if equivalent is None:
-            return 0.0
+        participant = self.participants[index]
         domain = self.domains[index]
+        equivalent = self.yesterday.get((participant, self.keys[index]))
         best = 0.0
-        if domain & distance_mask(equivalent, 60):
-            best = max(best, self.v_weight)
-        if domain & (1 << (equivalent // SLOT_MINUTES)):
-            best = max(best, self.f_weight)
+        if equivalent is not None:
+            if domain & distance_mask(equivalent, 60):
+                best = max(best, self.v_weight)
+            if domain & (1 << (equivalent // SLOT_MINUTES)):
+                best = max(best, self.f_weight)
+        if self.r_active:
+            rates = self.participant_rates[participant]
+            best_rate = 0.0
+            for part, part_mask in enumerate(PART_MASKS):
+                if domain & part_mask:
+                    rate = rates[part]
+                    if rate > best_rate:
+                        best_rate = rate
+            if domain & OUTSIDE_PARTS_MASK and 0.5 > best_rate:
+                best_rate = 0.5
+            best += self.r_weight * best_rate
         return best
 
     def _select_variable(self) -> int:
@@ -874,6 +970,46 @@ class _Search:
     # -- bound and search ------------------------------------------------------------
 
     def _bound_can_beat(self) -> bool:
+        """Sound upper bound on ``(planned, score)`` for pruning in branch and bound.
+
+        When ``options.conflict_bound`` is False, uses the basic Milestone 2 bound: every
+        unassigned prompt with a non-empty domain whose participant is under the daily cap
+        contributes +1 to ``planned_bound``.
+
+        When ``options.conflict_bound`` is True, tightens ``planned_bound`` and ``score_bound``
+        without ever pruning an improving completion:
+
+        1. **Per-participant daily allowance**: a participant ``p`` with remaining allowance
+           ``daily_rem = max_daily - daily_counts[p]`` can plan at most ``daily_rem`` of its
+           active unassigned prompts ``U_p``.
+        2. **Gap-feasible slot packing** (:func:`gap_packing_bound`): for any positive gap
+           threshold ``g``, prompts in ``U_p`` with ``gap >= g`` must occupy mutually
+           ``g``-separated slots in the union of their domains, bounded by greedy earliest-slot
+           packing; adding ``|{i in U_p : gap_i < g}|`` is a valid upper bound on ``|S_p|``.
+        3. **AC-3 pairwise conflict clique cover** (:func:`conflict_clique_cover_bound`): two
+           prompts in ``U_p`` share an edge when AC-3 ``revise`` empties one against the other
+           (every pair of slots violates ``max(gap_i, gap_j)``). Any feasible planned subset
+           ``S_p <= U_p`` is an independent set of this graph, so it contains at most one prompt
+           per clique in any clique cover; hence ``|S_p| <= len(cliques)``.
+        4. **AC-3 group refutation** (:func:`ac3_has_conflict`): when ``cap == |U_p| >= 3``,
+           if running AC-3 on a copy of ``U_p`` empties any domain, no feasible assignment can
+           plan all ``|U_p|`` prompts simultaneously (any full assignment would preserve support
+           through every revision), so ``|S_p| <= |U_p| - 1``.
+        5. **Slot-room capacity**: every planned prompt in ``U_p`` (and globally in ``U``) must
+           occupy some slot ``s`` in the domain union without exceeding ``max_slot - slot_counts[s]``
+           or ``(slot_capacity - weighted_counts[s]) // min_weight``; summing over slots bounds
+           the planned count.
+        6. **Capped score bound** (only evaluated when ``planned_bound == best_planned``): if at
+           most ``k_p`` prompts of ``U_p`` can be planned, their additive prompt gains
+           (``V_dist + F_slot + R``) are bounded by the sum of the ``k_p`` largest
+           :meth:`_max_prompt_gain` values in ``U_p``, and they can uncover at most
+           ``min(k_p, reachable_uncovered_parts_p)`` new parts of the day.
+        """
+        if not self.options.conflict_bound:
+            return self._basic_bound_can_beat()
+        return self._conflict_bound_can_beat()
+
+    def _basic_bound_can_beat(self) -> bool:
         planned_bound = self.planned
         score_bound = self.score
         part_candidates: set[tuple[str, int]] = set()
@@ -900,6 +1036,130 @@ class _Search:
             return False
         if planned_bound > self.best_planned:
             return True
+        return score_bound > self.best_score
+
+    def _conflict_bound_can_beat(self) -> bool:
+        planned_extra = 0
+        union_all = 0
+        min_weight_all = 0
+        max_slot = self.max_slot
+        slot_counts = self.slot_counts
+        slot_capacity = self.slot_capacity
+        weighted_counts = self.weighted_counts
+        assignment = self.assignment
+        domains = self.domains
+        gaps = self.gaps
+        weights = self.weights
+
+        participant_active: list[tuple[str, list[int], int, int]] = []
+        for participant_id, var_indexes in self.participant_groups:
+            daily_rem = self.max_daily - self.daily_counts.get(participant_id, 0)
+            if daily_rem <= 0:
+                continue
+            active: list[int] = []
+            active_domains: list[int] = []
+            active_gaps: list[int] = []
+            union_p = 0
+            min_w_p = 0
+            for index in var_indexes:
+                if assignment[index] != UNASSIGNED:
+                    continue
+                domain = domains[index]
+                if not domain:
+                    continue
+                active.append(index)
+                active_domains.append(domain)
+                active_gaps.append(gaps[index])
+                union_p |= domain
+                if slot_capacity is not None:
+                    weight = weights[index]
+                    if min_w_p == 0 or weight < min_w_p:
+                        min_w_p = weight
+            count = len(active)
+            if count == 0:
+                continue
+            union_all |= union_p
+            if slot_capacity is not None and (min_weight_all == 0 or min_w_p < min_weight_all):
+                min_weight_all = min_w_p
+
+            cap = count if count < daily_rem else daily_rem
+            if cap > 1:
+                cap = gap_packing_bound(active_domains, active_gaps, cap)
+            if cap > 1:
+                clique_cap = conflict_clique_cover_bound(active_domains, active_gaps)
+                if clique_cap < cap:
+                    cap = clique_cap
+            if cap == count and count >= 3 and ac3_has_conflict(active_domains, active_gaps):
+                cap -= 1
+            if cap > 1 and union_p.bit_count() <= cap:
+                p_room = 0
+                mask = union_p
+                while mask and p_room < cap:
+                    bit = mask & -mask
+                    slot = bit.bit_length() - 1
+                    mask ^= bit
+                    room = max_slot - slot_counts.get(slot, 0)
+                    if room <= 0:
+                        continue
+                    if slot_capacity is not None:
+                        weight_rem = slot_capacity - weighted_counts.get(slot, 0)
+                        if weight_rem < min_w_p:
+                            continue
+                        weight_room = weight_rem // min_w_p
+                        if weight_room < room:
+                            room = weight_room
+                    p_room += room
+                if p_room < cap:
+                    cap = p_room
+            if cap == 0:
+                continue
+            planned_extra += cap
+            participant_active.append((participant_id, active, cap, union_p))
+
+        if planned_extra > 0 and union_all:
+            slot_room = 0
+            mask = union_all
+            while mask and slot_room < planned_extra:
+                bit = mask & -mask
+                slot = bit.bit_length() - 1
+                mask ^= bit
+                room = max_slot - slot_counts.get(slot, 0)
+                if room <= 0:
+                    continue
+                if slot_capacity is not None:
+                    weight_rem = slot_capacity - weighted_counts.get(slot, 0)
+                    if weight_rem < min_weight_all:
+                        continue
+                    weight_room = weight_rem // min_weight_all
+                    if weight_room < room:
+                        room = weight_room
+                slot_room += room
+            if slot_room < planned_extra:
+                planned_extra = slot_room
+
+        planned_bound = self.planned + planned_extra
+        if planned_bound < self.best_planned:
+            return False
+        if planned_bound > self.best_planned:
+            return True
+
+        score_bound = self.score
+        for participant_id, active, cap, union_p in participant_active:
+            if len(active) <= cap:
+                for index in active:
+                    score_bound += self._max_prompt_gain(index)
+            else:
+                gains = [self._max_prompt_gain(index) for index in active]
+                gains.sort(reverse=True)
+                score_bound += sum(gains[:cap])
+            if self.v_weight:
+                covered = self.covered_parts.get(participant_id, set())
+                recent = self.recent_parts.get(participant_id, frozenset())
+                uncovered = 0
+                for part, part_mask in enumerate(PART_MASKS):
+                    if part not in covered and part not in recent and (union_p & part_mask):
+                        uncovered += 1
+                score_bound += self.v_weight * (cap if cap < uncovered else uncovered)
         return score_bound > self.best_score
 
     def _record(self, *, force: bool = False) -> None:
@@ -1031,7 +1291,10 @@ __all__ = [
     "SolvedAssignment",
     "StudyResult",
     "UNASSIGNED",
+    "receptivity_rate",
+    "response_rates",
     "score_plan",
+    "score_weights",
     "solve_participant",
     "solve_study",
     "style_weights",

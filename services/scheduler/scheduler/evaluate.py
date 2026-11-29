@@ -18,6 +18,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             lcv=False,
             ac3=False,
             branch_and_bound=False,
+            conflict_bound=False,
         ),
     ),
     (
@@ -28,6 +29,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             lcv=False,
             ac3=False,
             branch_and_bound=False,
+            conflict_bound=False,
         ),
     ),
     (
@@ -38,6 +40,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             lcv=False,
             ac3=False,
             branch_and_bound=False,
+            conflict_bound=False,
         ),
     ),
     (
@@ -48,6 +51,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             lcv=True,
             ac3=False,
             branch_and_bound=False,
+            conflict_bound=False,
         ),
     ),
     (
@@ -58,6 +62,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             lcv=True,
             ac3=True,
             branch_and_bound=False,
+            conflict_bound=False,
         ),
     ),
 )

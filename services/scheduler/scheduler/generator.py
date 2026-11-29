@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
 
 from .domains import minute_to_time
@@ -155,4 +156,26 @@ def _generate_history(
     return History(yesterday=tuple(historical), recent_parts=tuple(recent))
 
 
-__all__ = ["DEFAULT_PLAN_DATE", "generate_study"]
+def generate_response_probabilities(
+    seed: int,
+    participants: Sequence[Participant],
+) -> dict[str, tuple[float, float, float, float]]:
+    """Deterministic hidden answer probability per part of the day (0..3) for each participant.
+
+    Uses its own random stream derived from ``seed`` so :func:`generate_study`'s existing draws
+    stay unchanged. Participants are iterated in ID order so the result is invariant to input
+    ordering. Each participant receives four distinct receptivity tiers shuffled across the four
+    day parts, representing participants who respond reliably at some times of day and rarely at
+    others.
+    """
+    rng = random.Random(f"{seed}-receptivity")
+    tiers = ((0.75, 0.95), (0.45, 0.65), (0.20, 0.40), (0.05, 0.20))
+    probabilities: dict[str, tuple[float, float, float, float]] = {}
+    for participant in sorted(participants, key=lambda item: item.id):
+        values = [rng.uniform(low, high) for low, high in tiers]
+        rng.shuffle(values)
+        probabilities[participant.id] = (values[0], values[1], values[2], values[3])
+    return probabilities
+
+
+__all__ = ["DEFAULT_PLAN_DATE", "generate_response_probabilities", "generate_study"]
