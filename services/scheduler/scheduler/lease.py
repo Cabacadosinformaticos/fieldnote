@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 class LeaderLease:
+    """Local state machine for one replica's PostgreSQL leader lease.
+
+    Note: holding ``self.held == True`` only lets a replica enter the cycle; actual writes
+    (``db.write_plan``, ``db.mark_sent_if_leader``, immediate requests) still verify the lease row
+    inside PostgreSQL so a paused leader cannot stomp on a standby that took over.
+    """
+
     def __init__(
         self,
         name: str,
@@ -34,8 +41,10 @@ class LeaderLease:
         self.holder = holder
         self.ttl_seconds = ttl_seconds
         self.renew_seconds = renew_seconds
+        # Monotonic clock on purpose (injectable for tests); wall clock jumps during NTP sync
+        # would skew the renewal window.
         self._monotonic = monotonic
-        self._next_renew = 0.0
+        self._next_renew = 0.0  # 0 forces an acquire attempt on the very first tick
         self.held = False
         self.expires_at: datetime | None = None
 
@@ -46,16 +55,19 @@ class LeaderLease:
         sending at once, even if the network failure is transient.
         """
         now = self._monotonic()
+        # Cheap local check: skip the DB round-trip if we already renewed recently.
         if self.held and now < self._next_renew:
             return True
         try:
             if self.held:
                 row = db.renew_lease(conn, self.name, self.holder, self.ttl_seconds)
                 if row is None:
+                    # Another replica took over while we were stalled (or our TTL elapsed).
                     self._lose("lease renewal found another holder")
                     return False
                 self.expires_at = row.expires_at
             else:
+                # Standby path: atomic upsert that only succeeds if the row is missing or expired.
                 row = db.acquire_lease(conn, self.name, self.holder, self.ttl_seconds)
                 if row is None:
                     return False
@@ -65,6 +77,7 @@ class LeaderLease:
             self._next_renew = now + self.renew_seconds
             return True
         except psycopg.Error:
+            # Fail closed: assume we lost leadership before the caller closes the connection.
             self._lose("database error while refreshing the lease")
             raise
 
@@ -73,6 +86,8 @@ class LeaderLease:
         if not self.held:
             return False
         try:
+            # Planning can take up to 10 s and Expo HTTP up to 10 s; renew unconditionally here
+            # instead of waiting for _next_renew so we stay well inside the 15 s TTL.
             row = db.renew_lease(conn, self.name, self.holder, self.ttl_seconds)
         except psycopg.Error:
             self._lose("database error while renewing the lease")
@@ -85,19 +100,23 @@ class LeaderLease:
         return True
 
     def release(self, conn: Connection) -> None:
+        """Expire the lease row immediately on graceful shutdown so the standby takes over fast."""
         if not self.held:
             return
         try:
             db.release_lease(conn, self.name, self.holder)
         except psycopg.Error:
+            # Best-effort only: if the DB is already down, the 15 s TTL handles failover anyway.
             logger.warning("could not release the scheduler lease", exc_info=True)
         finally:
             self.held = False
 
     def mark_lost(self) -> None:
+        """Drop local leadership after any failed DB call or failed in-transaction lease check."""
         self._lose("database call failed; stopping sends until the lease is renewed")
 
     def _lose(self, reason: str) -> None:
+        # Only warn on the held -> not-held transition so cascading cleanups don't spam logs.
         if self.held:
             logger.warning("lost the scheduler lease: %s", reason)
         self.held = False

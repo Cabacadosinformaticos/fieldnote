@@ -1,4 +1,9 @@
-"""Public planning entry points: a whole study day and a mid-day replan of one participant."""
+"""Public planning entry points: a whole study day and a mid-day replan of one participant.
+
+Pure boundary between ``service.py`` (or the evaluation suite) and the CSP solver in ``solver.py``.
+Handles input checks, merges fixed prompts back into the output, sorts deterministically, and
+computes the full-day V + F + R score.
+"""
 
 from __future__ import annotations
 
@@ -36,13 +41,15 @@ def plan_day(
 
     All prompts of all participants are variables of the same search, so the study-wide slot cap
     is part of the problem rather than a counter fed from earlier participants. The node budget
-    is per study. ``time_limit_seconds`` is an optional wall-clock safety net, off by default;
-    when it cuts the run, ``DayPlan.cut_reason`` says so. ``seed`` is kept for reproducibility of
-    the run record; the deterministic ordering of scheduler.md does not depend on it.
-    ``external_slot_load`` is the weighted load of the other running studies per slot.
+    is per study (20 000 by default here; 1 000 000 in ``service.py``) and keeps the explored
+    tree identical across machines. ``time_limit_seconds`` is an optional wall-clock safety net
+    (10 s in ``service.py``), off by default; when it cuts the run, ``DayPlan.cut_reason`` says
+    so. ``seed`` is kept for reproducibility of the run record; the deterministic ordering of
+    scheduler.md does not depend on it. ``external_slot_load`` is the weighted load of the other
+    running studies per slot.
     """
-    started = time.monotonic()
-    fixed = tuple(fixed_prompts)
+    started = time.monotonic()  # monotonic so NTP or DST jumps cannot skew solve_ms
+    fixed = tuple(fixed_prompts)  # materialize once: passed to solver and merged into output
     result = solve_study(
         study_day,
         fixed_prompts=fixed,
@@ -52,6 +59,7 @@ def plan_day(
         time_limit_seconds=time_limit_seconds,
         seed=seed,
     )
+    # Start from already-sent prompts (fixed=True), then append the solver's new placements and ⊥s.
     planned = [_fixed_planned(prompt, study_day.study.time_zone) for prompt in fixed]
     unplanned: list[UnplannedPrompt] = []
     for assignment in result.assignments:
@@ -69,6 +77,7 @@ def plan_day(
                 )
             )
         else:
+            # Every ⊥ assignment must carry the blocking reason (or search_cut if budget ran out).
             assert assignment.reason is not None
             unplanned.append(
                 UnplannedPrompt(
@@ -78,12 +87,14 @@ def plan_day(
                     reason=assignment.reason,
                 )
             )
+    # Canonical ordering keeps DayPlan deterministic for snapshots and persistence diffs.
     planned.sort(key=_planned_sort_key)
     unplanned.sort(key=_unplanned_sort_key)
     return DayPlan(
         plan_date=study_day.plan_date,
         planned=tuple(planned),
         unplanned=tuple(unplanned),
+        # Score the complete day (fixed prompts included) so V/F/R matches the whole study plan.
         score=score_plan(planned, study_day.study, study_day.history),
         finished=result.finished,
         nodes_expanded=result.nodes_expanded,
@@ -105,7 +116,7 @@ def replan_participant(
     time_limit_seconds: float | None = None,
     options: SearchOptions | None = None,
 ) -> DayPlan:
-    """Replan the remaining prompts of one participant after an availability change.
+    """Replan the remaining prompts of one participant after an availability change or mid-day join.
 
     ``sent_prompts`` are this participant's prompts already sent today; they stay fixed and
     count towards the daily cap, the slot counters and the gap. ``other_planned_prompts`` are
@@ -119,6 +130,7 @@ def replan_participant(
     if participant_id not in participants_by_id:
         raise ValueError(f"unknown participant {participant_id!r}")
 
+    # Validate ownership and activity references before handing off to the solver.
     sent = tuple(sent_prompts)
     other = tuple(other_planned_prompts)
     if any(prompt.participant_id != participant_id for prompt in sent):
@@ -128,6 +140,7 @@ def replan_participant(
     _validate_prompt_activities(sent, activities_by_id)
     _validate_prompt_activities(other, activities_by_id)
 
+    # Solve only this participant's remaining variables while keeping everyone else's slots fixed.
     result = solve_study(
         study_day,
         fixed_prompts=sent,
@@ -168,6 +181,7 @@ def replan_participant(
             )
     planned.sort(key=_planned_sort_key)
     unplanned.sort(key=_unplanned_sort_key)
+    # Yes, we rebuild the whole study's PlannedPrompt list just to score one participant; it's tiny anyway.
     score_input = [
         *planned,
         *(
@@ -197,26 +211,31 @@ def replan_participant(
 def _validate_prompt_activities(
     prompts: Iterable[FixedPrompt], activities_by_id: dict[str, object]
 ) -> None:
+    """Fail fast if any fixed prompt points at an activity not in this study."""
     for prompt in prompts:
         if prompt.activity_id not in activities_by_id:
             raise ValueError(f"fixed prompt refers to unknown activity {prompt.activity_id!r}")
 
 
 def _planned_sort_key(prompt: PlannedPrompt | FixedPrompt) -> tuple[str, str, int]:
+    """Deterministic key matching the CSP variable order ``(participant, activity, occurrence)``."""
     return prompt.participant_id, prompt.activity_id, prompt.occurrence
 
 
 def _unplanned_sort_key(prompt: UnplannedPrompt) -> tuple[str, str, int]:
+    """Deterministic key matching the CSP variable order ``(participant, activity, occurrence)``."""
     return prompt.participant_id, prompt.activity_id, prompt.occurrence
 
 
 def _aware(value: datetime, time_zone: tzinfo) -> datetime:
+    """Normalise a datetime to ``time_zone`` (attach if naive, convert if already aware)."""
     if value.tzinfo is None:
         return value.replace(tzinfo=time_zone)
     return value.astimezone(time_zone)
 
 
 def _fixed_planned(prompt: FixedPrompt, time_zone: tzinfo) -> PlannedPrompt:
+    """Wrap an already-sent ``FixedPrompt`` as a ``PlannedPrompt(fixed=True)`` in study time."""
     return PlannedPrompt(
         participant_id=prompt.participant_id,
         activity_id=prompt.activity_id,

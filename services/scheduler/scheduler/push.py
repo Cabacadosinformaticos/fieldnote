@@ -19,8 +19,10 @@ from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
-EXPO_BATCH_SIZE = 100
+EXPO_BATCH_SIZE = 100  # Expo Push API rejects arrays larger than 100 messages
 
+# Deliberately generic wording so a lock-screen notification never reveals which study
+# a participant belongs to (NFR-52).
 _MESSAGES = {
     "pt": ("Fieldnote", "Tem uma nova atividade disponível."),
     "en": ("Fieldnote", "A new activity is available."),
@@ -29,6 +31,8 @@ _MESSAGES = {
 
 @dataclass(frozen=True)
 class PushMessage:
+    """One notification queued for Expo Push (already claimed as 'sent' in PostgreSQL)."""
+
     prompt_id: UUID
     push_token: str
     locale: str | None = None
@@ -36,6 +40,8 @@ class PushMessage:
 
 @dataclass(frozen=True)
 class PushResult:
+    """Per-message outcome parsed from Expo's ticket array."""
+
     prompt_id: UUID
     delivered: bool
     error: str | None = None
@@ -44,10 +50,14 @@ class PushResult:
     @property
     def device_not_registered(self) -> bool:
         """True when Expo reported that the token is no longer registered on any device."""
+        # Expo normally puts this in details.error (error_code), but checking error too keeps
+        # us resilient if a proxy or response flattens it into message.
         return self.error_code == "DeviceNotRegistered" or self.error == "DeviceNotRegistered"
 
 
 class PushTransport(Protocol):
+    """Minimal HTTP POST interface so unit tests can stub Expo without touching urllib."""
+
     def post(
         self, url: str, headers: dict[str, str], body: bytes, timeout: float
     ) -> tuple[int, bytes]:
@@ -55,6 +65,8 @@ class PushTransport(Protocol):
 
 
 class UrllibTransport:
+    """Default stdlib HTTP transport; avoids pulling in requests/httpx just for one POST."""
+
     def post(
         self, url: str, headers: dict[str, str], body: bytes, timeout: float
     ) -> tuple[int, bytes]:
@@ -63,10 +75,14 @@ class UrllibTransport:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, response.read()
         except urllib.error.HTTPError as error:
+            # urllib raises on 4xx/5xx; return the status and body so _send_batch handles all
+            # non-2xx responses in one place.
             return error.code, error.read()
 
 
 class ExpoPushClient:
+    """Batched client for Expo's v2 push endpoint, with a dry-run toggle for local dev."""
+
     def __init__(
         self,
         access_token: str | None,
@@ -83,6 +99,7 @@ class ExpoPushClient:
         self.transport = transport or UrllibTransport()
 
     def send(self, messages: Sequence[PushMessage]) -> list[PushResult]:
+        """Send messages in batches of 100; never raises on network or HTTP errors."""
         if not messages:
             return []
         if not self.enabled:
@@ -100,6 +117,7 @@ class ExpoPushClient:
         return results
 
     def _send_batch(self, messages: Sequence[PushMessage]) -> list[PushResult]:
+        """POST one chunk (<= 100 messages) and align Expo's positional tickets back to prompts."""
         payload = [self._payload(message) for message in messages]
         headers = {
             "Content-Type": "application/json",
@@ -114,6 +132,8 @@ class ExpoPushClient:
                 self.url, headers, body, self.timeout_seconds
             )
         except OSError as error:
+            # Treat timeouts/DNS errors as batch failure rather than crashing the scheduler loop
+            # (the prompt is already marked sent and the app's fallback pull will recover it).
             logger.warning("Expo Push request failed: %s", error)
             return [
                 PushResult(message.prompt_id, delivered=False, error=str(error))
@@ -130,13 +150,15 @@ class ExpoPushClient:
                 for message in messages
             ]
 
+        # Expo returns one ticket per message in the exact order we sent them.
         tickets = _tickets(response_body)
         results: list[PushResult] = []
         for index, message in enumerate(messages):
-            ticket = tickets[index] if index < len(tickets) else {}
+            ticket = tickets[index] if index < len(tickets) else {}  # short array -> unknown_error
             if ticket.get("status") == "ok":
                 results.append(PushResult(message.prompt_id, delivered=True))
             else:
+                # Extract details.error (e.g. DeviceNotRegistered) so service.py can clear dead tokens.
                 details = ticket.get("details")
                 detail_error = details.get("error") if isinstance(details, dict) else None
                 error_code = str(detail_error) if detail_error else None
@@ -154,18 +176,21 @@ class ExpoPushClient:
 
     @staticmethod
     def _payload(message: PushMessage) -> dict[str, object]:
+        """Build one Expo push object with neutral text and only the prompt UUID in data."""
+        # Anything other than "en" gets PT; our test cohort is in Portugal anyway.
         title, body = _MESSAGES["en" if message.locale == "en" else "pt"]
         return {
             "to": message.push_token,
             "title": title,
             "body": body,
-            "data": {"prompt_id": str(message.prompt_id)},
+            "data": {"prompt_id": str(message.prompt_id)},  # app resolves study/activity locally
             "sound": "default",
-            "priority": "high",
+            "priority": "high",  # helps wake Android devices out of Doze mode on time
         }
 
 
 def _tickets(response_body: bytes) -> list[dict[str, object]]:
+    """Parse Expo's ``{"data": [...]}`` ticket list, returning [] on malformed responses."""
     try:
         parsed = json.loads(response_body or b"{}")
     except json.JSONDecodeError:

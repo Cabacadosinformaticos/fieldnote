@@ -1,9 +1,14 @@
 """Immediate prompt placement using the nightly planner's hard constraints.
 
-A researcher may request an activity outside the nightly plan. This module finds the first
-15-minute slot from ``now`` (allowing the current slot even when partly elapsed) that respects
-availability, the activity window, minimum gap against the participant's other prompts of the day,
-the participant's daily cap, the study's per-slot cap and the platform-wide weighted slot capacity.
+A researcher may request an activity outside the nightly plan ("send now"). Because this is a
+single variable with the rest of today's plan fixed -- and the researcher wants it as soon as
+possible rather than optimising V/F/R -- no CSP search is needed: greedy assignment to the
+first consistent slot is exact here.
+
+This module finds the first 15-minute slot from ``now`` (allowing the current slot even when
+partly elapsed) that respects availability, the activity window, minimum gap against the
+participant's other prompts of the day, the participant's daily cap, the study's per-slot cap
+and the platform-wide weighted slot capacity.
 """
 
 from __future__ import annotations
@@ -30,7 +35,7 @@ from .model import (
     UnplannedReason,
 )
 
-IMMEDIATE_OCCURRENCE_BASE = 1000
+IMMEDIATE_OCCURRENCE_BASE = 1000  # if a study ever asks for 1000 nightly prompts a day we have bigger problems
 """Immediate prompts start at occurrence 1000 so they never collide with nightly plan keys."""
 
 
@@ -43,6 +48,7 @@ class ImmediatePlacement:
 
     @property
     def planned(self) -> bool:
+        """True when a feasible slot was found."""
         return self.scheduled_at is not None
 
 
@@ -65,20 +71,24 @@ def find_immediate_slot(
     including ``own_prompts``. ``weighted_slot_load`` is the total weighted load per slot across
     all running studies (including ``study`` and ``own_prompts``).
     """
+    # Step 1: check wall-clock bounds in the study's time zone before building masks.
     local_now = now.astimezone(study.time_zone)
     if local_now.date() != plan_date or local_now.time() >= activity.window.end:
         return ImmediatePlacement(None, UnplannedReason.OUTSIDE_AVAILABILITY)
 
+    # Unary domain (window ∩ availability) clipped to [current slot .. 23:45].
+    # Allowing the current slot means a request at 10:04 can still grab 10:00 and go out right away.
     first_slot = slot_index_of(local_now)
     remaining_mask = mask_between(first_slot, SLOTS_PER_DAY - 1)
     domain = indexes_to_mask(prompt_slot_indexes(participant, activity, plan_date)) & remaining_mask
     if domain == 0:
         return ImmediatePlacement(None, UnplannedReason.OUTSIDE_AVAILABILITY)
 
+    # Step 2: drop slots violating the binary min-gap against any prompt this participant has today.
     for prompt in own_prompts:
         other_activity = activities_by_id.get(prompt.activity_id)
         other_gap = other_activity.min_gap_minutes if other_activity is not None else 0
-        gap = max(activity.min_gap_minutes, other_gap)
+        gap = max(activity.min_gap_minutes, other_gap)  # stricter gap wins across mixed activities
         domain &= ~forbidden_mask_for_second(
             second_of_day(prompt.scheduled_at, study.time_zone),
             gap,
@@ -86,15 +96,17 @@ def find_immediate_slot(
     if domain == 0:
         return ImmediatePlacement(None, UnplannedReason.MIN_GAP_INFEASIBLE)
 
+    # Step 3: per-participant daily cap (checked after personal availability/gap for clearer reasons).
     if len(own_prompts) >= study.max_prompts_per_day:
         return ImmediatePlacement(None, UnplannedReason.DAILY_CAP)
 
+    # Step 4: scan surviving slots from earliest to latest and pick the first that fits both slot caps.
     counts = slot_counts or {}
     loads = weighted_slot_load or {}
     weight = activity.weight
     candidate = domain
     while candidate:
-        bit = candidate & -candidate
+        bit = candidate & -candidate  # lowest set bit = earliest remaining slot
         slot = bit.bit_length() - 1
         candidate ^= bit
         if counts.get(slot, 0) >= study.max_prompts_per_slot:

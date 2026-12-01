@@ -5,6 +5,10 @@ aligned to the clock, so a window that starts at 08:10 begins at 08:15 and one t
 09:02 ends at 09:00. A slot belongs to a window or interval when its start is inside the
 half-open span; this also gives a short window such as 08:00-08:10 its 08:00 slot. Seconds are
 kept when a window, interval or fixed prompt is not aligned to the quarter-hour.
+
+Domains are stored as 96-bit Python ints (bit ``i`` = slot ``i``), so intersection, removal and
+popcount are single bitwise ops. The ⊥ ("not planned") value is not a bit here; the solver keeps
+it implicit and tries it last so propagation never removes it.
 """
 
 from __future__ import annotations
@@ -19,8 +23,9 @@ SLOT_MINUTES = 15
 SECONDS_PER_SLOT = SLOT_MINUTES * 60
 MINUTES_PER_DAY = 24 * 60
 SECONDS_PER_DAY = MINUTES_PER_DAY * 60
-SLOTS_PER_DAY = MINUTES_PER_DAY // SLOT_MINUTES
-FULL_SLOT_MASK = (1 << SLOTS_PER_DAY) - 1
+SLOTS_PER_DAY = MINUTES_PER_DAY // SLOT_MINUTES  # 96 = 24 * 4 quarter-hours (0 = 00:00 .. 95 = 23:45)
+FULL_SLOT_MASK = (1 << SLOTS_PER_DAY) - 1  # all 96 bits set
+# Four day parts inside 08:00-22:00: [08-11), [11-14), [14-18), [18-22).
 DAY_PART_BOUNDARIES = (11 * 60, 14 * 60, 18 * 60)
 DAY_PART_START = 8 * 60
 DAY_PART_END = 22 * 60
@@ -37,6 +42,7 @@ def time_to_second(value: time) -> int:
 
 
 def minute_to_time(minute: int) -> time:
+    """Convert minutes since midnight (0..1439) back to a naive ``time``."""
     if not 0 <= minute < MINUTES_PER_DAY:
         raise ValueError("minute must be in 0..1439")
     return time(hour=minute // 60, minute=minute % 60)
@@ -44,6 +50,7 @@ def minute_to_time(minute: int) -> time:
 
 def minute_of_day(value: datetime, time_zone: tzinfo | None = None) -> int:
     """Minute of the day in ``time_zone`` (or in the value's own zone)."""
+    # Convert to the study's local wall-clock time first; slots are local quarter-hours, not UTC ones.
     if value.tzinfo is not None and time_zone is not None:
         value = value.astimezone(time_zone)
     return value.hour * 60 + value.minute
@@ -57,6 +64,7 @@ def second_of_day(value: datetime, time_zone: tzinfo | None = None) -> int:
 
 
 def slot_index_of(value: datetime, time_zone: tzinfo | None = None) -> int:
+    """Quarter-hour slot index (0..95) containing ``value`` in ``time_zone``."""
     return minute_of_day(value, time_zone) // SLOT_MINUTES
 
 
@@ -72,10 +80,12 @@ def mask_between(first: int, last: int) -> int:
     last = min(last, SLOTS_PER_DAY - 1)
     if last < first:
         return 0
+    # Build (last - first + 1) contiguous 1-bits and shift them up to ``first``.
     return ((1 << (last - first + 1)) - 1) << first
 
 
 def indexes_to_mask(indexes: Iterable[int]) -> int:
+    """Pack a sequence of slot indexes into a 96-bit mask, ignoring out-of-day indexes."""
     mask = 0
     for index in indexes:
         if 0 <= index < SLOTS_PER_DAY:
@@ -85,7 +95,9 @@ def indexes_to_mask(indexes: Iterable[int]) -> int:
 
 def slot_indexes_of_second_span(start_second: int, end_second: int) -> tuple[int, ...]:
     """Aligned slot starts inside a half-open span, with second precision."""
+    # Ceiling division for start so 08:00:01 jumps to 08:15; floor of end-1 for exclusive end.
     first = (start_second + SECONDS_PER_SLOT - 1) // SECONDS_PER_SLOT
+    # cuidado com o -1 aqui: o fim do intervalo é exclusivo
     last = (end_second - 1) // SECONDS_PER_SLOT
     if last < first:
         return ()
@@ -98,10 +110,12 @@ def slot_indexes_of_span(start_minute: int, end_minute: int) -> tuple[int, ...]:
 
 
 def window_slot_indexes(window: TimeWindow) -> tuple[int, ...]:
+    """All quarter-hour slot indexes whose start falls inside an activity's window."""
     return slot_indexes_of_second_span(time_to_second(window.start), time_to_second(window.end))
 
 
 def interval_slot_indexes(interval: AvailabilityInterval) -> tuple[int, ...]:
+    """All quarter-hour slot indexes whose start falls inside one availability interval."""
     return slot_indexes_of_second_span(time_to_second(interval.start), time_to_second(interval.end))
 
 
@@ -123,6 +137,7 @@ def prompt_slot_indexes(
 ) -> tuple[int, ...]:
     """The domain before the search: activity window intersected with the day's availability.
 
+    This enforces the unary constraints up front; an empty result becomes ``outside_availability``.
     A participant who chose "any time" gets the whole activity window (FR-46, data model).
     """
     window_mask = indexes_to_mask(window_slot_indexes(activity.window))
@@ -135,11 +150,13 @@ def prompt_slot_indexes(
 
 
 def _set_bits(mask: int) -> list[int]:
+    """Unpack a slot bit mask into sorted slot indexes."""
     indexes: list[int] = []
     while mask:
-        bit = mask & -mask
+        bit = mask & -mask  # isolate lowest set bit
+        # bit_length() - 1 is faster than log2 and doesn't drag math in
         indexes.append(bit.bit_length() - 1)
-        mask ^= bit
+        mask ^= bit  # clear that bit
     return indexes
 
 
@@ -147,15 +164,20 @@ def forbidden_mask_for_slot(slot_index: int, gap_minutes: int) -> int:
     """Slots too close to ``slot_index`` for a minimum gap, including the slot itself."""
     if gap_minutes <= 0:
         return 0
+    # Strict "< gap_minutes": e.g. 60-min gap gives radius 3 (±45 min forbidden, ±60 min allowed).
     radius = (gap_minutes - 1) // SLOT_MINUTES
     return mask_between(slot_index - radius, slot_index + radius)
 
 
 def forbidden_mask_for_second(second: int, gap_minutes: int) -> int:
-    """Slots whose start is closer than ``gap_minutes`` to an exact second of the day."""
+    """Slots whose start is closer than ``gap_minutes`` to an exact second of the day.
+
+    Used for fixed/sent prompts whose timestamp may not sit on a 15-minute boundary.
+    """
     if gap_minutes <= 0:
         return 0
     gap_seconds = gap_minutes * 60
+    # Smallest slot strictly after (second - gap_seconds), largest strictly before (second + gap_seconds).
     first = (second - gap_seconds) // SECONDS_PER_SLOT + 1
     last = (second + gap_seconds - 1) // SECONDS_PER_SLOT
     return mask_between(first, last)
@@ -167,28 +189,34 @@ def forbidden_mask_for_minute(minute: int, gap_minutes: int, second: int = 0) ->
 
 
 def distance_mask(minute: int, minimum_minutes: int = 60) -> int:
-    """Slots at least ``minimum_minutes`` away from an exact minute of the day."""
+    """Slots at least ``minimum_minutes`` away from an exact minute of the day.
+
+    Used by the variety term V to check whether a prompt can sit >= 60 min from yesterday's slot.
+    """
     too_close = forbidden_mask_for_minute(minute, minimum_minutes)
     return FULL_SLOT_MASK & ~too_close
 
 
 def part_of_minute(minute: int) -> int | None:
-    """The scheduler.md part of the day, or ``None`` outside 08:00-22:00."""
+    """The day part (0..3) for V coverage and R receptivity, or ``None`` outside 08:00-22:00."""
     if not DAY_PART_START <= minute < DAY_PART_END:
         return None
-    if minute < DAY_PART_BOUNDARIES[0]:
+    if minute < DAY_PART_BOUNDARIES[0]:  # 08:00-11:00
         return 0
-    if minute < DAY_PART_BOUNDARIES[1]:
+    if minute < DAY_PART_BOUNDARIES[1]:  # 11:00-14:00
         return 1
-    if minute < DAY_PART_BOUNDARIES[2]:
+    if minute < DAY_PART_BOUNDARIES[2]:  # 14:00-18:00
         return 2
-    return 3
+    return 3  # 18:00-22:00
 
 
 def part_of_slot(slot_index: int) -> int | None:
+    """Day part (0..3) of a slot index, or ``None`` outside 08:00-22:00."""
     return part_of_minute(slot_index * SLOT_MINUTES)
 
 
+# Precomputed bit masks for each of the 4 day parts and for slots outside 08:00-22:00.
+# The branch-and-bound score upper bound intersects variable domains against these in O(1).
 PART_MASKS: tuple[int, ...] = tuple(
     indexes_to_mask(index for index in range(SLOTS_PER_DAY) if part_of_slot(index) == part)
     for part in range(4)
@@ -199,25 +227,27 @@ OUTSIDE_PARTS_MASK: int = FULL_SLOT_MASK & ~(
 
 
 def revise(domains: Sequence[int], gaps: Sequence[int], left: int, right: int) -> tuple[int, int]:
-    """Arc consistency between two prompts of the same participant.
+    """Arc consistency (REVISE) on the binary min-gap arc ``(left, right)`` of one participant.
 
     Returns the values removed from ``left`` and the new domain as a pair ``(removed, domain)``
     so the caller can keep the function free of side effects.
 
     A slot ``s`` in ``left`` has no min-gap support in ``right`` if and only if it is within
     ``radius = (gap - 1) // SLOT_MINUTES`` slots of *every* slot in ``right``, which holds iff
-    ``hi_right - radius <= s <= lo_right + radius``.
+    ``hi_right - radius <= s <= lo_right + radius``. That closed form replaces an O(|D|^2) loop.
     """
     left_domain = domains[left]
     right_domain = domains[right]
     if left_domain == 0 or right_domain == 0:
         return 0, left_domain
+    # Between two different activities for the same participant, the stricter min_gap applies.
     gap = max(gaps[left], gaps[right])
     if gap <= 0:
         return 0, left_domain
     radius = (gap - 1) // SLOT_MINUTES
-    lo_right = (right_domain & -right_domain).bit_length() - 1
-    hi_right = right_domain.bit_length() - 1
+    lo_right = (right_domain & -right_domain).bit_length() - 1  # earliest slot in right
+    hi_right = right_domain.bit_length() - 1  # latest slot in right
+    # If right spans more than 2*radius slots, hi_right - radius > lo_right + radius -> empty mask.
     unsupported = mask_between(hi_right - radius, lo_right + radius)
     removed = left_domain & unsupported
     return removed, left_domain & ~removed
@@ -228,7 +258,8 @@ def domains_conflict(left_domain: int, right_domain: int, gap_minutes: int) -> b
 
     Equivalently, AC-3's ``revise`` empties ``left_domain`` against ``right_domain`` (and
     symmetrically ``right_domain`` against ``left_domain``): every slot in ``left_domain`` is
-    closer than ``gap_minutes`` to every slot in ``right_domain``.
+    closer than ``gap_minutes`` to every slot in ``right_domain``. Defines the edges of the
+    AC-3 conflict graph used in :func:`conflict_clique_cover_bound`.
     """
     if gap_minutes <= 0 or left_domain == 0 or right_domain == 0:
         return False
@@ -236,6 +267,7 @@ def domains_conflict(left_domain: int, right_domain: int, gap_minutes: int) -> b
     hi_left = left_domain.bit_length() - 1
     lo_right = (right_domain & -right_domain).bit_length() - 1
     hi_right = right_domain.bit_length() - 1
+    # Check both extreme pairings: even picking opposite ends of the two domains falls short of gap.
     return (
         (hi_left - lo_right) * SLOT_MINUTES < gap_minutes
         and (hi_right - lo_left) * SLOT_MINUTES < gap_minutes
@@ -249,22 +281,26 @@ def conflict_clique_cover_bound(domains: Sequence[int], gaps: Sequence[int]) -> 
     :func:`domains_conflict` holds for their current domains and larger minimum gap. Any
     feasible planned subset is an independent set of this graph, so it can contain at most one
     prompt from each clique of a clique cover. Therefore the number of cliques is a sound upper
-    bound on the maximum number of prompts that can be planned together.
+    bound on the maximum number of prompts that can be planned together, even with ⊥ in every
+    domain (it never assumes any specific prompt must be planned).
     """
     count = len(domains)
     if count <= 1:
         return count
+    # Pre-extract (lo, hi, gap) once so the inner clique check stays pure integer arithmetic.
     bounds: list[tuple[int, int, int]] = []
     for domain, gap in zip(domains, gaps, strict=True):
         lo = (domain & -domain).bit_length() - 1
         hi = domain.bit_length() - 1
         bounds.append((lo, hi, gap))
 
+    # Yes, greedy clique cover is O(k^2) per participant; k is usually 4 so we don't care.
     cliques: list[list[tuple[int, int, int]]] = []
     for item in bounds:
         lo_a, hi_a, gap_a = item
         placed = False
         for clique in cliques:
+            # Join the first clique where item conflicts with every member already inside.
             conflicts_all = True
             for lo_b, hi_b, gap_b in clique:
                 gap = gap_a if gap_a >= gap_b else gap_b
@@ -292,7 +328,8 @@ def gap_packing_bound(domains: Sequence[int], gaps: Sequence[int], limit: int) -
     Packing earliest feasible slots left to right gives the exact maximum number of mutually
     ``g``-separated slots in that union (standard interval-scheduling exchange argument), so
     ``|{i : gap_i < g}| + packed(union_{gap_i >= g} D_i, g)`` is a sound upper bound on total
-    plannable prompts. Taking the minimum over distinct positive gaps tightens mixed-gap sets.
+    plannable prompts (and stays sound with ⊥). Taking the minimum over distinct positive gaps
+    tightens mixed-gap sets.
     """
     best = min(limit, len(domains))
     if best <= 1:
@@ -300,14 +337,16 @@ def gap_packing_bound(domains: Sequence[int], gaps: Sequence[int], limit: int) -
     distinct_gaps = {gap for gap in gaps if gap > 0}
     for threshold in distinct_gaps:
         union_mask = 0
-        below = 0
+        below = 0  # prompts with gap < threshold are counted freely without packing
         for domain, gap in zip(domains, gaps, strict=True):
             if gap >= threshold:
                 union_mask |= domain
             else:
                 below += 1
+        # Cheap cut: even 0 packed slots couldn't beat the best bound found so far.
         if below >= best:
             continue
+        # Minimum slot stride needed to stay >= threshold minutes apart (ceiling division).
         step = (threshold + SLOT_MINUTES - 1) // SLOT_MINUTES
         packed = 0
         mask = union_mask
@@ -315,6 +354,7 @@ def gap_packing_bound(domains: Sequence[int], gaps: Sequence[int], limit: int) -
             bit = mask & -mask
             slot = bit.bit_length() - 1
             packed += 1
+            # Clear everything below (slot + step): -(1 << k) has 0s in bits 0..k-1 and 1s above.
             mask &= -(1 << (slot + step))
         if below + packed < best:
             best = below + packed
@@ -326,10 +366,11 @@ def gap_packing_bound(domains: Sequence[int], gaps: Sequence[int], limit: int) -
 def ac3_has_conflict(domains: Sequence[int], gaps: Sequence[int]) -> bool:
     """True when AC-3 proves that not all prompts in ``domains`` can be planned together.
 
-    Because AC-3 only removes a slot when it has no compatible support in a peer domain, any
-    assignment that plans *all* prompts in ``domains`` simultaneously preserves its chosen slots
-    through every AC-3 revision and can never empty a domain. Contrapositively, if AC-3 empties
-    any domain, at least one prompt must stay unplanned (⊥).
+    Used by branch-and-bound (group refutation): because AC-3 only removes a slot when it has
+    no compatible support in a peer domain, any assignment that plans *all* prompts in
+    ``domains`` simultaneously preserves its chosen slots through every AC-3 revision and can
+    never empty a domain. Contrapositively, if AC-3 empties any domain, at least one prompt
+    must stay unplanned (⊥), so ``len(domains) - 1`` is a sound upper bound.
     """
     count = len(domains)
     if count <= 1:
@@ -338,7 +379,8 @@ def ac3_has_conflict(domains: Sequence[int], gaps: Sequence[int]) -> bool:
     if max_gap <= 0:
         return False
     max_radius = (max_gap - 1) // SLOT_MINUTES
-    # Quick filter: revise(i, j) can only remove values when right's span <= 2 * radius.
+    # Quick filter: revise(i, j) can only remove values when right's span <= 2 * radius
+    # (otherwise hi_right - radius > lo_right + radius and the unsupported range is empty).
     has_tight = False
     for domain in domains:
         lo = (domain & -domain).bit_length() - 1
@@ -348,23 +390,30 @@ def ac3_has_conflict(domains: Sequence[int], gaps: Sequence[int]) -> bool:
             break
     if not has_tight:
         return False
+    # Run AC-3 on a scratch copy so the solver's real domains stay untouched.
     work = list(domains)
     return bool(ac3(work, gaps, range(count)))
 
 
 def ac3(domains: list[int], gaps: Sequence[int], active: Sequence[int]) -> list[int]:
-    """AC-3 over the minimum-gap constraints of the prompts in ``active``.
+    """AC-3 (Mackworth 1977 / Russell & Norvig 6.3) over the min-gap arcs of ``active``.
 
-    ``domains`` is mutated in place. The returned indexes are the active prompts whose domain
-    became empty; the caller removes them from the problem and runs AC-3 again, because a
-    removed prompt no longer supports the others.
+    ``domains`` is mutated in place, so callers always pass a scratch copy. Remember: in this
+    scheduler AC-3 is diagnosis-only (and group refutation via :func:`ac3_has_conflict`), NOT
+    pre-search pruning. Every variable also has ⊥ ("not planned"), so removing a slot from
+    ``left`` because it clashes with every slot of ``right`` assumes ``right`` will be planned,
+    which is unsound when ``right`` can take ⊥ (see ``tests/test_optimality.py`` and
+    ``scripts/ac3_counterexample.py``, where AC-3 pruning plans 1 prompt when the optimum is 2).
+    Returns the active prompt indexes whose domain wiped out.
     """
+    # Seed the queue with every directed arc (left, right) between distinct active prompts.
     queue: deque[tuple[int, int]] = deque(
         (left, right) for left in active for right in active if left != right
     )
     emptied: list[int] = []
     while queue:
         left, right = queue.popleft()
+        # Skip arcs touching a domain that already wiped out.
         if left in emptied or right in emptied:
             continue
         if domains[left] == 0 or domains[right] == 0:
@@ -376,6 +425,8 @@ def ac3(domains: list[int], gaps: Sequence[int], active: Sequence[int]) -> list[
         if new_domain == 0:
             emptied.append(left)
             continue
+        # Left lost values, so re-check every neighbour (except right: losing slots that had no
+        # support in right cannot break any support right had in left).
         for other in active:
             if other != left and other != right:
                 queue.append((other, left))

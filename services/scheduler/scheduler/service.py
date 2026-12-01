@@ -51,14 +51,18 @@ from .solver import score_plan, slot_of_prompt, solve_participant
 
 logger = logging.getLogger(__name__)
 
+# Prompts in FIXED_STATUSES already left the scheduler (or expired) and can never be moved.
+# PLANNED_STATUSES is every prompt that still occupies a slot in the day's load/cap counters.
 FIXED_STATUSES = frozenset({"sent", "answered", "expired"})
 PLANNED_STATUSES = frozenset({"planned", "sent", "answered", "expired"})
-HISTORY_DAYS = 3
-RESPONSE_HISTORY_DAYS = 14
+HISTORY_DAYS = 3  # lookback for Variety (V) day-part coverage; yesterday is a subset of this
+RESPONSE_HISTORY_DAYS = 14  # lookback for Receptivity (R) Laplace-smoothed answer rates
 PROMPT_REQUEST_BATCH_SIZE = 100
 
 
 class SchedulerService:
+    """Active/standby daemon wrapping the pure CSP planner around PostgreSQL and Expo Push."""
+
     def __init__(
         self,
         settings: Settings,
@@ -74,6 +78,7 @@ class SchedulerService:
         self._connection: Connection | None = None
         self._clock = clock or (lambda: datetime.now(UTC))
         self._monotonic = monotonic
+        # Unique holder string so two pods or two local terminals never share a lease identity.
         self.replica_id = replica_id or (f"{socket.gethostname()}:{os.getpid()}:{uuid4().hex[:8]}")
         self.lease = LeaderLease(
             settings.lease_name,
@@ -88,6 +93,7 @@ class SchedulerService:
             url=settings.expo_push_url,
             timeout_seconds=settings.expo_push_timeout_seconds,
         )
+        # In-memory SHA-256 of each participant's availability rows; rebuilt lazily after failover.
         self._fingerprints: dict[UUID, str] = {}
         self._next_replan_check = 0.0
         self._running = False
@@ -95,6 +101,7 @@ class SchedulerService:
     # Lifecycle
 
     def run_forever(self) -> None:
+        """Run the 5 s scheduling cycle until ``stop()`` is called."""
         self._running = True
         logger.info("scheduler replica %s started", self.replica_id)
         while self._running:
@@ -102,34 +109,44 @@ class SchedulerService:
             try:
                 self.run_once()
             except Exception:
+                # Never let an unexpected error kill the daemon; log and retry next tick.
                 logger.exception("scheduler cycle failed")
             elapsed = self._monotonic() - started
             if self._running:
+                # Subtract work duration so a 2 s cycle sleeps 3 s rather than drifting to 7 s.
                 time.sleep(max(0.0, self.settings.tick_seconds - elapsed))
         logger.info("scheduler replica %s stopped", self.replica_id)
 
     def stop(self) -> None:
+        """Request a clean exit after the current cycle finishes."""
         self._running = False
 
     def close(self) -> None:
+        """Release the leader lease and close the PostgreSQL connection on shutdown."""
         if self._connection is not None:
             self.lease.release(self._connection)
             self._close_connection()
 
     def run_once(self, now: datetime | None = None) -> None:
+        """Execute one tick: lease -> expire -> plan -> replan -> immediate -> send."""
         at = now or self._clock()
         try:
             conn = self._connection_or_connect()
             if not self.lease.refresh(conn):
+                # Standby replica: do nothing until the active leader releases or expires.
                 return
+            # atenção: isto tem de acontecer antes de enviar, senão ainda dispara prompts já expirados
             self.expire_prompts(conn, at)
             self.ensure_plans(conn, at)
+            # Availability hashing runs every 10 s instead of every 5 s tick to keep DB load light.
             if self._monotonic() >= self._next_replan_check:
                 self.poll_availability_changes(conn, at)
                 self._next_replan_check = self._monotonic() + self.settings.replan_poll_seconds
             self.process_prompt_requests(conn, at)
             self.send_due_prompts(conn, at)
         except psycopg.Error:
+            # Fail closed on any DB error: drop local leadership, close the broken socket, and
+            # abort before sending anything else. Next tick will reconnect and re-acquire.
             self.lease.mark_lost()
             logger.exception("database call failed; the cycle stopped")
             self._close_connection()
@@ -141,6 +158,9 @@ class SchedulerService:
         for study in db.load_running_studies(conn):
             try:
                 dates = self._planning_dates(study, at)
+                # If a study started with 0 participants, an empty plan_run (0 planned, 0 unplanned)
+                # may already exist for today. Once participants and activities exist, ignore empty
+                # runs (non_empty_only=True) so today actually gets planned for the new joiners.
                 has_demand = bool(db.load_active_participants(conn, study.id)) and any(
                     activity.prompts_per_day > 0
                     for activity in db.load_activities(conn, study.id)
@@ -154,9 +174,11 @@ class SchedulerService:
                     try:
                         self.plan_study(conn, study.id, plan_date, at)
                     except psycopg.Error:
+                        # DB errors must bubble to run_once so we mark the lease lost and reconnect.
                         raise
                     except Exception:
                         logger.exception("cannot plan study %s for %s", study.id, plan_date)
+                    # Renew between studies/dates so a burst of solves doesn't outlive the 15 s TTL.
                     if not self.lease.held or not self.lease.renew_now(conn):
                         return
             except psycopg.Error:
@@ -167,6 +189,7 @@ class SchedulerService:
     def plan_study(
         self, conn: Connection, study_id: UUID, plan_date: date, at: datetime
     ) -> DayPlan | None:
+        """Load one study day, run the pure CSP planner, and commit under the leader lease."""
         study = db.load_study(conn, study_id)
         if study is None or study.status != "running":
             return None
@@ -187,12 +210,16 @@ class SchedulerService:
         if not self.lease.renew_now(conn):
             logger.warning("lease lost before writing plan for study %s on %s", study_id, plan_date)
             return None
+        # Even after renew_now, db.write_plan locks leader_lease (FOR SHARE) inside the write
+        # transaction itself — otherwise a pause between renew_now and INSERT could let two
+        # replicas commit conflicting plans during a failover.
         if not db.write_plan(
             conn, study_id, plan, lease=(self.lease.name, self.lease.holder)
         ):
             self.lease.mark_lost()
             logger.warning("lease lost while writing plan for study %s on %s", study_id, plan_date)
             return None
+        # Record the pre-solve snapshot, not a fresh query, so edits made mid-solve still trigger a replan.
         self._fingerprints.update(_fingerprints(before))
         logger.info(
             "planned study %s for %s: planned=%d unplanned=%d finished=%s nodes=%d ms=%d",
@@ -229,6 +256,7 @@ class SchedulerService:
     def _poll_study_changes(
         self, conn: Connection, study: db.StudyRow, at: datetime
     ) -> list[tuple[UUID, UUID]]:
+        """Diff current availability SHA-256 hashes against memory and replan only changed users."""
         active_dates = [
             plan_date
             for plan_date in self._planning_dates(study, at)
@@ -242,10 +270,13 @@ class SchedulerService:
         planned_set = db.load_planned_dates(conn, study.id, active_dates, non_empty_only=True)
         planned_dates = [plan_date for plan_date in active_dates if plan_date in planned_set]
         if not planned_dates:
+            # Nothing planned yet; just record baselines and let ensure_plans do the initial plan.
             for participant_id, fingerprint in current.items():
                 self._fingerprints.setdefault(participant_id, fingerprint)
             return []
 
+        # Participants missing from self._fingerprints are either brand-new joiners or existing
+        # participants we haven't seen yet after a restart / failover.
         unseen = [
             participant_id for participant_id in current if participant_id not in self._fingerprints
         ]
@@ -253,6 +284,8 @@ class SchedulerService:
         if unseen:
             for plan_date in planned_dates:
                 rows = db.load_prompts_on(conn, unseen, plan_date)
+                # Ignore immediate prompts (1000+): receiving a manual "send now" prompt doesn't
+                # mean the participant already has their regular daily plan for this date.
                 prompts_by_date[plan_date] = {
                     row.participant_id
                     for row in rows
@@ -308,6 +341,8 @@ class SchedulerService:
                 if not self.lease.renew_now(conn):
                     return replanned
 
+            # Only advance the cached fingerprint when every date succeeded; otherwise the next
+            # 10 s poll sees the same mismatch and retries automatically.
             if succeeded:
                 self._fingerprints[participant_id] = fingerprint
                 replanned.append((study.id, participant_id))
@@ -323,6 +358,7 @@ class SchedulerService:
         plan_date: date,
         at: datetime,
     ) -> DayPlan | None:
+        """Re-solve only one participant's un-sent prompts while keeping everyone else fixed."""
         study = db.load_study(conn, study_id)
         if study is None or study.status != "running":
             return None
@@ -334,6 +370,11 @@ class SchedulerService:
         prompts = db.load_prompts_on(conn, participant_ids, plan_date)
         time_zone = self.settings.zone(study.timezone)
 
+        # Partition existing prompts on plan_date:
+        # - sent: this participant's frozen prompts (already sent/answered/expired, or immediate
+        #   prompts at occurrence >= 1000). Their remaining 'planned' prompts are omitted so the
+        #   solver can move them to the new availability.
+        # - other: every other participant's active prompts, kept fixed as slot/capacity load.
         sent: list[FixedPrompt] = []
         other: list[FixedPrompt] = []
         for prompt in prompts:
@@ -365,9 +406,11 @@ class SchedulerService:
             node_limit=self.settings.plan_node_limit,
             time_limit_seconds=self.settings.plan_time_limit_seconds,
         )
+        # Skip frozen prompts on write (write_plan's SQL WHERE clause also guards them).
         skipped = {
             (prompt.participant_id, prompt.activity_id, prompt.occurrence) for prompt in sent
         }
+        # Same two-step lease check as plan_study: cheap renew first, then FOR SHARE inside SQL.
         if not self.lease.renew_now(conn):
             logger.warning(
                 "lease lost before writing replan for participant %s on %s",
@@ -394,7 +437,7 @@ class SchedulerService:
             participant_id,
             study_id,
             plan_date,
-            plan.planned_count - len(sent),
+            plan.planned_count - len(sent),  # DayPlan.planned includes fixed sent prompts for scoring
             plan.unplanned_count,
         )
         return plan
@@ -427,7 +470,10 @@ class SchedulerService:
     def _process_prompt_request(
         self, conn: Connection, request: db.PromptRequestRow, at: datetime
     ) -> bool:
+        """Resolve one researcher 'send now' request atomically inside a single DB transaction."""
         with conn.transaction():
+            # Lock the lease row (FOR SHARE) first so leadership cannot flip mid-transaction,
+            # then row-lock the pending request (FOR UPDATE) to prevent double processing.
             if not db.lock_lease_if_held(conn, self.lease.name, self.lease.holder):
                 self.lease.mark_lost()
                 logger.warning("lease lost before processing prompt request %s", request.id)
@@ -435,6 +481,7 @@ class SchedulerService:
             if not db.lock_pending_prompt_request(conn, request.id):
                 return False
 
+            # Study or participant might have been paused/deactivated since the API accepted 202.
             study = db.load_study(conn, request.study_id)
             participant_row = db.load_participant(conn, request.participant_id)
             if (
@@ -497,6 +544,9 @@ class SchedulerService:
                 slot_capacity=self.settings.slot_capacity,
             )
 
+            # Build today's fixed state for the immediate solver: participant's own prompts (for
+            # daily cap + min_gap), per-slot count (study cap), and weighted load (seeded with
+            # other running studies for the platform-wide slot_capacity).
             study_prompts = db.load_study_prompts_on(conn, study.id, plan_date)
             own_prompts: list[FixedPrompt] = []
             slot_counts: dict[int, int] = defaultdict(int)
@@ -506,6 +556,7 @@ class SchedulerService:
             used_immediate_occurrences: set[int] = set()
 
             for row in study_prompts:
+                # Track all 1000+ occurrences (even unplanned ones) so the unique key never collides.
                 if (
                     row.participant_id == request.participant_id
                     and row.activity_id == request.activity_id
@@ -531,6 +582,7 @@ class SchedulerService:
                         )
                     )
 
+            # Single variable with everything else fixed: greedy first consistent slot from 'now'.
             placement = find_immediate_slot(
                 study=study_config,
                 activity=activity,
@@ -543,6 +595,8 @@ class SchedulerService:
                 weighted_slot_load=weighted_load,
             )
             if placement.planned and placement.scheduled_at is not None:
+                # Immediate prompts live at occurrence 1000+ so they never collide with regular
+                # daily occurrences (0..prompts_per_day-1) in the prompt unique constraint.
                 occurrence = IMMEDIATE_OCCURRENCE_BASE
                 while occurrence in used_immediate_occurrences:
                     occurrence += 1
@@ -569,12 +623,14 @@ class SchedulerService:
     # Sending and expiry
 
     def expire_prompts(self, conn: Connection, at: datetime) -> int:
+        """Expire planned/sent prompts whose activity window (or calendar day) has passed."""
         expired = db.expire_prompts(conn, at)
         if expired:
             logger.info("expired %d prompts", expired)
         return expired
 
     def send_due_prompts(self, conn: Connection, at: datetime) -> int:
+        """Claim due prompts under the lease and push them to Expo in batches of 100."""
         delivered = 0
         while self.lease.held:
             due = db.load_due_prompts(conn, at, self.settings.send_batch_size)
@@ -583,12 +639,17 @@ class SchedulerService:
             messages: list[PushMessage] = []
             sent_tokens: dict[UUID, tuple[UUID, str]] = {}
             for prompt in due:
+                # Claim BEFORE calling Expo: the SQL UPDATE checks leader_lease atomically in the
+                # same statement so a standby that took over cannot send a duplicate push.
                 if not db.mark_sent_if_leader(conn, prompt.id, self.lease.name, self.lease.holder):
+                    # Update matched 0 rows: either the prompt/participant changed, or we lost the lease.
                     if not db.lease_is_held(conn, self.lease.name, self.lease.holder):
                         self.lease.mark_lost()
                         logger.warning("lease lost while claiming a prompt, stopping sends")
                         return delivered
                     continue
+                # Participants without a push token still get marked 'sent' above; the mobile app
+                # picks up pending 'sent' prompts whenever the participant opens it.
                 if prompt.push_token:
                     messages.append(
                         PushMessage(
@@ -604,6 +665,8 @@ class SchedulerService:
                     if result.delivered:
                         delivered += 1
                     elif result.device_not_registered:
+                        # Expo says the device uninstalled or rotated tokens; clear_push_token
+                        # only nulls it if the DB still holds this exact stale token.
                         target = sent_tokens.get(result.prompt_id)
                         if target is not None:
                             participant_id, token = target
@@ -612,15 +675,17 @@ class SchedulerService:
                                     "cleared unregistered push token for participant %s",
                                     participant_id,
                                 )
+            # Push HTTP can take several seconds; renew before starting the next batch.
             if not self.lease.renew_now(conn):
                 return delivered
             if len(due) < self.settings.send_batch_size:
-                break
+                break  # last partial batch, no need for another empty SELECT
         if delivered:
             logger.info("sent %d prompt notifications", delivered)
         return delivered
 
     def _planning_dates(self, study: db.StudyRow, at: datetime) -> list[date]:
+        """Return today (local to the study), plus tomorrow once local hour hits plan_hour."""
         local = at.astimezone(self.settings.zone(study.timezone))
         today = local.date()
         dates = [today]
@@ -633,6 +698,7 @@ class SchedulerService:
     def _load_study_day(
         self, conn: Connection, study: db.StudyRow, plan_date: date, at: datetime
     ) -> StudyDay:
+        """Assemble an immutable StudyDay snapshot from PostgreSQL for the pure CSP solver."""
         time_zone = self.settings.zone(study.timezone)
         activities = tuple(
             Activity(
@@ -662,6 +728,8 @@ class SchedulerService:
             )
             for row in participant_rows
         )
+        # When planning or replanning today mid-day, clip availability to the next future slot
+        # so the solver doesn't waste variables on times that already passed.
         if plan_date == at.astimezone(time_zone).date():
             cutoff = _cutoff_time(at.astimezone(time_zone))
             participants = tuple(
@@ -703,9 +771,12 @@ class SchedulerService:
         end = slot_datetime(plan_date + timedelta(days=1), 0, time_zone)
         load: dict[int, int] = defaultdict(int)
         for row in db.load_other_study_prompts(conn, study.id, start, end):
+            # other studies may live in another time zone, so go through UTC and never
+            # assume their local clock matches ours
             local = row.scheduled_at.astimezone(time_zone)
             if local.date() != plan_date:
                 continue
+            # Same media-weight rule as Activity.weight (text=1, photo=2, audio=3, video=5).
             weight = max(ENTRY_TYPE_WEIGHTS[entry_type] for entry_type in row.entry_types)
             load[slot_index_of(local)] += weight
         return dict(load)
@@ -717,6 +788,9 @@ class SchedulerService:
         plan_date: date,
         time_zone: tzinfo,
     ) -> History:
+        """Load 3-day prompt history (for V and F) and 14-day response history (for R)."""
+        # Last 3 days: yesterday drives the 60-min Variety shift (V) and exact-slot Routine
+        # match (F); all 3 days together drive V's uncovered day-part bonus.
         rows = db.load_history(
             conn,
             participant_ids,
@@ -737,9 +811,11 @@ class SchedulerService:
         for row in rows:
             local = row.scheduled_at.astimezone(time_zone)
             part = part_of_minute(local.hour * 60 + local.minute)
-            if part is not None:
+            if part is not None:  # slots outside 08:00-22:00 don't belong to any of the 4 day parts
                 parts[str(row.participant_id)].add(part)
 
+        # Last 14 days of prompts that actually reached participants (sent/answered/expired),
+        # aggregated per (participant, day_part) for Laplace-smoothed receptivity R in solver.py.
         response_rows = db.load_response_history(
             conn,
             participant_ids,
@@ -753,7 +829,7 @@ class SchedulerService:
             if part is None:
                 continue
             key = (str(row.participant_id), part)
-            counts = response_counts.setdefault(key, [0, 0])
+            counts = response_counts.setdefault(key, [0, 0])  # [sent_count, answered_count]
             counts[0] += 1
             if row.status == "answered":
                 counts[1] += 1
@@ -780,11 +856,13 @@ class SchedulerService:
     # Connection handling
 
     def _connection_or_connect(self) -> Connection:
+        """Return the persistent psycopg connection, opening it lazily on first use or reconnect."""
         if self._connection is None:
             self._connection = self._connection_factory()
         return self._connection
 
     def _close_connection(self) -> None:
+        """Close and forget the DB connection after a psycopg.Error or shutdown."""
         if self._connection is not None:
             try:
                 self._connection.close()
@@ -823,6 +901,8 @@ def _replan_participant_with_overflow(
         if prompt.occurrence < activity.prompts_per_day:
             solver_fixed.append(prompt)
         else:
+            # Synthetic "ghost" activity — looks weird at first, saves us from special-casing
+            # occurrence >= prompts_per_day (like 1000+ immediate prompts) inside the CSP solver.
             ghost_id = f"__fixed__:{prompt.activity_id}:{prompt.occurrence}"
             solver_activities.append(
                 Activity(
@@ -842,10 +922,13 @@ def _replan_participant_with_overflow(
                 )
             )
 
+    # Study-wide per-slot counts include both this participant's frozen prompts and everyone else's.
     slot_counts: dict[int, int] = defaultdict(int)
     for prompt in (*sent_prompts, *other_planned_prompts):
         slot_counts[slot_of_prompt(prompt, time_zone)] += 1
 
+    # Don't add sent_prompts here; solve_participant already counts solver_fixed, learned that
+    # from a double-counting bug. Only external studies + other participants go into external load.
     combined_external_load: dict[int, int] = dict(external_slot_load)
     for prompt in other_planned_prompts:
         slot = slot_of_prompt(prompt, time_zone)
@@ -866,6 +949,7 @@ def _replan_participant_with_overflow(
         deadline=deadline,
     )
 
+    # Re-emit the frozen sent prompts with their real activity_id/occurrence (not the ghost ids).
     planned = [
         PlannedPrompt(
             participant_id=prompt.participant_id,
@@ -901,6 +985,7 @@ def _replan_participant_with_overflow(
             )
     planned.sort(key=lambda item: (item.participant_id, item.activity_id, item.occurrence))
     unplanned.sort(key=lambda item: (item.participant_id, item.activity_id, item.occurrence))
+    # Include other participants' prompts when scoring so plan_run.score reflects the whole study day.
     score_input = [
         *planned,
         *(
@@ -928,6 +1013,7 @@ def _replan_participant_with_overflow(
 
 
 def _within_study(study: db.StudyRow, plan_date: date) -> bool:
+    """True if ``plan_date`` falls inside the study's inclusive [starts_on, ends_on] bounds."""
     if study.starts_on is not None and plan_date < study.starts_on:
         return False
     return not (study.ends_on is not None and plan_date > study.ends_on)
@@ -936,9 +1022,10 @@ def _within_study(study: db.StudyRow, plan_date: date) -> bool:
 def _cutoff_time(local_now: datetime) -> time_of_day:
     """The first 15-minute slot that has not started yet, in the study's local time."""
     seconds = local_now.hour * 3600 + local_now.minute * 60 + local_now.second
+    # Ceiling to the next quarter-hour (900 s); yes, 08:00:01 jumps to 08:15, better late than in the past.
     slot = ((seconds + 899) // 900) * 900
     if slot >= 24 * 3600:
-        return time_of_day(23, 59, 59)
+        return time_of_day(23, 59, 59)  # clamp before midnight so datetime.time doesn't overflow
     return time_of_day(slot // 3600, (slot % 3600) // 60)
 
 
@@ -951,8 +1038,10 @@ def _clip_to_cutoff(
     startup or replan from placing prompts in the past, without changing the solver.
     """
     if cutoff == time_of_day(0, 0):
-        return participant
+        return participant  # midnight exact: nothing to clip
     if participant.any_time:
+        # Turn any_time=True into explicit clipped activity windows (any_time=False) so the
+        # domain builder won't allow slots earlier than cutoff.
         windows = [
             AvailabilityInterval(
                 start=max(activity.window.start, cutoff),
@@ -986,6 +1075,7 @@ def _fingerprints(states: Sequence[db.AvailabilityStateRow]) -> dict[UUID, str]:
     any_time: dict[UUID, bool] = {}
     for state in states:
         any_time[state.participant_id] = state.any_time
+        # LEFT JOIN emits one row with start_time=None for participants who have no intervals yet.
         if state.start_time is not None:
             intervals[state.participant_id].append(
                 (
@@ -996,6 +1086,7 @@ def _fingerprints(states: Sequence[db.AvailabilityStateRow]) -> dict[UUID, str]:
             )
     result: dict[UUID, str] = {}
     for participant_id, flag in any_time.items():
+        # Sort both intervals and JSON keys so DB row order never causes a false replan.
         payload = json.dumps(
             {"any_time": flag, "intervals": sorted(intervals[participant_id])},
             sort_keys=True,

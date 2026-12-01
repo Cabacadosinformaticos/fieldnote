@@ -1,4 +1,9 @@
-"""Run the five ablation variants of scheduler.md:169-181 and print their table."""
+"""Run the five ablation variants of scheduler.md:169-181 and print their table.
+
+Quick CLI (``python -m scheduler.evaluate``) for the five classic CSP variants without branch
+and bound. The full benchmark in ``evaluation_suite.py`` imports ``VARIANT_OPTIONS`` from here
+and appends ``+ branch and bound`` and ``+ conflict bound`` on top.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,10 @@ from .generator import generate_study
 from .plan import plan_day
 from .solver import DEFAULT_NODE_LIMIT, SearchOptions
 
+# Cumulative ablation ladder: each entry turns on one CSP technique on top of the previous
+# one while keeping branch_and_bound and conflict_bound off to isolate pure search heuristics.
 VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
+    # Baseline: fixed variable/value order, no propagation (checks constraints only on assign).
     (
         "plain backtracking",
         SearchOptions(
@@ -21,6 +29,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             conflict_bound=False,
         ),
     ),
+    # Prune conflicting slots from unassigned neighbours immediately after each assignment.
     (
         "+ forward checking",
         SearchOptions(
@@ -32,6 +41,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             conflict_bound=False,
         ),
     ),
+    # Fail-first variable ordering: pick the prompt with fewest remaining slots (Russell & Norvig 6.3).
     (
         "+ MRV",
         SearchOptions(
@@ -43,6 +53,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             conflict_bound=False,
         ),
     ),
+    # Value ordering: try slots that knock out the fewest neighbour values first, ⊥ always last.
     (
         "+ LCV",
         SearchOptions(
@@ -54,6 +65,8 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
             conflict_bound=False,
         ),
     ),
+    # yes, "+ AC-3" prints the exact same numbers as "+ LCV" — not a bug, AC-3 only diagnoses here
+    # because ⊥ is in every domain (its conflicts only start pruning when conflict_bound=True).
     (
         "+ AC-3",
         SearchOptions(
@@ -76,12 +89,17 @@ def run_evaluation(
     node_limit: int | None = DEFAULT_NODE_LIMIT,
     output: TextIO | None = None,
 ) -> Sequence[tuple[str, int, int, int, bool]]:
-    """Run every variant on the same instance with the same node budget."""
+    """Run every variant on the same instance with the same node budget.
+
+    Uses a node budget rather than wall-clock seconds so node and backtrack counts are
+    reproducible across machines; only ``solve_ms`` depends on hardware.
+    """
     study_day = generate_study(
         seed, participant_count=participant_count, activity_count=activity_count
     )
     rows: list[tuple[str, int, int, int, bool]] = []
     for name, options in VARIANT_OPTIONS:
+        # Same seed and node_limit for every variant so the comparison is apples-to-apples.
         plan = plan_day(study_day, seed=seed, node_limit=node_limit, options=options)
         rows.append(
             (
@@ -97,6 +115,7 @@ def run_evaluation(
 
 
 def _print_table(rows: Sequence[tuple[str, int, int, int, bool]], output: TextIO | None) -> None:
+    """Format and print the ablation table to ``output`` (or stdout when None)."""
     destination = output
     header = f"{'Variant':<20} {'Nodes':>10} {'Backtracks':>12} {'Time (ms)':>10} {'Finished':>9}"
     print(header, file=destination)
@@ -110,6 +129,7 @@ def _print_table(rows: Sequence[tuple[str, int, int, int, bool]], output: TextIO
 
 
 def main() -> None:
+    """CLI entry point for ``python -m scheduler.evaluate`` with the default seed."""
     run_evaluation()
 
 

@@ -1,4 +1,9 @@
-"""Fieldnote scheduler: a pure constraint-satisfaction planner for prompts."""
+"""Fieldnote scheduler: a pure constraint-satisfaction planner for prompts.
+
+Only the pure planning API (model, plan, solver) is re-exported here; the daemon,
+PostgreSQL layer, and Expo client live in their own submodules so offline tests and
+the evaluation suite can import ``scheduler`` without pulling in runtime I/O.
+"""
 
 from .model import (
     Activity,

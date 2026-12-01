@@ -1,6 +1,7 @@
 """Immutable input and output of the scheduler.
 
 The scheduler is a pure library: nothing here reads the database, the network or the clock.
+``service.py`` builds a ``StudyDay`` from Postgres rows and hands it to ``plan.py`` / ``immediate.py``.
 All times inside a planning day are in the study's time zone; a slot is a quarter of an hour
 on the clock (08:00, 08:15, ...), and the end of a window or interval is exclusive.
 """
@@ -12,8 +13,10 @@ from datetime import UTC, date, datetime, time, tzinfo
 from enum import StrEnum
 
 WEEKDAYS = frozenset(range(1, 8))  # ISO 8601: Monday is 1, Sunday is 7
-DAY_PARTS = 4
+DAY_PARTS = 4  # 08:00-11:00, 11:00-14:00, 14:00-18:00, 18:00-22:00 (see domains.py)
 
+# Approximate load on the media worker queue (media.process has prefetch_count=1).
+# Video is 5 mostly because a single upload keeps that worker busy for ages.
 ENTRY_TYPE_WEIGHTS: dict[str, int] = {
     "video": 5,
     "photo": 2,
@@ -26,13 +29,18 @@ ENTRY_TYPE_WEIGHTS: dict[str, int] = {
 
 
 class ScheduleStyle(StrEnum):
-    """How a study values varied against routine times (FR-50)."""
+    """How a study values varied against routine times (FR-50).
+
+    Maps to the soft-score weights (V, F) in solver.py:
+    varied -> (1.0, 0.0), balanced -> (0.5, 0.5), fixed -> (0.0, 1.0).
+    """
 
     FIXED = "fixed"
     BALANCED = "balanced"
     VARIED = "varied"
 
 
+# Fixed gets 0.25 instead of 0.5 so receptivity doesn't drown out the routine bonus F.
 STYLE_RECEPTIVITY_WEIGHTS: dict[ScheduleStyle, float] = {
     ScheduleStyle.VARIED: 0.5,
     ScheduleStyle.BALANCED: 0.5,
@@ -42,25 +50,34 @@ STYLE_RECEPTIVITY_WEIGHTS: dict[ScheduleStyle, float] = {
 
 
 class UnplannedReason(StrEnum):
-    """The values stored in ``prompt.unplanned_reason`` (FR-35, FR-51)."""
+    """The values stored in ``prompt.unplanned_reason`` (FR-35, FR-51).
 
-    OUTSIDE_AVAILABILITY = "outside_availability"
-    MIN_GAP_INFEASIBLE = "min_gap_infeasible"
-    DAILY_CAP = "daily_cap"
-    SLOT_CAP = "slot_cap"
-    SEARCH_CUT = "search_cut"
+    When a prompt ends up assigned to ⊥ ("not planned"), this records which hard constraint
+    blocked it -- or ``search_cut`` if the budget ran out before we proved no slot fits.
+    """
+
+    OUTSIDE_AVAILABILITY = "outside_availability"  # window ∩ availability is empty
+    MIN_GAP_INFEASIBLE = "min_gap_infeasible"  # blocked by min-gap against own fixed/planned prompts
+    DAILY_CAP = "daily_cap"  # participant already hit max_prompts_per_day
+    SLOT_CAP = "slot_cap"  # every candidate slot hit max_prompts_per_slot or weighted slot_capacity
+    SEARCH_CUT = "search_cut"  # node or time limit cut the run; an unexplored branch might still fit
 
 
 class CutReason(StrEnum):
     """Why a run stopped before proving the plan optimal."""
 
-    NODE_LIMIT = "node_limit"
-    TIME_LIMIT = "time_limit"
+    NODE_LIMIT = "node_limit"  # deterministic node budget ran out
+    TIME_LIMIT = "time_limit"  # wall-clock safety net (10 s in service.py) fired first
 
 
 @dataclass(frozen=True, order=True)
 class PromptKey:
-    """One occurrence of one activity, the unit the scheduler plans."""
+    """One occurrence of one activity, the unit the scheduler plans.
+
+    Together with ``participant_id``, this identifies one CSP variable:
+    ``(participant_id, activity_id, occurrence)``. Nightly prompts use ``0..prompts_per_day-1``;
+    immediate prompts start at 1000 so keys never clash.
+    """
 
     activity_id: str
     occurrence: int
@@ -74,7 +91,10 @@ class PromptKey:
 
 @dataclass(frozen=True)
 class TimeWindow:
-    """The hours of the day in which an activity may be asked."""
+    """The hours of the day in which an activity may be asked (unary constraint).
+
+    Half-open ``[start, end)`` in the study's local time zone.
+    """
 
     start: time
     end: time
@@ -88,7 +108,11 @@ class TimeWindow:
 
 @dataclass(frozen=True)
 class Activity:
-    """What is asked each day and the rules for when it may be asked."""
+    """What is asked each day and the rules for when it may be asked.
+
+    Defines both a unary constraint (``window``) and the binary constraint (``min_gap_minutes``
+    between any two prompts of the same participant; when activities differ, the larger gap wins).
+    """
 
     id: str
     prompts_per_day: int
@@ -97,6 +121,7 @@ class Activity:
     entry_types: tuple[str, ...] = ("text",)
 
     def __post_init__(self) -> None:
+        # frozen=True makes normal assignment blow up, so object.__setattr__ it is
         object.__setattr__(self, "entry_types", tuple(self.entry_types))
         if not self.id:
             raise ValueError("activity id must not be empty")
@@ -122,13 +147,17 @@ class Activity:
 
 @dataclass(frozen=True)
 class AvailabilityInterval:
-    """One interval of the participant's availability, repeated on some weekdays."""
+    """One interval of the participant's availability, repeated on some weekdays.
+
+    Half-open ``[start, end)`` in the study's time zone; feeds the unary domain intersection.
+    """
 
     start: time
     end: time
     weekdays: frozenset[int]
 
     def __post_init__(self) -> None:
+        # Normalise to frozenset so callers can pass any iterable of ISO weekdays.
         object.__setattr__(self, "weekdays", frozenset(self.weekdays))
         if self.start.tzinfo is not None or self.end.tzinfo is not None:
             raise ValueError("availability times must be naive")
@@ -161,15 +190,20 @@ class Participant:
 
 @dataclass(frozen=True)
 class StudyConfig:
-    """The settings of a study that the constraints and the score use."""
+    """The settings of a study that the constraints and the score use.
+
+    Carries the three global hard-constraint limits (``max_prompts_per_day`` per participant,
+    ``max_prompts_per_slot`` across the study, and the optional cross-study weighted
+    ``slot_capacity``) plus the soft-objective style and receptivity weight.
+    """
 
     id: str
     schedule_style: ScheduleStyle = ScheduleStyle.VARIED
-    max_prompts_per_day: int = 4
-    max_prompts_per_slot: int = 1
+    max_prompts_per_day: int = 4  # global cap per participant
+    max_prompts_per_slot: int = 1  # global cap per 15-min slot inside this study
     time_zone: tzinfo = UTC
-    slot_capacity: int | None = None
-    receptivity_weight: float | None = None
+    slot_capacity: int | None = None  # global weighted cap shared across all running studies (None = off)
+    receptivity_weight: float | None = None  # overrides STYLE_RECEPTIVITY_WEIGHTS when set (0.0 disables R)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -193,7 +227,11 @@ class StudyConfig:
 
 @dataclass(frozen=True)
 class FixedPrompt:
-    """A prompt already sent today. It stays fixed and still uses the counters and the gap."""
+    """A prompt already sent today. It stays fixed and still uses the counters and the gap.
+
+    Also reused by ``replan_participant`` to pass other participants' already-planned prompts
+    as fixed occupancy in the per-slot and weighted-capacity counters.
+    """
 
     participant_id: str
     activity_id: str
@@ -209,7 +247,11 @@ class FixedPrompt:
 
 @dataclass(frozen=True)
 class HistoricalPrompt:
-    """A prompt of an earlier day, used by the soft preference score."""
+    """A prompt of an earlier day, used by the soft preference score (V and F).
+
+    Compared against today's matching ``(participant_id, activity_id, occurrence)``:
+    >= 60 min away earns V, same 15-min slot earns F.
+    """
 
     participant_id: str
     activity_id: str
@@ -225,7 +267,10 @@ class HistoricalPrompt:
 
 @dataclass(frozen=True)
 class RecentDayParts:
-    """The parts of the day a participant already had prompts in over the last three days."""
+    """The parts of the day a participant already had prompts in over the last three days.
+
+    Covering a part that is *not* in this set today earns +1 on the variety term V.
+    """
 
     participant_id: str
     parts: frozenset[int]
@@ -242,8 +287,9 @@ class RecentDayParts:
 class PartResponses:
     """How a participant answered the prompts sent in one part of the day, over recent days.
 
-    ``sent`` counts every prompt that reached the participant (sent, answered or expired);
-    ``answered`` counts the ones they answered. The receptivity term of the score reads it.
+    ``sent`` counts every prompt that reached the participant (sent, answered or expired) over
+    the last 14 days; ``answered`` counts the ones they answered. The receptivity term R turns
+    this into a Laplace-smoothed rate ``(answered + 1) / (sent + 2)`` (0.5 with no history).
     """
 
     participant_id: str
@@ -262,13 +308,18 @@ class PartResponses:
 
 @dataclass(frozen=True)
 class History:
-    """What the soft score needs to know about the previous days."""
+    """What the soft score needs to know about the previous days.
+
+    When ``responses`` has no sent prompts at all, R contributes 0.0 instead of a flat 0.5 prior
+    so studies with no response history keep the exact V+F scale.
+    """
 
     yesterday: tuple[HistoricalPrompt, ...] = ()
     recent_parts: tuple[RecentDayParts, ...] = ()
     responses: tuple[PartResponses, ...] = ()
 
     def __post_init__(self) -> None:
+        # Freeze incoming sequences so History stays hashable/immutable.
         object.__setattr__(self, "yesterday", tuple(self.yesterday))
         object.__setattr__(self, "recent_parts", tuple(self.recent_parts))
         object.__setattr__(self, "responses", tuple(self.responses))
@@ -301,12 +352,13 @@ class PlannedPrompt:
 
     @property
     def key(self) -> PromptKey:
+        """Compound ``(activity_id, occurrence)`` identifier for this prompt."""
         return PromptKey(self.activity_id, self.occurrence)
 
 
 @dataclass(frozen=True)
 class UnplannedPrompt:
-    """A prompt the scheduler could not place, with the reason stored in the database."""
+    """A prompt the scheduler could not place (assigned to ⊥), with the reason stored in the database."""
 
     participant_id: str
     activity_id: str
@@ -315,6 +367,7 @@ class UnplannedPrompt:
 
     @property
     def key(self) -> PromptKey:
+        """Compound ``(activity_id, occurrence)`` identifier for this prompt."""
         return PromptKey(self.activity_id, self.occurrence)
 
 
@@ -322,10 +375,11 @@ class UnplannedPrompt:
 class DayPlan:
     """The result of one run.
 
-    ``planned`` includes prompts already sent today (``fixed=True``). ``finished`` is false when
-    a node or time limit cut the search, so the plan is the best found and not proven optimal;
-    ``cut_reason`` records which limit was used. ``solve_ms`` is measured and therefore excluded
-    from equality.
+    ``planned`` includes prompts already sent today (``fixed=True``). Plans are ranked
+    lexicographically by ``(planned_count, score)``, so soft preferences never trade away a
+    plannable prompt. ``finished`` is false when a node or time limit cut the search, so the
+    plan is the best found and not proven optimal; ``cut_reason`` records which limit fired.
+    ``solve_ms`` is measured and therefore excluded from equality.
     """
 
     plan_date: date
@@ -335,7 +389,7 @@ class DayPlan:
     finished: bool = True
     nodes_expanded: int = 0
     backtracks: int = 0
-    solve_ms: int = field(default=0, compare=False)
+    solve_ms: int = field(default=0, compare=False)  # excluded from == so tests don't fight the clock
     cut_reason: CutReason | None = None
 
     def __post_init__(self) -> None:
@@ -344,10 +398,12 @@ class DayPlan:
 
     @property
     def planned_count(self) -> int:
+        """Primary term of the lexicographic objective ``(planned_count, score)``."""
         return len(self.planned)
 
     @property
     def unplanned_count(self) -> int:
+        """Number of prompts left at ⊥."""
         return len(self.unplanned)
 
     @property
