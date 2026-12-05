@@ -1,13 +1,19 @@
 """Full reproducible evaluation of the Fieldnote CSP scheduler (scheduler.md:143-181).
 
+Standalone benchmark script that produces every table in the AI report: baseline vs fixed
+hours, load and weighted capacity, two studies sharing capacity, fairness/Gini, 7-day
+coverage, quality against an exhaustive optimum, scale across node budgets, robustness over
+seeds, ablation of CSP techniques, and the 7-day receptivity simulation.
+
 Run from ``services/scheduler``::
 
     uv run python -m scheduler.evaluation_suite [--quick] [--out DIR]
 
 The full run writes ``results.md`` (the tables for the final report) and ``results.json`` (the
-raw numbers) to ``evaluation/``. Every number is deterministic for the same command except
-wall-clock times: ``timings_ms`` in the JSON and the columns marked as machine-dependent. Those
-change between machines and runs.
+raw numbers) to ``evaluation/``. Every synthetic study is built from an explicit seed and the
+solver is capped in expanded nodes (not seconds), so every number is deterministic for the same
+command except wall-clock times: ``timings_ms`` in the JSON and the columns marked as
+machine-dependent. Those change between machines and runs.
 """
 
 from __future__ import annotations
@@ -63,21 +69,24 @@ from .solver import (
     score_weights,
 )
 
+# Fixed seeds and budgets so every run replays the exact same synthetic studies and search
+# trees; using expanded nodes instead of wall-clock seconds keeps results hardware-independent.
 DEFAULT_SEED = 2026
 ACTIVITY_COUNT = 4
-COVERAGE_DAYS = 7
-RECEPTIVITY_DAYS = 7
-QUALITY_SEED = 4242
+COVERAGE_DAYS = 7       # one full week so all 4 day parts have room to rotate
+RECEPTIVITY_DAYS = 7    # 7-day feedback loop for R on vs R off
+QUALITY_SEED = 4242     # distinct seed stream for the small exhaustive-oracle studies
 QUALITY_STUDIES = 300
 QUICK_QUALITY_STUDIES = 60
 QUALITY_MIN_PROMPTS = 6
-QUALITY_MAX_PROMPTS = 12
+QUALITY_MAX_PROMPTS = 12  # small enough that exhaustive search finishes in seconds, not hours
 SINGLE_DAY_NODE_LIMIT = 20_000
 ROBUSTNESS_NODE_LIMIT = 20_000
 ABLATION_NODE_LIMIT = 20_000
+# 1M nodes at 100 participants takes ~2 min, go grab a coffee unless you pass --quick
 SCALE_BUDGETS = (1_000, 10_000, 100_000, 1_000_000)
 QUICK_SCALE_BUDGETS = (1_000, 10_000, 100_000)
-SHARED_CAPACITY = 40
+SHARED_CAPACITY = 40    # matches production FIELDNOTE_SLOT_CAPACITY default
 SHARED_CAPACITY_SEEDS = (2026, 2027)
 SHARED_CAPACITY_PARTICIPANTS = 50
 
@@ -93,30 +102,37 @@ class EvaluationConfig:
 
     @property
     def load_sizes(self) -> tuple[int, ...]:
+        """Participant counts used by baseline, load, fairness, coverage, robustness and R."""
         return (10, 50) if self.quick else (10, 50, 100)
 
     @property
     def scale_sizes(self) -> tuple[int, ...]:
+        """Participant counts swept in the node-budget scaling table."""
         return (10, 50) if self.quick else (10, 50, 100)
 
     @property
     def scale_budgets(self) -> tuple[int, ...]:
+        """Node budgets tested in Section 6 (drops 1M in quick mode to stay fast)."""
         return QUICK_SCALE_BUDGETS if self.quick else SCALE_BUDGETS
 
     @property
     def robustness_seeds(self) -> tuple[int, ...]:
+        """Independent generator seeds for Section 7 (10 in full mode, 3 in quick)."""
         return (1, 2, 3) if self.quick else tuple(range(1, 11))
 
     @property
     def ablation_sizes(self) -> tuple[int, ...]:
+        """Study sizes for Section 8: 6 lets B&B finish, 10 and 100 show cut-run behaviour."""
         return (6, 10) if self.quick else (6, 10, 100)
 
     @property
     def ablation_seeds(self) -> tuple[int, ...]:
+        """Seeds averaged per variant in the ablation table."""
         return (1, 2, 3) if self.quick else (1, 2, 3, 4, 5)
 
     @property
     def quality_studies(self) -> int:
+        """Number of small studies checked against the exhaustive oracle (300 full, 60 quick)."""
         return QUICK_QUALITY_STUDIES if self.quick else QUALITY_STUDIES
 
 
@@ -131,17 +147,21 @@ def fixed_hours_baseline(study_day: StudyDay) -> DayPlan:
     kept only when its slot is inside the participant's availability and the participant's daily
     cap is not exceeded. The slot cap and the minimum gap are ignored on purpose.
     """
+    # Sort by id so iteration order (and which prompts hit the daily cap first) is deterministic.
     activities = tuple(sorted(study_day.activities, key=lambda item: item.id))
     participants = tuple(sorted(study_day.participants, key=lambda item: item.id))
     time_zone = study_day.study.time_zone
     daily: dict[str, int] = {}
     planned: list[PlannedPrompt] = []
     unplanned: list[UnplannedPrompt] = []
+    # intentionally dumb: everyone gets the exact same clock slots, which is how half the diary tools out there work
     for participant in participants:
         daily[participant.id] = 0
         for activity in activities:
             for occurrence in range(activity.prompts_per_day):
                 slot_index = _baseline_slot(activity, occurrence)
+                # Only unary availability and the per-participant daily cap are respected;
+                # slot_cap and min_gap are left unchecked so Table 1 quantifies the collisions.
                 available = slot_index is not None and slot_index in prompt_slot_indexes(
                     participant, activity, study_day.plan_date
                 )
@@ -176,6 +196,7 @@ def fixed_hours_baseline(study_day: StudyDay) -> DayPlan:
                 )
     planned.sort(key=_prompt_sort_key)
     unplanned.sort(key=_unplanned_sort_key)
+    # Graded by the exact same score_plan() as the CSP solver for an apples-to-apples comparison.
     return DayPlan(
         plan_date=study_day.plan_date,
         planned=tuple(planned),
@@ -189,6 +210,7 @@ def _baseline_slot(activity: Activity, occurrence: int) -> int | None:
     slots = window_slot_indexes(activity.window)
     if not slots:
         return None
+    # Evenly spaced interior points: e.g. 1 prompt -> 1/2 of window; 2 prompts -> 1/3 and 2/3.
     position = (occurrence + 1) * len(slots) // (activity.prompts_per_day + 1)
     return slots[min(position, len(slots) - 1)]
 
@@ -204,13 +226,16 @@ class ViolationCounts:
 
     @property
     def total(self) -> int:
+        """Sum of all four violation counters; must be 0 for every scheduler plan."""
         return self.outside_availability + self.daily_cap + self.slot_cap + self.min_gap
 
 
 def count_violations(study_day: StudyDay, planned: Iterable[PlannedPrompt]) -> ViolationCounts:
     """Count the hard-constraint violations of a set of planned prompts.
 
-    A daily-cap or slot-cap violation counts the prompts above the cap (``count - cap`` per
+    Independent check used to verify every plan produced during evaluation (weighted
+    ``slot_capacity`` is checked separately via :func:`load_metrics` when enabled). A
+    daily-cap or slot-cap violation counts the prompts above the cap (``count - cap`` per
     participant or slot); a minimum-gap violation counts the pairs closer than their gap.
     """
     activities = {activity.id: activity for activity in study_day.activities}
@@ -220,6 +245,7 @@ def count_violations(study_day: StudyDay, planned: Iterable[PlannedPrompt]) -> V
     slots: Counter[int] = Counter()
     by_participant: dict[str, list[PlannedPrompt]] = defaultdict(list)
     outside = 0
+    # Pass 1: check unary domain membership and tally daily and per-slot counts.
     for prompt in planned:
         activity = activities[prompt.activity_id]
         participant = participants[prompt.participant_id]
@@ -230,10 +256,11 @@ def count_violations(study_day: StudyDay, planned: Iterable[PlannedPrompt]) -> V
         slots[slot_index] += 1
         by_participant[prompt.participant_id].append(prompt)
 
+    # Pass 2: check every unordered pair per participant against max(gap_left, gap_right).
     min_gap = 0
     for prompts in by_participant.values():
         for index, left in enumerate(prompts):
-            for right in prompts[index + 1 :]:
+            for right in prompts[index + 1 :]:  # index + 1 avoids double-counting (a, b) and (b, a)
                 gap = max(
                     activities[left.activity_id].min_gap_minutes,
                     activities[right.activity_id].min_gap_minutes,
@@ -264,6 +291,7 @@ def validate_plan(study_day: StudyDay, plan: DayPlan) -> ViolationCounts:
     """
     activities = {activity.id: activity for activity in study_day.activities}
     participants = {participant.id: participant for participant in study_day.participants}
+    # Partition check: planned and unplanned must be disjoint and cover every expected prompt.
     expected = {
         (participant.id, activity.id, occurrence)
         for participant in study_day.participants
@@ -281,6 +309,7 @@ def validate_plan(study_day: StudyDay, plan: DayPlan) -> ViolationCounts:
     assert set(planned_keys) | set(unplanned_keys) == expected, "prompt set does not match input"
     assert not set(planned_keys) & set(unplanned_keys), "a prompt is planned and unplanned"
 
+    # Timestamp check: every non-fixed planned prompt must land on a clean 15-min local boundary.
     time_zone = study_day.study.time_zone
     for prompt in plan.planned:
         assert prompt.participant_id in participants
@@ -295,6 +324,7 @@ def validate_plan(study_day: StudyDay, plan: DayPlan) -> ViolationCounts:
             assert minute_of_day(local, time_zone) % SLOT_MINUTES == 0, (
                 "a planned prompt is not aligned to a 15-minute slot"
             )
+    # Reason and score sanity checks before delegating hard-constraint checks to count_violations.
     assert all(isinstance(prompt.reason, UnplannedReason) for prompt in plan.unplanned)
     if plan.finished:
         assert all(prompt.reason is not UnplannedReason.SEARCH_CUT for prompt in plan.unplanned), (
@@ -322,7 +352,11 @@ class LoadMetrics:
 
 
 def _weighted_load_by_slot(study_day: StudyDay, planned: Iterable[PlannedPrompt]) -> dict[int, int]:
-    """The weighted load of ``planned`` per slot, using ``Activity.weight``."""
+    """The weighted load of ``planned`` per slot, using ``Activity.weight``.
+
+    Weights reflect media-worker cost (video 5, photo/audio 2, text/scale/choice 1), so
+    weighted peak and variance capture burst pressure on the upload/transcode queue.
+    """
     time_zone = study_day.study.time_zone
     weights = {activity.id: activity.weight for activity in study_day.activities}
     weighted: Counter[int] = Counter()
@@ -340,13 +374,14 @@ def load_metrics(study_day: StudyDay, planned: Sequence[PlannedPrompt]) -> LoadM
     included. The prompt peak and the number of slots over the count cap look at the whole day.
     """
     time_zone = study_day.study.time_zone
-    first_slot = DAY_PART_START // SLOT_MINUTES
-    last_slot = DAY_PART_END // SLOT_MINUTES
+    first_slot = DAY_PART_START // SLOT_MINUTES  # slot 32 = 08:00
+    last_slot = DAY_PART_END // SLOT_MINUTES     # slot 88 = 22:00 (56 daytime slots total)
     counts: Counter[int] = Counter()
     for prompt in planned:
         slot_index = minute_of_day(prompt.scheduled_at, time_zone) // SLOT_MINUTES
         counts[slot_index] += 1
     weighted = _weighted_load_by_slot(study_day, planned)
+    # Keep empty daytime slots as 0 so spreading prompts across the window lowers variance.
     loads = [0] * (last_slot - first_slot)
     for slot_index, load in weighted.items():
         if first_slot <= slot_index < last_slot:
@@ -356,7 +391,7 @@ def load_metrics(study_day: StudyDay, planned: Sequence[PlannedPrompt]) -> LoadM
         planned=len(planned),
         peak_prompts_per_slot=max(counts.values(), default=0),
         weighted_peak_per_slot=max(weighted.values(), default=0),
-        weighted_variance_08_22=statistics.pvariance(loads),
+        weighted_variance_08_22=statistics.pvariance(loads),  # population variance, not sample
         slots_over_cap=sum(
             1 for count in counts.values() if count > study_day.study.max_prompts_per_slot
         ),
@@ -423,6 +458,8 @@ def fairness_metrics(study_day: StudyDay, planned: Sequence[PlannedPrompt]) -> F
         counts[prompt.participant_id] += 1
     requested_by_participant = _requested_per_participant(study_day)
 
+    # Eligible subset excludes participants with 0 allowed slots so unavoidable zeros don't
+    # skew the Gini or min; full_* still reports everyone for Table 3b.
     eligible = [
         participant for participant in participants if requested_by_participant[participant.id] > 0
     ]
@@ -433,6 +470,7 @@ def fairness_metrics(study_day: StudyDay, planned: Sequence[PlannedPrompt]) -> F
     ]
 
     full_values = [counts[participant.id] for participant in participants]
+    # Excluded participants have 0 requested and 0 planned -> 1.0 ratio (nothing missed).
     full_ratios = [
         counts[participant.id] / requested_by_participant[participant.id]
         if requested_by_participant[participant.id]
@@ -470,6 +508,7 @@ def _gini(values: Sequence[int]) -> float:
     total = sum(values)
     if count == 0 or total == 0:
         return 0.0
+    # standard sorted-rank Gini formula, double-checked it on [1, 1, 1] -> 0 and [0, 0, 10] -> 0.667
     ordered = sorted(values)
     weighted = sum(position * value for position, value in enumerate(ordered, start=1))
     return (2 * weighted) / (count * total) - (count + 1) / count
@@ -498,11 +537,12 @@ def run_coverage_chain(
 ) -> CoverageMetrics:
     """Plan ``days`` consecutive days, feeding each day the history of that method's own plans.
 
-    ``method`` is ``"scheduler"`` or ``"fixed_hours"``. The first day is seeded from
-    ``study_day.history`` (yesterday's prompts and the recent parts), for both methods. On the
-    following days yesterday's prompts and the parts of the day covered in the last three days
-    come from the plans of the same method, so each policy is evaluated as a chain rather than
-    against a mixed history.
+    Measures how well each policy spreads prompts across the 4 day parts (08-11, 11-14, 14-18,
+    18-22) over a full week. ``method`` is ``"scheduler"`` or ``"fixed_hours"``. The first day
+    is seeded from ``study_day.history`` (yesterday's prompts and the recent parts) for both
+    methods, with the same study and node budget. On the following days yesterday's prompts and
+    the parts of the day covered in the last three days come from the plans of the same method,
+    so each policy is evaluated as a self-contained chain rather than against a mixed history.
     """
     if method not in BASELINE_METHODS:
         raise ValueError(f"unknown method {method!r}")
@@ -510,6 +550,7 @@ def run_coverage_chain(
     participant_ids = tuple(
         participant.id for participant in sorted(study_day.participants, key=lambda item: item.id)
     )
+    # Sliding 3-day window of covered day parts per participant, matching the V term's horizon.
     recent: dict[str, deque[frozenset[int]]] = {
         participant_id: deque(maxlen=3) for participant_id in participant_ids
     }
@@ -523,6 +564,7 @@ def run_coverage_chain(
     previous_planned: tuple[PlannedPrompt, ...] = ()
     for offset in range(days):
         plan_date = DEFAULT_PLAN_DATE + timedelta(days=offset)
+        # Day 0 starts from the shared synthetic history; days 1..6 roll this method's own plans.
         if offset == 0:
             history = study_day.history
         else:
@@ -552,6 +594,7 @@ def run_coverage_chain(
             validate_plan(day, plan)
         if plan.finished:
             finished_runs += 1
+        # Accumulate week-long covered vs allowed day parts and push today into the 3-day deque.
         parts = _parts_by_participant(plan.planned, participant_ids, time_zone)
         for participant_id in participant_ids:
             covered[participant_id].update(parts[participant_id])
@@ -560,6 +603,7 @@ def run_coverage_chain(
         scores.append(plan.score)
         previous_planned = plan.planned
 
+    # Share covering all allowed parts only counts participants with >= 1 reachable day part.
     part_counts = [len(covered[participant_id]) for participant_id in participant_ids]
     allowed_counts = [len(allowed[participant_id]) for participant_id in participant_ids]
     with_allowed = [participant_id for participant_id in participant_ids if allowed[participant_id]]
@@ -587,6 +631,7 @@ def run_coverage_chain(
 
 
 def _union_parts(history: Iterable[frozenset[int]]) -> frozenset[int]:
+    """Flatten a participant's 3-day deque of day-part sets into one frozenset."""
     parts: set[int] = set()
     for item in history:
         parts.update(item)
@@ -598,15 +643,17 @@ def _parts_by_participant(
     participant_ids: Sequence[str],
     time_zone: tzinfo,
 ) -> dict[str, set[int]]:
+    """Map each participant to the day parts (0..3) hit by ``planned`` on this day."""
     parts: dict[str, set[int]] = {participant_id: set() for participant_id in participant_ids}
     for prompt in planned:
         part = part_of_slot(minute_of_day(prompt.scheduled_at, time_zone) // SLOT_MINUTES)
-        if part is not None:
+        if part is not None:  # prompts outside 08:00-22:00 have no day part
             parts[prompt.participant_id].add(part)
     return parts
 
 
 def _allowed_parts(study_day: StudyDay, participant_id: str) -> set[int]:
+    """All day parts (0..3) reachable by ``participant_id`` across every activity on ``plan_date``."""
     participant = next(
         participant for participant in study_day.participants if participant.id == participant_id
     )
@@ -622,6 +669,8 @@ def _allowed_parts(study_day: StudyDay, participant_id: str) -> set[int]:
 # -- 4. Quality against an exhaustive search -------------------------------------------------
 
 
+# Guarantee at least one heavy media type (weight 2 or 5) in each small study so
+# slot_capacity discriminates between heavy and light prompts instead of acting like slot_cap.
 _ENTRY_TYPE_POOL = ("video", "photo", "audio", "text", "scale", "choice")
 _HEAVY_ENTRY_TYPES = ("video", "photo", "audio")
 
@@ -676,6 +725,8 @@ def generate_small_study(
         f"generated {total_prompts} prompts outside {min_total_prompts}..{max_total_prompts}"
     )
 
+    # Cluster all activity windows around one morning anchor (09:00-11:00) so slots overlap
+    # tightly and min-gap / slot_cap / slot_capacity actually clash on 6-12 prompts.
     center = rng.choice((9 * 60, 10 * 60, 11 * 60))
     second_activities = set(rng.sample(range(activity_count), second_count))
     entry_types = [rng.choice(_HEAVY_ENTRY_TYPES)]
@@ -696,6 +747,7 @@ def generate_small_study(
             )
         )
 
+    # Mix three availability profiles: ~60% any-time, ~10% unavailable, ~30% narrow window.
     participants: list[Participant] = []
     for index in range(participant_count):
         participant_id = f"participant-{index:02d}"
@@ -704,7 +756,7 @@ def generate_small_study(
             # The first participant is always available, so every study has a plannable prompt.
             participants.append(Participant(participant_id, any_time=True))
         elif roll < 0.70:
-            participants.append(Participant(participant_id))
+            participants.append(Participant(participant_id))  # empty availability -> outside_availability
         else:
             start = max(7 * 60, center - rng.choice((15, 30, 60)))
             end = min(center + rng.choice((0, 30, 60, 90)), 22 * 60)
@@ -723,6 +775,7 @@ def generate_small_study(
                 )
             )
 
+    # Synthesize yesterday's prompts (~40%) and recent day parts so V and F differentiate scores.
     yesterday: list[HistoricalPrompt] = []
     for participant in participants:
         for activity in activities:
@@ -747,6 +800,7 @@ def generate_small_study(
         for participant in participants
     )
 
+    # Start with a tight daily cap; run_quality later clamps daily/slot caps to what the optimum uses.
     prompts_per_participant = activity_count + second_count
     daily_cap = max(1, prompts_per_participant - rng.randint(1, prompts_per_participant // 2 + 1))
     study = StudyConfig(
@@ -767,6 +821,8 @@ def generate_small_study(
 
 @dataclass(frozen=True)
 class _Variable:
+    """Lightweight variable record used only by the independent exhaustive oracle."""
+
     participant_id: str
     activity: Activity
     occurrence: int
@@ -774,19 +830,22 @@ class _Variable:
 
     @property
     def weight(self) -> int:
+        """Media load weight of this variable's activity."""
         return self.activity.weight
 
 
 def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
     """Return the true optimum ``(planned count, score)`` of a small study by exhaustive search.
 
-    The search is exact: every variable either takes a feasible slot or is left unplanned, and no
-    solution is skipped. It honours availability, the daily cap, the slot count cap, the minimum
-    gap and ``StudyConfig.slot_capacity`` (weighted load per slot). The objective is the same
-    lexicographic pair as the solver: most planned prompts first, then the highest
-    :func:`score_plan`. Branches are pruned only with safe upper bounds: the remaining prompts
-    capped by the daily cap, and the best score each remaining prompt can add plus one variety
-    point per reachable uncovered part of the day. There is no node budget.
+    Independent oracle (shares no search or bound code with ``solver.py``, and is cross-checked
+    against pure brute force in ``test_evaluation_suite.py``). Every variable either takes a
+    feasible slot or is left unplanned, and no solution is skipped. It honours availability,
+    the daily cap, the slot count cap, the minimum gap and ``StudyConfig.slot_capacity``
+    (weighted load per slot). The objective is the same lexicographic pair as the solver: most
+    planned prompts first, then the highest :func:`score_plan`. Branches are pruned only with
+    safe upper bounds: the remaining prompts capped by the daily cap, and the best score each
+    remaining prompt can add plus one variety point per reachable uncovered part of the day.
+    There is no node budget.
     """
     activities = tuple(sorted(study_day.activities, key=lambda item: item.id))
     participants = tuple(sorted(study_day.participants, key=lambda item: item.id))
@@ -795,6 +854,7 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
     max_slot = study_day.study.max_prompts_per_slot
     slot_capacity = study_day.study.slot_capacity
 
+    # Static MRV-like ordering (smallest unary domain first) keeps the exact tree small.
     variables: list[_Variable] = []
     for participant in participants:
         for activity in activities:
@@ -813,6 +873,7 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
         )
     )
 
+    # Pre-index history and soft-score weights to mirror score_plan() identically.
     yesterday = {
         (item.participant_id, item.activity_id, item.occurrence): minute_of_day(
             item.scheduled_at, time_zone
@@ -835,11 +896,13 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
     best_score = 0.0
 
     def record(count: int, score: float) -> None:
+        """Update the exact incumbent under lexicographic ``(planned count, score)``."""
         nonlocal best_count, best_score
         if (count, score) > (best_count, best_score):
             best_count, best_score = count, score
 
     def can_assign(variable: _Variable, slot_index: int) -> bool:
+        """Check daily cap, slot cap, weighted capacity, and same-participant min gap."""
         participant_id = variable.participant_id
         if daily[participant_id] >= max_daily:
             return False
@@ -859,6 +922,7 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
         return True
 
     def prompt_gain(variable: _Variable, slot_index: int) -> float:
+        """Per-prompt soft score (V distance + F exact slot + R rate) without day-part bonus."""
         equivalent = yesterday.get(
             (variable.participant_id, variable.activity.id, variable.occurrence)
         )
@@ -876,6 +940,7 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
         return value
 
     def gain(variable: _Variable, slot_index: int) -> tuple[float, int | None]:
+        """Full immediate score delta, returning the newly covered day part (if any) for undo."""
         value = prompt_gain(variable, slot_index)
         part = part_of_slot(slot_index)
         new_part = (
@@ -934,15 +999,18 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
         return bound + variety_weight * len(uncovered_parts)
 
     def search(index: int, count: int, score: float) -> None:
+        """Depth-first exact search over ``variables[index:]`` with safe upper-bound pruning."""
         record(count, score)
         if index == len(variables):
             return
         upper_count = count + count_upper_bound(index)
         if upper_count < best_count:
             return
+        # 1e-9 slack so 0.1 + 0.2 floating-point dust doesn't make us revisit a branch that only ties best_score
         if upper_count == best_count and score + score_upper_bound(index) <= best_score + 1e-9:
             return
         variable = variables[index]
+        # Try highest-scoring feasible slots first to tighten the incumbent early.
         feasible = [slot for slot in variable.domain if can_assign(variable, slot)]
         feasible.sort(key=lambda slot: (-prompt_gain(variable, slot), slot))
         for slot_index in feasible:
@@ -960,6 +1028,7 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
             slots[slot_index] -= 1
             daily[variable.participant_id] -= 1
             assigned[index] = None
+        # Finally try ⊥ (leave this variable unplanned), matching the CSP domain semantics.
         search(index + 1, count, score)
 
     search(0, 0, 0.0)
@@ -969,11 +1038,13 @@ def exhaustive_best(study_day: StudyDay) -> tuple[int, float]:
 def run_quality(config: EvaluationConfig) -> dict[str, Any]:
     """Compare the scheduler with the exhaustive optimum on larger small studies.
 
-    Once the unconstrained plan exists, its per-participant and per-slot maxima replace the
-    generated daily and slot caps, so both caps bind (the plan reaches them) without losing the
-    plan. Half of the studies get a ``slot_capacity`` equal to half of the weighted peak of that
-    plan (rounded up), so the capacity binds too. The scheduler runs with no node budget, so
-    every run must finish; the exhaustive oracle is exact.
+    Measures exactness of the solver's search, forward checking, and AC-3 conflict bound across
+    300 small studies (60 in quick mode). Once the unconstrained plan exists, its
+    per-participant and per-slot maxima replace the generated daily and slot caps, so both caps
+    bind (the plan reaches them) without losing the plan. Half of the studies get a
+    ``slot_capacity`` equal to half of the weighted peak of that plan (rounded up), so the
+    capacity binds too. The scheduler runs with no node budget (``node_limit=None``), so every
+    run must finish and any gap against :func:`exhaustive_best` would expose an unsound bound.
     """
     rows: list[dict[str, Any]] = []
     at_optimum_both = 0
@@ -991,12 +1062,15 @@ def run_quality(config: EvaluationConfig) -> dict[str, Any]:
         )
         prompt_counts.append(prompt_count)
 
+        # First solve without a node limit so the solver must finish and prove optimality.
         plan = plan_day(study_day, seed=seed, node_limit=None)
         assert plan.finished, f"quality study {seed} was cut with no node budget"
         violations = validate_plan(study_day, plan)
         if violations.total:
             raise AssertionError(f"quality study {seed} has violations: {violations}")
 
+        # tightening caps after the first solve feels backwards at first, but it guarantees every
+        # instance actually hits both caps instead of being trivially loose
         # Make the two count caps bite: tighten each to the largest value the unconstrained
         # optimal plan uses, so that plan reaches both caps and stays feasible and optimal.
         per_slot = Counter(
@@ -1021,11 +1095,13 @@ def run_quality(config: EvaluationConfig) -> dict[str, Any]:
                 f"quality study {seed} has violations after tightening: {violations}"
             )
 
+        # On every odd study (150 of 300), add a tight weighted slot_capacity and re-solve so
+        # the weighted capacity constraint and its conflict-bound slot-room term are tested too.
         capacity: int | None = None
         if index % 2 == 1:
             peak = load_metrics(study_day, plan.planned).weighted_peak_per_slot
             heaviest = max(activity.weight for activity in study_day.activities)
-            capacity = max(1, (peak + 1) // 2)
+            capacity = max(1, (peak + 1) // 2)  # ceil(peak / 2)
             if capacity >= peak and capacity >= heaviest:
                 # The unconstrained plan was all light prompts; make the capacity bite on the
                 # heaviest activity instead of leaving every prompt feasible.
@@ -1044,6 +1120,7 @@ def run_quality(config: EvaluationConfig) -> dict[str, Any]:
             )
             capacity_studies += 1
 
+        # Compare against the independent exhaustive oracle on the exact same finalized study_day.
         optimum_count, optimum_score = exhaustive_best(study_day)
         count_gap = optimum_count - plan.planned_count
         score_gap = optimum_score - plan.score
@@ -1087,9 +1164,15 @@ def run_quality(config: EvaluationConfig) -> dict[str, Any]:
 
 
 def run_scale(config: EvaluationConfig) -> list[dict[str, Any]]:
-    """Measure nodes, backtracks, time and the result at each node budget."""
+    """Measure nodes, backtracks, time and plan quality as the node budget scales up.
+
+    For each participant size (10, 50, 100), generates one study from ``config.seed`` and
+    sweeps budgets 1k -> 10k -> 100k -> 1M so every budget solves the exact same instance;
+    only ``time_ms`` varies across machines.
+    """
     rows: list[dict[str, Any]] = []
     for size in config.scale_sizes:
+        # yes, we regenerate nothing inside the budget loop — all four budgets solve the exact same study_day
         study_day = generate_study(
             config.seed, participant_count=size, activity_count=ACTIVITY_COUNT
         )
@@ -1114,7 +1197,11 @@ def run_scale(config: EvaluationConfig) -> list[dict[str, Any]]:
 
 
 def run_robustness(config: EvaluationConfig) -> list[dict[str, Any]]:
-    """Run several generator seeds per size and report mean and population deviation."""
+    """Run several generator seeds per size and report mean and population deviation.
+
+    Checks that the main results are not an artifact of ``DEFAULT_SEED`` (2026): runs 10
+    independent seeds (3 in quick mode) at the same 20 000-node budget for every size.
+    """
     rows: list[dict[str, Any]] = []
     for size in config.load_sizes:
         runs: list[dict[str, Any]] = []
@@ -1150,6 +1237,7 @@ def run_robustness(config: EvaluationConfig) -> list[dict[str, Any]]:
 
 
 def _mean_and_std(runs: Sequence[dict[str, Any]]) -> dict[str, float]:
+    """Compute arithmetic mean and population standard deviation across a list of run dicts."""
     metrics: dict[str, float] = {}
     for field in ("planned", "unplanned", "score", "nodes", "time_ms"):
         values = [float(run[field]) for run in runs]
@@ -1159,18 +1247,28 @@ def _mean_and_std(runs: Sequence[dict[str, Any]]) -> dict[str, float]:
 
 
 def _ablation_variants() -> tuple[tuple[str, SearchOptions], ...]:
-    """The five variants of ``evaluate.py``, branch and bound, and the AC-3 conflict bound."""
+    """The five variants of ``evaluate.py``, branch and bound, and the AC-3 conflict bound.
+
+    Each step turns on one more CSP technique on top of the previous one: plain backtracking,
+    forward checking, MRV, LCV, AC-3 diagnosis, the M2 bound, and the M3 AC-3 conflict bound.
+    """
     return tuple(VARIANT_OPTIONS) + (
-        ("+ branch and bound", SearchOptions(conflict_bound=False)),
-        ("+ AC-3 conflict bound", SearchOptions(conflict_bound=True)),
+        ("+ branch and bound", SearchOptions(conflict_bound=False)),  # M2 bound
+        ("+ AC-3 conflict bound", SearchOptions(conflict_bound=True)),  # M3 full solver
     )
 
 
 def run_ablation(config: EvaluationConfig) -> list[dict[str, Any]]:
-    """Run the six variants on the same instances and average over seeds."""
+    """Run the seven cumulative variants on the same instances and average over seeds.
+
+    Measures the marginal contribution of each CSP technique (nodes, backtracks, planned
+    prompts, score, finish count, and node cost in ms). Every variant solves the exact same
+    pre-generated ``studies`` dict under the same seeds and the same 20 000-node budget.
+    """
     rows: list[dict[str, Any]] = []
     variants = _ablation_variants()
     for size in config.ablation_sizes:
+        # Pre-generate once per size so all seven variants see the exact same studies.
         studies = {
             seed: generate_study(seed, participant_count=size, activity_count=ACTIVITY_COUNT)
             for seed in config.ablation_seeds
@@ -1224,14 +1322,19 @@ def run_ablation(config: EvaluationConfig) -> list[dict[str, Any]]:
 
 
 def _slot_cap_unplanned(plan: DayPlan) -> int:
-    """Prompts left unplanned because every remaining slot was over the weighted capacity."""
+    """Prompts left unplanned with ``slot_cap`` (blocked by slot count cap or weighted capacity)."""
     return sum(1 for prompt in plan.unplanned if prompt.reason is UnplannedReason.SLOT_CAP)
 
 
 def run_single_day_sections(
     config: EvaluationConfig,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Run the baseline, load (with capacity) and fairness tables on one study per size."""
+    """Run the baseline, load (with capacity) and fairness tables on one study per size.
+
+    Produces Tables 1, 2, 3 and 3b from the same generated study per size (same seed and
+    20 000-node budget) so baseline vs scheduler vs capacity-capped scheduler are directly
+    comparable on identical participants, activities and history.
+    """
     baseline_rows: list[dict[str, Any]] = []
     load_rows: list[dict[str, Any]] = []
     fairness_rows: list[dict[str, Any]] = []
@@ -1239,6 +1342,7 @@ def run_single_day_sections(
         study_day = generate_study(
             config.seed, participant_count=size, activity_count=ACTIVITY_COUNT
         )
+        # Solve the unconstrained CSP and the fixed-hours baseline on the exact same study_day.
         scheduler_plan = plan_day(study_day, seed=config.seed, node_limit=SINGLE_DAY_NODE_LIMIT)
         baseline_plan = fixed_hours_baseline(study_day)
         scheduler_violations = validate_plan(study_day, scheduler_plan)
@@ -1248,6 +1352,8 @@ def run_single_day_sections(
             )
         baseline_violations = validate_plan(study_day, baseline_plan)
 
+        # Force weighted capacity to bite: cap it at ceil(unconstrained_peak / 2) and re-solve
+        # with the same seed and node budget to measure peak/variance drop and prompt loss.
         unconstrained_load = load_metrics(study_day, scheduler_plan.planned)
         capacity = max(1, (unconstrained_load.weighted_peak_per_slot + 1) // 2)
         capacity_study = replace(study_day, study=replace(study_day.study, slot_capacity=capacity))
@@ -1285,6 +1391,8 @@ def run_single_day_sections(
                 },
             }
         )
+        # in a cut run the solver labels dropped prompts search_cut instead of slot_cap, so
+        # subtracting planned counts is the only honest way to see the cost of capacity
         load_rows.append(
             {
                 "participants": size,
@@ -1332,10 +1440,12 @@ def run_single_day_sections(
 def run_shared_capacity(config: EvaluationConfig) -> dict[str, Any]:
     """Plan two studies that share one weighted slot capacity.
 
-    Both studies use seeds 2026 and 2027 with 50 participants and ``slot_capacity=40``. The
-    second study is planned twice: once with the weighted load of the first study passed as
-    ``external_slot_load`` (coordinated), and once alone (independent). The coordinated combined
-    peak must stay under the capacity; the independent one can exceed it.
+    Reproduces the leader service's sequential cross-study coordination (Table 2b). Both
+    studies use seeds 2026 and 2027 with 50 participants and ``slot_capacity=40``. The second
+    study is planned twice with the same seed and node budget: once with the weighted load of
+    the first study passed as ``external_slot_load`` (coordinated), and once alone
+    (independent). The coordinated combined peak must stay under the capacity; the independent
+    one can exceed it, isolating both the peak reduction and any prompts traded away.
     """
     del config  # the shared-capacity setup is fixed by the brief
     seed_a, seed_b = SHARED_CAPACITY_SEEDS
@@ -1351,10 +1461,12 @@ def run_shared_capacity(config: EvaluationConfig) -> dict[str, Any]:
         activity_count=ACTIVITY_COUNT,
         slot_capacity=SHARED_CAPACITY,
     )
+    # Study A is planned first and claims its slots; its weighted load seeds Study B's counters.
     plan_a = plan_day(study_a, seed=seed_a, node_limit=SINGLE_DAY_NODE_LIMIT)
     validate_plan(study_a, plan_a)
     load_a = _weighted_load_by_slot(study_a, plan_a.planned)
 
+    # Coordinated run: Study B sees Study A's per-slot weight via external_slot_load.
     plan_b_shared = plan_day(
         study_b,
         external_slot_load=load_a,
@@ -1374,6 +1486,7 @@ def run_shared_capacity(config: EvaluationConfig) -> dict[str, Any]:
         f"coordinated studies exceed the shared capacity: {combined_shared}"
     )
 
+    # Control run: Study B planned blind on the same seed/budget, then overlaid on Study A.
     plan_b_alone = plan_day(study_b, seed=seed_b, node_limit=SINGLE_DAY_NODE_LIMIT)
     validate_plan(study_b, plan_b_alone)
     load_b_alone = _weighted_load_by_slot(study_b, plan_b_alone.planned)
@@ -1414,7 +1527,7 @@ def run_shared_capacity(config: EvaluationConfig) -> dict[str, Any]:
 
 
 def run_coverage_sections(config: EvaluationConfig) -> list[dict[str, Any]]:
-    """Run the seven-day coverage chain for both methods at every size."""
+    """Run the seven-day coverage chain for both methods on the same study at every size."""
     rows: list[dict[str, Any]] = []
     for size in config.load_sizes:
         study_day = generate_study(
@@ -1457,11 +1570,15 @@ def run_receptivity_chain(
 ) -> ReceptivityMetrics:
     """Plan ``days`` consecutive days, draw answers from ``probabilities`` and feed them back.
 
-    Each planned prompt draws its answered outcome from a deterministic common random number
-    keyed by ``(seed, day_offset, participant_id, activity_id, occurrence)``, so turning R on
-    versus off faces the same per-prompt random thresholds. Observed ``(sent, answered)`` counts
-    per ``(participant_id, part)`` accumulate into ``History.responses`` for the next day.
+    Evaluates the Milestone 3 receptivity term R (Table 9 / Table 4 of the M3 report). The
+    planner never sees ``probabilities`` — only the simulated ``(sent, answered)`` counts
+    accumulated per ``(participant_id, part)`` in ``History.responses``, which the solver
+    Laplace-smooths. Each planned prompt draws its answered outcome from a deterministic common
+    random number keyed by ``(seed, day_offset, participant_id, activity_id, occurrence)``, so
+    turning R on versus off faces the exact same per-prompt random thresholds on the same study
+    and node budget (variance-reduced paired comparison).
     """
+    # R off zeroes receptivity_weight while keeping V, F, constraints, seed and budget identical.
     configured = (
         study_day
         if receptivity_on
@@ -1477,6 +1594,7 @@ def run_receptivity_chain(
     for item in configured.history.recent_parts:
         if item.participant_id in recent:
             recent[item.participant_id].append(item.parts)
+    # Cumulative (sent, answered) per (participant, day_part); fed back into History.responses.
     response_counts: dict[tuple[str, int], list[int]] = {}
     previous_planned: tuple[PlannedPrompt, ...] = ()
 
@@ -1490,6 +1608,7 @@ def run_receptivity_chain(
 
     for offset in range(days):
         plan_date = DEFAULT_PLAN_DATE + timedelta(days=offset)
+        # Day 0 has no response history (so R is neutral); days 1..6 feed back observed counts.
         if offset == 0:
             history = configured.history
         else:
@@ -1527,6 +1646,7 @@ def run_receptivity_chain(
         if plan.finished:
             finished_runs += 1
 
+        # Simulate participant answers and track both expected rate (hidden prob) and empirical hits.
         day_planned = len(plan.planned)
         day_answered = 0
         day_expected = 0.0
@@ -1534,7 +1654,9 @@ def run_receptivity_chain(
             slot_index = minute_of_day(prompt.scheduled_at, time_zone) // SLOT_MINUTES
             part = part_of_slot(slot_index)
             part_probs = probabilities[prompt.participant_id]
+            # Outside 08:00-22:00 there is no day part, so fall back to the participant's mean prob.
             prob = part_probs[part] if part is not None else statistics.fmean(part_probs)
+            # cuidado: manter a mesma chave de sorteio nos dois modos
             draw = random.Random(
                 f"{seed}-answer-{offset}-{prompt.participant_id}-"
                 f"{prompt.activity_id}-{prompt.occurrence}"
@@ -1556,6 +1678,7 @@ def run_receptivity_chain(
         daily_shares.append(day_answered / day_planned if day_planned else 0.0)
         scores.append(plan.score)
 
+        # Advance the 3-day coverage window and yesterday's prompts for the next simulated day.
         parts = _parts_by_participant(plan.planned, participant_ids, time_zone)
         for participant_id in participant_ids:
             recent[participant_id].append(frozenset(parts[participant_id]))
@@ -1575,7 +1698,11 @@ def run_receptivity_chain(
 
 
 def run_receptivity_sections(config: EvaluationConfig) -> list[dict[str, Any]]:
-    """Run the seven-day receptivity simulation with R off and R on at every load size."""
+    """Run the seven-day receptivity simulation with R off and R on at every load size.
+
+    Shares one generated study and one set of hidden probabilities between ``R off`` and
+    ``R on`` per size so the two modes are strictly paired.
+    """
     rows: list[dict[str, Any]] = []
     for size in config.load_sizes:
         study_day = generate_study(
@@ -1607,7 +1734,8 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
     timings: dict[str, int] = {}
 
     def timed(name: str, run: Callable[[], Any]) -> Any:
-        started = clock.monotonic()
+        """Run one evaluation section, print its elapsed wall time and record it in ``timings``."""
+        started = clock.monotonic()  # monotonic so wall-clock adjustments don't corrupt timings
         result = run()
         timings[name] = int((clock.monotonic() - started) * 1000)
         print(f"[evaluation] {name}: {timings[name]} ms", flush=True)
@@ -1621,6 +1749,7 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
     ablation = timed("ablation", lambda: run_ablation(config))
     shared_capacity = timed("shared_capacity", lambda: run_shared_capacity(config))
     receptivity = timed("receptivity", lambda: run_receptivity_sections(config))
+    # Persist every seed, size and budget in meta so results.json is self-describing.
     return {
         "meta": {
             "quick": config.quick,
@@ -1662,6 +1791,7 @@ def run_all(config: EvaluationConfig) -> dict[str, Any]:
 
 def render_markdown(report: dict[str, Any]) -> str:
     """Render the report as one Markdown file with a caption above every table."""
+    # wall of string assembly ahead; kept in one function so every table caption lives next to its columns
     meta = report["meta"]
     lines: list[str] = [
         "# Scheduler evaluation results",
@@ -1678,6 +1808,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     sizes = _join_numbers(meta["load_sizes"])
 
+    # Table 1: Baseline (CSP scheduler vs naive fixed-hours baseline and hard-constraint violations).
     baseline_rows = []
     for row in report["baseline"]:
         for method, label in (("scheduler", "scheduler"), ("fixed_hours", "fixed hours")):
@@ -1722,6 +1853,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         baseline_rows,
     )
 
+    # Table 2: Load (prompt peak, weighted peak, 08-22 variance, and weighted capacity effect).
     load_rows = []
     for row in report["load"]:
         for method, label in (
@@ -1784,6 +1916,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         load_rows,
     )
 
+    # Table 2b: Shared weighted capacity across two concurrent 50-participant studies.
     shared = report["shared_capacity"]
     shared_rows = [
         (
@@ -1828,6 +1961,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         shared_rows,
     )
 
+    # Tables 3 & 3b: Per-participant fairness and Gini (eligible-only and full population).
     fairness_rows = []
     full_fairness_rows = []
     for row in report["fairness"]:
@@ -1912,6 +2046,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         full_fairness_rows,
     )
 
+    # Table 4: 7-day day-part coverage chain (scheduler vs fixed hours).
     coverage_rows = [
         (
             row["participants"],
@@ -1947,6 +2082,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         coverage_rows,
     )
 
+    # Table 5: Exactness check on small studies against exhaustive_best().
     quality = report["quality"]
     quality_row = (
         quality["studies"],
@@ -1988,6 +2124,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         (quality_row,),
     )
 
+    # Table 6: Node-budget scaling (1k to 1M nodes across study sizes).
     scale_rows = [
         (
             row["participants"],
@@ -2031,6 +2168,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         scale_rows,
     )
 
+    # Table 7: Multi-seed robustness (mean and population std across seeds).
     robustness_rows = [
         (
             row["participants"],
@@ -2075,6 +2213,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         robustness_rows,
     )
 
+    # Table 8: Cumulative ablation of CSP techniques (all seven variants).
     ablation_rows = [
         (
             row["participants"],
@@ -2113,6 +2252,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         ablation_rows,
     )
 
+    # Table 9: 7-day receptivity simulation (R off vs R on with common random numbers).
     receptivity_rows = [
         (
             row["participants"],
@@ -2158,10 +2298,12 @@ def _section(
     headers: Sequence[str],
     rows: Sequence[Sequence[object]],
 ) -> list[str]:
+    """Assemble one Markdown heading, italic caption, and table block."""
     return [f"## {title}", "", f"*Caption: {caption}*", "", _markdown_table(headers, rows), ""]
 
 
 def _markdown_table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+    """Format ``headers`` and ``rows`` as a GFM pipe table."""
     lines = [
         "| " + " | ".join(headers) + " |",
         "|" + "|".join("---" for _ in headers) + "|",
@@ -2171,22 +2313,27 @@ def _markdown_table(headers: Sequence[str], rows: Sequence[Sequence[object]]) ->
 
 
 def _number(value: float, digits: int = 2) -> str:
+    """Fixed-decimal float formatting for table cells."""
     return f"{value:.{digits}f}"
 
 
 def _yes_no(value: bool) -> str:
+    """Render booleans as ``yes``/``no`` in Markdown tables."""
     return "yes" if value else "no"
 
 
 def _join_numbers(values: Sequence[int]) -> str:
+    """Compact slash-separated list of integers for table captions (e.g. ``10/50/100``)."""
     return "/".join(str(value) for value in values)
 
 
 def _prompt_sort_key(prompt: PlannedPrompt) -> tuple[str, str, int]:
+    """Canonical ordering key for planned prompts."""
     return prompt.participant_id, prompt.activity_id, prompt.occurrence
 
 
 def _unplanned_sort_key(prompt: UnplannedPrompt) -> tuple[str, str, int]:
+    """Canonical ordering key for unplanned prompts."""
     return prompt.participant_id, prompt.activity_id, prompt.occurrence
 
 
