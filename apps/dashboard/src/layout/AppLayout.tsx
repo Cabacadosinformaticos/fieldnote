@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentType, type SVGProps } from '
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { emailDisplayName, emailInitials } from '../components/participants/format'
 import { useAuth } from '../auth/useAuth'
-import { useErasures } from '../api/admin'
+import { usePendingErasureRequests } from '../api/erasureRequests'
 import { statusFromApi, useStudies } from '../api/studies'
 import {
   ActivitiesIcon,
@@ -85,7 +85,7 @@ export default function AppLayout() {
   }, [isAdmin, inStudy, location.pathname, navigate])
 
   const studiesQuery = useStudies()
-  const erasuresQuery = useErasures(isAdmin)
+  const pendingErasuresQuery = usePendingErasureRequests(isAdmin)
   const studies = studiesQuery.data ?? []
   const currentStudy = studies.find((study) => study.id === studyId)
   const studyTitle =
@@ -141,7 +141,10 @@ export default function AppLayout() {
         ? emailInitials(userEmail)
         : '',
   }
-  const pendingErasures = erasuresQuery.data?.scheduled.length ?? 0
+  // Only pending team requests wait for the administrator; app-scheduled erasures run on their own.
+  const pendingErasures = pendingErasuresQuery.isPending
+    ? 0
+    : (pendingErasuresQuery.data?.length ?? 0)
 
   async function handleSignOut() {
     await signOut()

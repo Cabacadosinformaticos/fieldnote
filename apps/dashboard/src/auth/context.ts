@@ -15,6 +15,7 @@ export type AuthContextValue = {
   enrolTotp: () => Promise<TotpEnrolment>
   confirmTotpEnrolment: (totpCode: string) => Promise<void>
   signOut: () => Promise<void>
+  endSession: () => void
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

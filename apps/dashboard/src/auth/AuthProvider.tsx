@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as authApi from '../api/auth'
 import type { AuthUser } from '../api/auth'
@@ -6,9 +7,19 @@ import { AuthContext, type AuthStatus } from './context'
 type PendingSignIn = { email: string; password: string }
 
 export default function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient()
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [user, setUser] = useState<AuthUser | null>(null)
   const [pending, setPending] = useState<PendingSignIn | null>(null)
+
+  // Shared by sign-out and failed session restoration so the next account on the same tab
+  // never sees cached queries from the previous user.
+  const endSession = useCallback(() => {
+    queryClient.clear()
+    setPending(null)
+    setUser(null)
+    setStatus('anonymous')
+  }, [queryClient])
 
   useEffect(() => {
     let active = true
@@ -18,20 +29,23 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         if (!active) {
           return
         }
-        setUser(restored)
-        setStatus(restored ? 'authenticated' : 'anonymous')
+        if (restored) {
+          setUser(restored)
+          setStatus('authenticated')
+          return
+        }
+        endSession()
       })
       .catch(() => {
         if (!active) {
           return
         }
-        setUser(null)
-        setStatus('anonymous')
+        endSession()
       })
     return () => {
       active = false
     }
-  }, [])
+  }, [endSession])
 
   const signIn = useCallback(async (email: string, password: string) => {
     const outcome = await authApi.signIn(email, password)
@@ -95,11 +109,9 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.signOut()
     } finally {
-      setPending(null)
-      setUser(null)
-      setStatus('anonymous')
+      endSession()
     }
-  }, [])
+  }, [endSession])
 
   const value = useMemo(
     () => ({
@@ -111,8 +123,19 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       enrolTotp,
       confirmTotpEnrolment,
       signOut,
+      endSession,
     }),
-    [status, user, pending, signIn, signInTotp, enrolTotp, confirmTotpEnrolment, signOut],
+    [
+      status,
+      user,
+      pending,
+      signIn,
+      signInTotp,
+      enrolTotp,
+      confirmTotpEnrolment,
+      signOut,
+      endSession,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

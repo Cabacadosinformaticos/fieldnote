@@ -19,6 +19,7 @@ import {
 import {
   AlertTriangleIcon,
   CheckIcon,
+  CloseIcon,
   ShieldCheckIcon,
   TrashIcon,
 } from '../../components/admin/icons'
@@ -215,6 +216,13 @@ function historyActor(item: CompletedErasure): string {
   return t('erasure.historyActorUnknown')
 }
 
+type LastErasureResult = {
+  alias: string
+  entries: number
+  files: number
+  at: string
+}
+
 export default function AdminErasurePage() {
   const erasuresQuery = useErasures()
   const eraseParticipant = useEraseParticipant()
@@ -222,7 +230,8 @@ export default function AdminErasurePage() {
 
   const [confirmation, setConfirmation] = useState('')
   const [totpCode, setTotpCode] = useState('')
-  const [success, setSuccess] = useState('')
+  // Kept on the page rather than inside the confirm card, which unmounts once the last request is erased.
+  const [lastResult, setLastResult] = useState<LastErasureResult | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const scheduled = erasuresQuery.data?.scheduled ?? []
@@ -243,17 +252,18 @@ export default function AdminErasurePage() {
     if (!selected || !canErase) {
       return
     }
-    setSuccess('')
+    const alias = selected.alias ?? shortId(selected.participant_id)
+    setLastResult(null)
     eraseParticipant.mutate(
       { participantId: selected.participant_id, totpCode: totpCode.trim() },
       {
         onSuccess: (result) => {
-          setSuccess(
-            t('erasure.confirm.success', {
-              entries: result.entries_deleted,
-              files: result.files_deleted,
-            }),
-          )
+          setLastResult({
+            alias,
+            entries: result.entries_deleted,
+            files: result.files_deleted,
+            at: new Date().toISOString(),
+          })
           setConfirmation('')
           setTotpCode('')
           setSelectedId(null)
@@ -266,7 +276,6 @@ export default function AdminErasurePage() {
     setConfirmation('')
     setTotpCode('')
     setSelectedId(null)
-    setSuccess('')
     eraseParticipant.reset()
   }
 
@@ -278,6 +287,45 @@ export default function AdminErasurePage() {
           <p className="ad-subtitle">{t('erasure.subtitle')}</p>
         </div>
       </header>
+
+      {lastResult ? (
+        <div className="ad-notice ad-banner" role="status">
+          <span>
+            {t('erasure.result.banner', {
+              alias: lastResult.alias,
+              time: formatHourMinute(lastResult.at),
+              entries: countText(
+                'erasure.counts.entryOne',
+                'erasure.counts.entries',
+                lastResult.entries,
+              ),
+              files: countText('erasure.counts.fileOne', 'erasure.counts.files', lastResult.files),
+            })}
+          </span>
+          <button
+            type="button"
+            className="ad-banner-dismiss"
+            aria-label={t('erasure.banner.dismiss')}
+            onClick={() => setLastResult(null)}
+          >
+            <CloseIcon width={16} height={16} />
+          </button>
+        </div>
+      ) : null}
+
+      {eraseParticipant.error ? (
+        <div className="ad-error-notice ad-banner" role="alert">
+          <span>{erasureErrorText(eraseParticipant.error)}</span>
+          <button
+            type="button"
+            className="ad-banner-dismiss"
+            aria-label={t('erasure.banner.dismiss')}
+            onClick={() => eraseParticipant.reset()}
+          >
+            <CloseIcon width={16} height={16} />
+          </button>
+        </div>
+      ) : null}
 
       <section className="ad-table-card" aria-labelledby="ad-app-erasure-title">
         <div className="ad-app-head">
@@ -413,6 +461,7 @@ export default function AdminErasurePage() {
                       onChange={(event) => {
                         setSelectedId(event.target.value)
                         setConfirmation('')
+                        eraseParticipant.reset()
                       }}
                       disabled={eraseParticipant.isPending}
                     >
@@ -469,18 +518,6 @@ export default function AdminErasurePage() {
                     {t('erasure.confirm.totpHint')}
                   </span>
                 </div>
-
-                {eraseParticipant.error ? (
-                  <p className="ad-form-error" role="alert">
-                    {erasureErrorText(eraseParticipant.error)}
-                  </p>
-                ) : null}
-
-                {success ? (
-                  <p className="ad-success" role="status">
-                    {success}
-                  </p>
-                ) : null}
 
                 <div className="ad-confirm-actions">
                   <button type="submit" className="ad-danger-btn" disabled={!canErase}>

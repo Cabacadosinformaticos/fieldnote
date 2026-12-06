@@ -181,6 +181,32 @@
   font-weight: 700;
 }
 
+.ad-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fn-space-12);
+}
+
+.ad-banner-dismiss {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fn-radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ad-banner-dismiss:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
 .ad-form-error {
   margin: 0;
   padding: 10px 12px;

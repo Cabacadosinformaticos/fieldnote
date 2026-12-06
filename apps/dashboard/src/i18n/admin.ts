@@ -498,8 +498,9 @@ const pt = {
   'erasure.confirm.cancel': 'Cancelar',
   'erasure.confirm.pendingNote':
     'O botão só fica ativo quando o pseudónimo coincidir e o código TOTP tiver 6 dígitos. O apagamento e o pedido tratado ficam registados na auditoria, com a sua conta e nunca com o nome do participante.',
-  'erasure.confirm.success':
-    'Participante apagado: {entries} registos e {files} ficheiros.',
+  'erasure.result.banner':
+    'Participante {alias} apagado às {time}: {entries} e {files}.',
+  'erasure.banner.dismiss': 'Fechar aviso',
   'erasure.error.notFound': 'Não existe nenhum participante com esse identificador.',
   'erasure.error.scheduled':
     'Este participante já tem um apagamento agendado pela app; não é preciso apagar à mão.',

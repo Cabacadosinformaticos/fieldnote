@@ -372,7 +372,7 @@ def test_a_correct_code_resets_the_failed_counter(
     assert stored.locked_until is None
 
 
-def test_a_missing_totp_code_refuses_the_erasure_and_audits_it(
+def test_a_missing_totp_code_refuses_the_erasure_without_auditing_it(
     client: TestClient,
     session: Session,
     admin,
@@ -396,9 +396,8 @@ def test_a_missing_totp_code_refuses_the_erasure_and_audits_it(
     assert calls == []
     session.expire_all()
     assert session.get(Participant, participant.id) is not None
-    audit = session.scalar(select(AuditLog).where(AuditLog.action == "erasure_failed"))
-    assert audit is not None
-    assert audit.details == {"reason": "totp_missing"}
+    assert session.scalar(select(AuditLog).where(AuditLog.action == "erasure_failed")) is None
+    assert session.get(UserAccount, admin.id).failed_logins == 0
 
 
 def test_erasures_list_shows_scheduled_and_completed_ones(

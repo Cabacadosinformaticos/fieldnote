@@ -320,7 +320,7 @@ def _require_totp(
         _audit_erasure_failure(session, admin, participant_id, "totp_enrolment_required")
         raise ApiError(403, "totp_enrolment_required", TOTP_NOT_ENROLLED)
     if not code or not code.strip():
-        _audit_erasure_failure(session, admin, participant_id, "totp_missing")
+        # Missing TOTP is a challenge rather than a failed erasure attempt.
         raise ApiError(401, "totp_required", TOTP_REQUIRED)
     if not totp.verify_code(admin.totp_secret, code):
         locked = service.register_failed_totp(admin)
@@ -342,8 +342,8 @@ def erase_participant(
     """FR-44 and UC17: erase one participant from the live system, immediately.
 
     The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in
-    account with the same helper as the sign-in. A wrong or missing code erases nothing and leaves
-    an ``erasure_failed`` row in the audit log.
+    account with the same helper as the sign-in. A wrong code erases nothing and leaves
+    an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
     """
     _require_totp(session, admin, participant_id, payload.totp_code if payload else None)
     # The erasure service also closes the team request of the participant, on every path.

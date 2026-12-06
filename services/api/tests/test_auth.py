@@ -333,6 +333,61 @@ def test_administrator_must_enrol_confirm_and_then_supply_totp(
     assert again_confirm.json()["error"]["code"] == "totp_already_enrolled"
 
 
+def test_admin_two_step_login_writes_only_one_login_audit_row(
+    client: TestClient, session: Session, make_user
+) -> None:
+    password = "correct horse battery staple"
+    secret = totp.generate_secret()
+    admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
+
+    challenge = client.post(LOGIN, json={"email": admin.email, "password": password})
+    assert challenge.status_code == 401
+    assert challenge.json()["error"]["code"] == "totp_required"
+
+    accepted = client.post(
+        LOGIN,
+        json={"email": admin.email, "password": password, "totp_code": totp.generate_code(secret)},
+    )
+    assert accepted.status_code == 200
+
+    rows = session.scalars(select(AuditLog).order_by(AuditLog.id)).all()
+    assert [row.action for row in rows] == ["login"]
+    assert rows[0].actor_id == admin.id
+    session.expire_all()
+    assert session.get(UserAccount, admin.id).failed_logins == 0
+
+
+def test_admin_login_with_wrong_totp_records_bad_totp_failure(
+    client: TestClient, session: Session, make_user
+) -> None:
+    password = "correct horse battery staple"
+    secret = totp.generate_secret()
+    admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
+
+    challenge = client.post(LOGIN, json={"email": admin.email, "password": password})
+    assert challenge.status_code == 401
+    assert challenge.json()["error"]["code"] == "totp_required"
+    assert session.scalars(select(AuditLog)).all() == []
+
+    good_code = totp.generate_code(secret)
+    wrong_code = "111111" if good_code != "111111" else "222222"
+    rejected = client.post(
+        LOGIN,
+        json={"email": admin.email, "password": password, "totp_code": wrong_code},
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["error"]["code"] == "invalid_credentials"
+
+    failures = session.scalars(
+        select(AuditLog).where(AuditLog.action == "login_failed").order_by(AuditLog.id)
+    ).all()
+    assert len(failures) == 1
+    assert failures[0].actor_id == admin.id
+    assert failures[0].details == {"email": admin.email, "reason": "bad_totp"}
+    session.expire_all()
+    assert session.get(UserAccount, admin.id).failed_logins == 1
+
+
 def test_totp_enrolment_can_be_repeated_until_the_first_code_confirms_it(
     client: TestClient, session: Session, make_user
 ) -> None:

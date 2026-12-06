@@ -184,7 +184,7 @@ def login(
                 "The administrator must enrol a TOTP authenticator first.",
             )
         if not payload.totp_code:
-            _audit_login_failure(session, user, email, "totp_missing")
+            # The first step has no TOTP code yet; it is a challenge, not a failed attempt.
             raise ApiError(401, "totp_required", "A TOTP code is required.")
         if not totp.verify_code(user.totp_secret, payload.totp_code):
             locked = _register_failure(user)
