@@ -1,18 +1,78 @@
 import NetInfo from '@react-native-community/netinfo';
+import { AppState } from 'react-native';
 
-import { flushOutbox, retryOutbox } from './sender';
+import { listOutboxEntries } from './outbox';
+import { flushOutbox, registerRetryScheduler, retryOutbox } from './sender';
+import { nextRetryDelay } from './stable';
 
 let started = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryGeneration = 0;
+let inBackground = false;
+
+function clearRetryTimer(): void {
+  retryGeneration += 1;
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
 
 /**
- * Starts the outbox at app start: retries pending entries and retries immediately when the
- * network comes back. Safe to call from more than one screen.
+ * Arms a single timer for the earliest queued entry's nextAttemptAt. Any previous timer or
+ * in-flight read is invalidated first so two timers can never coexist.
+ */
+async function scheduleRetry(): Promise<void> {
+  if (!started || inBackground) {
+    return;
+  }
+  const generation = ++retryGeneration;
+  if (retryTimer !== null) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+
+  const entries = await listOutboxEntries().catch(() => []);
+  // Bail out if another schedule call or a background transition raced with the SQLite read.
+  if (generation !== retryGeneration || inBackground) {
+    return;
+  }
+
+  const delay = nextRetryDelay(entries, Date.now());
+  if (delay === null) {
+    return;
+  }
+
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void flushOutbox().catch(() => undefined);
+  }, delay);
+}
+
+/**
+ * Starts the outbox at app start: retries pending entries, retries when the network comes back,
+ * and keeps one self-rescheduling timer while the app is in the foreground. Safe to call twice.
  */
 export function startQueue(): void {
   if (started) {
     return;
   }
   started = true;
+  inBackground = AppState.currentState === 'background';
+
+  registerRetryScheduler(() => {
+    void scheduleRetry();
+  });
+
+  AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'background') {
+      inBackground = true;
+      clearRetryTimer();
+    } else if (nextState === 'active') {
+      inBackground = false;
+      void flushOutbox().catch(() => undefined);
+    }
+  });
 
   NetInfo.addEventListener((state) => {
     if (state.isConnected && state.isInternetReachable !== false) {
@@ -23,7 +83,9 @@ export function startQueue(): void {
   void flushOutbox(true).catch(() => undefined);
 }
 
-export { flushOutbox, retryOutbox } from './sender';
+export { classifyFailure, flushOutbox, retryOutbox, type FailureClass } from './sender';
+export { deleteOutboxEntry, requeueEntry } from './outbox';
+export { nextRetryDelay } from './stable';
 export { useCachedActivity, useOutboxEntries, useOutboxEntry, useOutboxSummary } from './hooks';
 export { loadTodayPrompts } from './prompts';
 export { saveEntry, type MediaSource, type SaveEntryInput } from './save';

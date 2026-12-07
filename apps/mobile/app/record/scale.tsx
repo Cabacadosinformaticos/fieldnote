@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
@@ -8,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -29,13 +31,27 @@ function faceFallbacks(count: number): string[] {
   if (count === 3) {
     return [td('scale.low'), td('scale.face.neutral'), td('scale.high')];
   }
-  return [
-    td('scale.low'),
-    td('scale.face.bad'),
-    td('scale.face.neutral'),
-    td('scale.face.good'),
-    td('scale.high'),
-  ];
+  if (count === 5) {
+    return [
+      td('scale.low'),
+      td('scale.face.bad'),
+      td('scale.face.neutral'),
+      td('scale.face.good'),
+      td('scale.high'),
+    ];
+  }
+  return Array.from({ length: count }, (_, index) => {
+    if (index === 0) {
+      return td('scale.low');
+    }
+    if (index === count - 1) {
+      return td('scale.high');
+    }
+    if (count % 2 === 1 && index === (count - 1) / 2) {
+      return td('scale.face.neutral');
+    }
+    return '';
+  });
 }
 
 export default function ScaleRecordScreen() {
@@ -43,6 +59,8 @@ export default function ScaleRecordScreen() {
     activityId: string;
     promptId?: string;
   }>();
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [selected, setSelected] = useState<number | null>(null);
   const [sliderValue, setSliderValue] = useState(50);
@@ -121,7 +139,10 @@ export default function ScaleRecordScreen() {
   };
 
   return (
-    <Screen contentStyle={styles.content} edges={['top']}>
+    <Screen
+      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      edges={['top']}
+    >
       <StatusBar style="dark" />
 
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
@@ -178,12 +199,27 @@ export default function ScaleRecordScreen() {
                     <ScaleFace
                       color={isSelected ? colors.white : colors.text}
                       level={faceLevel(index, count)}
+                      selected={isSelected}
                     />
                     <Text
                       style={[styles.faceText, isSelected && styles.selectedText]}
                     >
                       {label}
                     </Text>
+                    <View
+                      style={[
+                        styles.faceCheck,
+                        isSelected ? styles.faceCheckSelected : styles.faceCheckIdle,
+                      ]}
+                    >
+                      {isSelected ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={18}
+                          color={colors.primaryDark}
+                        />
+                      ) : null}
+                    </View>
                   </Pressable>
                 );
               }
@@ -318,6 +354,20 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 24,
     color: colors.text,
+  },
+  faceCheck: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  faceCheckIdle: {
+    borderWidth: 2,
+    borderColor: colors.border,
+  },
+  faceCheckSelected: {
+    backgroundColor: colors.white,
   },
   selectedText: {
     color: colors.white,

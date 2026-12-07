@@ -3,7 +3,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 
 import { insertOutboxEntry } from './outbox';
-import { flushOutbox } from './sender';
+import { flushOutbox, scheduleOutboxRetry } from './sender';
 import { canonicalContent } from './stable';
 import type {
   CaptureType,
@@ -306,5 +306,6 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
   }
 
   void flushOutbox().catch(() => undefined);
+  scheduleOutboxRetry();
   return id;
 }

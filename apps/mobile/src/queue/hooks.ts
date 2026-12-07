@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getOutboxEntry, listOutboxEntries, subscribeOutbox } from './outbox';
 import { cachedActivity } from './prompts';
@@ -11,28 +11,38 @@ export function useOutboxEntries(): {
 } {
   const [entries, setEntries] = useState<OutboxEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (isMounted: () => boolean) => {
+    // Discard slower reads so rapid requeue/discard updates never revert the list.
+    const current = ++requestId.current;
     try {
       const next = await listOutboxEntries();
-      setEntries(next);
+      if (isMounted() && current === requestId.current) {
+        setEntries(next);
+      }
     } catch {
-      setEntries([]);
+      if (isMounted() && current === requestId.current) {
+        setEntries([]);
+      }
     } finally {
-      setLoading(false);
+      if (isMounted() && current === requestId.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     let mounted = true;
+    const isMounted = () => mounted;
     const unsubscribe = subscribeOutbox(() => {
       if (mounted) {
-        void load();
+        void load(isMounted);
       }
     });
     const initial = setTimeout(() => {
       if (mounted) {
-        void load();
+        void load(isMounted);
       }
     }, 0);
 
@@ -57,32 +67,47 @@ export function useOutboxEntry(id: string | undefined): {
 } {
   const [entry, setEntry] = useState<OutboxEntry | null>(null);
   const [loading, setLoading] = useState(true);
+  const requestId = useRef(0);
 
-  const load = useCallback(async () => {
-    if (!id) {
-      setEntry(null);
-      setLoading(false);
-      return;
-    }
-    try {
-      setEntry(await getOutboxEntry(id));
-    } catch {
-      setEntry(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const load = useCallback(
+    async (isMounted: () => boolean) => {
+      const current = ++requestId.current;
+      if (!id) {
+        if (isMounted() && current === requestId.current) {
+          setEntry(null);
+          setLoading(false);
+        }
+        return;
+      }
+      try {
+        const next = await getOutboxEntry(id);
+        if (isMounted() && current === requestId.current) {
+          setEntry(next);
+        }
+      } catch {
+        if (isMounted() && current === requestId.current) {
+          setEntry(null);
+        }
+      } finally {
+        if (isMounted() && current === requestId.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [id],
+  );
 
   useEffect(() => {
     let mounted = true;
+    const isMounted = () => mounted;
     const unsubscribe = subscribeOutbox(() => {
       if (mounted) {
-        void load();
+        void load(isMounted);
       }
     });
     const initial = setTimeout(() => {
       if (mounted) {
-        void load();
+        void load(isMounted);
       }
     }, 0);
 

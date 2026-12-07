@@ -1,4 +1,4 @@
-import { td } from '@/i18n/td';
+import { td, type DailyTranslationKey } from '@/i18n/td';
 
 const MONTHS_SHORT = [
   'jan.',
@@ -124,4 +124,61 @@ export function groupLabelOf(iso: string): string {
     return td('entries.group.yesterday');
   }
   return shortDateOf(iso);
+}
+
+const SESSION_ERROR_CODES = new Set([
+  'http_401',
+  'http_403',
+  'unauthorized',
+  'forbidden',
+  'invalid_token',
+  'device_token_invalid',
+  'participation_removed',
+  'participation_inactive',
+  'erasure_scheduled',
+  'entry_declined',
+]);
+
+const REJECTED_ERROR_CODES = new Set([
+  'entry_conflict',
+  'validation_error',
+  'unprocessable_content',
+  'http_422',
+  'http_409',
+  'entry_type_not_allowed',
+  'activity_not_found',
+  'prompt_not_found',
+  'prompt_closed',
+  'study_closed',
+]);
+
+// Maps a stored outbox last_error code to the pt-PT i18n key for that failure class.
+// Examples:
+//   failureReason('media_missing') => 'entry.failed.mediaMissing'
+//   failureReason('http_401') => 'entry.failed.session'
+//   failureReason('free_entry_limit_reached') => 'entry.failed.limitReached'
+//   failureReason('entry_conflict') => 'entry.failed.rejected'
+export function failureReason(code: string | null): DailyTranslationKey {
+  if (!code) {
+    return 'entry.failed.generic';
+  }
+  if (code === 'device_token_missing') {
+    return 'entry.failed.tokenMissing';
+  }
+  if (code === 'media_missing') {
+    return 'entry.failed.mediaMissing';
+  }
+  if (SESSION_ERROR_CODES.has(code)) {
+    return 'entry.failed.session';
+  }
+  if (code === 'prompt_already_answered') {
+    return 'entry.failed.alreadyAnswered';
+  }
+  if (code === 'free_entry_limit_reached') {
+    return 'entry.failed.limitReached';
+  }
+  if (REJECTED_ERROR_CODES.has(code)) {
+    return 'entry.failed.rejected';
+  }
+  return 'entry.failed.generic';
 }

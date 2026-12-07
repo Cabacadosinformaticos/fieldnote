@@ -2,16 +2,26 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeLabelKeys } from '@/components/daily/captureType';
-import { formatFullRecorded, formatReceived } from '@/components/daily/entryFormat';
+import {
+  failureReason,
+  formatFullRecorded,
+  formatReceived,
+} from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import { useOutboxEntry } from '@/queue/hooks';
+import { deleteOutboxEntry, requeueEntry } from '@/queue/outbox';
 import { scaleMaximum } from '@/queue/scale';
+import { retryOutbox } from '@/queue/sender';
 import type { CaptureType, OutboxEntry } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
 
@@ -76,7 +86,13 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
 
 export default function EntryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { entry, loading } = useOutboxEntry(id);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const busy = retrying || discarding;
 
   if (loading) {
     return (
@@ -135,8 +151,38 @@ export default function EntryDetailScreen() {
     entry.entryType === 'video' ||
     entry.entryType === 'audio';
 
+  const retry = async () => {
+    if (busy) {
+      return;
+    }
+    setRetrying(true);
+    try {
+      await requeueEntry(entry.id);
+      void retryOutbox().catch(() => undefined);
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const discard = async () => {
+    if (busy) {
+      return;
+    }
+    setDiscardOpen(false);
+    setDiscarding(true);
+    try {
+      await deleteOutboxEntry(entry.id);
+      router.back();
+    } catch {
+      setDiscarding(false);
+    }
+  };
+
   return (
-    <Screen contentStyle={styles.content} edges={['top']}>
+    <Screen
+      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      edges={['top']}
+    >
       <StatusBar style="dark" />
 
       <View style={styles.header}>
@@ -195,7 +241,24 @@ export default function EntryDetailScreen() {
               <Ionicons name="warning-outline" size={20} color="#9B1C1C" />
               <Text style={styles.failureTitle}>{td('entry.failedTitle')}</Text>
             </View>
-            <Text style={styles.failureBody}>{td('entry.failedBody')}</Text>
+            <Text style={styles.failureBody}>
+              {td(failureReason(entry.lastError))}
+            </Text>
+            <View style={styles.failureActions}>
+              <Button
+                disabled={busy}
+                label={retrying ? td('entry.retrying') : td('entry.retry')}
+                onPress={() => {
+                  void retry();
+                }}
+              />
+              <Button
+                disabled={busy}
+                label={td('entry.discard')}
+                onPress={() => setDiscardOpen(true)}
+                variant="secondary"
+              />
+            </View>
           </View>
         ) : null}
 
@@ -233,6 +296,19 @@ export default function EntryDetailScreen() {
           </View>
         ) : null}
       </View>
+
+      <ConfirmSheet
+        body={td('entry.discardConfirmBody')}
+        cancelLabel={td('entry.discardCancel')}
+        confirmLabel={td('entry.discardConfirm')}
+        onCancel={() => setDiscardOpen(false)}
+        onConfirm={() => {
+          void discard();
+        }}
+        title={td('entry.discardConfirmTitle')}
+        tone="danger"
+        visible={discardOpen}
+      />
     </Screen>
   );
 }
@@ -373,6 +449,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: '#7A1A1A',
+  },
+  failureActions: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
   },
   metaCard: {
     overflow: 'hidden',

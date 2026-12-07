@@ -185,7 +185,7 @@ const daily = {
   'saved.sentBody': 'O registo já chegou à equipa do estudo.',
   'saved.failedTitle': 'Registo guardado, mas com problema no envio',
   'saved.failedBody':
-    'O registo está neste telemóvel, mas a equipa do estudo não o aceitou. Contacte a equipa do estudo.',
+    'O registo ficou guardado neste telemóvel, mas houve um problema no envio. Abra-o em Os meus registos para tentar outra vez.',
   'saved.seeEntries': 'Ver os meus registos',
   'saved.backToday': 'Voltar a Hoje',
   'saved.celebrationLabel': 'Registo guardado',
@@ -206,7 +206,6 @@ const daily = {
   'entries.recordedAt': 'Gravado às {time}',
   'entries.recordedOn': 'Gravado {date}, {time}',
   'entries.recordedOnYesterday': 'Gravado ontem, {time}',
-  'entries.failed': 'Este registo não pôde ser aceite. Contacte a equipa do estudo.',
   'entry.status.sent': 'Enviado',
   'entry.status.waiting': 'À espera de rede',
   'entry.status.failed': 'Problema no envio',
@@ -234,8 +233,28 @@ const daily = {
   'entry.scaleValue': '{value} de {max}',
   'entry.notFound': 'Registo não encontrado.',
   'entry.failedTitle': 'Problema no envio',
-  'entry.failedBody':
-    'A equipa do estudo não aceitou este registo. Contacte a equipa do estudo para saber o que fazer.',
+  'entry.failed.session':
+    'A sessão deste telemóvel neste estudo já não está ativa. Verifique o estado do estudo ou contacte a equipa.',
+  'entry.failed.tokenMissing':
+    'Não foi possível ler a credencial deste estudo neste telemóvel. Tente outra vez ou reinicie a app.',
+  'entry.failed.mediaMissing':
+    'O ficheiro deste registo já não está neste telemóvel e não pode ser enviado. Pode descartar este registo.',
+  'entry.failed.alreadyAnswered':
+    'Este pedido já tem uma resposta registada. A equipa do estudo não aceitou uma segunda resposta para o mesmo pedido.',
+  'entry.failed.limitReached':
+    'Atingiu o limite diário de registos livres para esta atividade. Pode voltar a registar amanhã.',
+  'entry.failed.rejected':
+    'A equipa do estudo não aceitou este registo. Contacte a equipa do estudo se o problema continuar.',
+  'entry.failed.generic':
+    'Não foi possível enviar este registo. Tente outra vez ou contacte a equipa do estudo se o problema continuar.',
+  'entry.retry': 'Tentar outra vez',
+  'entry.retrying': 'A tentar enviar…',
+  'entry.discard': 'Descartar registo',
+  'entry.discardConfirmTitle': 'Descartar este registo?',
+  'entry.discardConfirmBody':
+    'O registo e os ficheiros guardados neste telemóvel serão apagados de forma permanente. Esta ação não pode ser desfeita.',
+  'entry.discardConfirm': 'Descartar registo',
+  'entry.discardCancel': 'Cancelar',
   'entry.retryHint':
     'O registo continua guardado neste telemóvel e será tentado outra vez quando a ligação voltar.',
 

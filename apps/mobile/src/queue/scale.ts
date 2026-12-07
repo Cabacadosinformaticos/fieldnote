@@ -70,11 +70,21 @@ export function faceLabels(scale: ScaleConfig): string[] {
   });
 }
 
-export function faceLevel(index: number, points: number): number {
+export type ScaleFaceLevel = 0 | 1 | 2 | 3 | 4;
+
+// Maps a 0-based scale position to one of the five ScaleFace shapes (0..4).
+// 3-point scales map to 0, 2, 4; other counts spread proportionally across the five shapes.
+// Examples:
+//   faceLevel(0, 5) => 0
+//   faceLevel(1, 3) => 2
+//   faceLevel(3, 5) => 3
+export function faceLevel(position: number, points: number): ScaleFaceLevel {
   if (points <= 1) {
     return 2;
   }
-  return Math.round((index / (points - 1)) * 4);
+  const clamped = Math.min(Math.max(position, 0), points - 1);
+  const level = Math.round((clamped / (points - 1)) * 4);
+  return Math.min(4, Math.max(0, level)) as ScaleFaceLevel;
 }
 
 export function scaleShownFor(

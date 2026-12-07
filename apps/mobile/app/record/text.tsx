@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -24,6 +25,8 @@ export default function TextRecordScreen() {
     activityId: string;
     promptId?: string;
   }>();
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [answer, setAnswer] = useState('');
   const [saving, setSaving] = useState(false);
@@ -81,7 +84,10 @@ export default function TextRecordScreen() {
   };
 
   return (
-    <Screen contentStyle={styles.content} edges={['top']}>
+    <Screen
+      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      edges={['top']}
+    >
       <StatusBar style="dark" />
 
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />

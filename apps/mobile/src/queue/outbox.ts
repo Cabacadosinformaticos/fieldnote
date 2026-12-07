@@ -180,6 +180,52 @@ export async function markEntryFailed(id: string, error: string): Promise<void> 
   notifyOutbox();
 }
 
+/** Resets a failed entry so the outbox tries sending it right away with fresh attempts. */
+export async function requeueEntry(id: string): Promise<void> {
+  const db = await queueDatabase();
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE outbox
+     SET state = 'queued', attempts = 0, last_error = NULL, next_attempt_at = ?
+     WHERE id = ?`,
+    [now, id],
+  );
+  notifyOutbox();
+}
+
+/** Removes one entry from the outbox along with any local media copies it still holds. */
+export async function deleteOutboxEntry(id: string): Promise<void> {
+  const db = await queueDatabase();
+  const row = await db.getFirstAsync<{ media: string }>(
+    'SELECT media FROM outbox WHERE id = ?',
+    [id],
+  );
+
+  if (row) {
+    let media: MediaAttachment[];
+    try {
+      const parsed: unknown = JSON.parse(row.media);
+      media = Array.isArray(parsed) ? (parsed as MediaAttachment[]) : [];
+    } catch {
+      media = [];
+    }
+
+    for (const item of media) {
+      try {
+        const file = new File(item.localPath);
+        if (file.exists) {
+          file.delete();
+        }
+      } catch {
+        // A missing local file must not stop the entry itself from being discarded.
+      }
+    }
+  }
+
+  await db.runAsync('DELETE FROM outbox WHERE id = ?', [id]);
+  notifyOutbox();
+}
+
 export async function updateEntryMedia(
   id: string,
   media: MediaAttachment[],

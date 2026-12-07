@@ -1,3 +1,13 @@
+/**
+ * Sends queued entries and classifies failures into three lifecycle classes:
+ * - transient: network errors, 5xx, 408, 429, prompt_not_open, and device_token_missing.
+ *   Retried with exponential backoff; device_token_missing turns into failed after 5 attempts.
+ * - local_session: 401, 403, and media_missing. Marked failed immediately with that code so
+ *   the UI explains a phone or session problem rather than blaming the study team.
+ * - rejected: 422, non-duplicate 409 conflicts (entry_conflict, prompt_already_answered,
+ *   free_entry_limit_reached), and missing server resources (activity_not_found, prompt_not_found).
+ *   Marked failed immediately with the server error code.
+ */
 import NetInfo from '@react-native-community/netinfo';
 import { File, UploadType } from 'expo-file-system';
 
@@ -26,13 +36,22 @@ type FlushReport = {
   offline: boolean;
 };
 
-class SendError extends Error {
-  readonly permanent: boolean;
+export type FailureClass = 'transient' | 'local_session' | 'rejected';
 
-  constructor(code: string, permanent: boolean) {
+const MAX_TOKEN_MISSING_ATTEMPTS = 5;
+
+const REJECTED_NOT_FOUND_CODES = new Set([
+  'activity_not_found',
+  'prompt_not_found',
+]);
+
+class SendError extends Error {
+  readonly failureClass: FailureClass;
+
+  constructor(code: string, failureClass: FailureClass) {
     super(code);
     this.name = 'SendError';
-    this.permanent = permanent;
+    this.failureClass = failureClass;
   }
 }
 
@@ -48,13 +67,42 @@ function apiErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-function permanentStatus(status: number): boolean {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+// Maps an HTTP status and API/local error code to one of the three failure classes.
+// Examples:
+//   classifyFailure(503, 'service_unavailable') => 'transient'
+//   classifyFailure(401, 'unauthorized') => 'local_session'
+//   classifyFailure(409, 'prompt_not_open') => 'transient'
+//   classifyFailure(409, 'prompt_already_answered') => 'rejected'
+export function classifyFailure(
+  status: number | undefined,
+  code: string | null,
+): FailureClass {
+  // Specific codes win over status: a prompt not yet released will open later, and a missing
+  // token or local file is a phone-side failure even without an HTTP response.
+  if (code === 'prompt_not_open' || code === 'device_token_missing') {
+    return 'transient';
+  }
+  if (code === 'media_missing') {
+    return 'local_session';
+  }
+  if (status === 401 || status === 403) {
+    return 'local_session';
+  }
+  if (status === 422 || status === 409) {
+    return 'rejected';
+  }
+  if (status === 404 && code !== null && REJECTED_NOT_FOUND_CODES.has(code)) {
+    return 'rejected';
+  }
+  if (status === undefined || status >= 500 || status === 408 || status === 429) {
+    return 'transient';
+  }
+  return 'transient';
 }
 
 function responseError(status: number | undefined, error: unknown): SendError {
   const code = apiErrorCode(error) ?? (status ? `http_${status}` : 'network');
-  return new SendError(code, status !== undefined && permanentStatus(status));
+  return new SendError(code, classifyFailure(status, code));
 }
 
 function uploadMethod(value: string): 'PUT' | 'POST' | 'PATCH' {
@@ -88,12 +136,12 @@ async function uploadMedia(
     if (error instanceof SendError) {
       throw error;
     }
-    throw new SendError('network', false);
+    throw new SendError('network', 'transient');
   }
 
   const file = new File(media.localPath);
   if (!file.exists) {
-    throw new SendError('media_missing', true);
+    throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
   }
 
   try {
@@ -104,13 +152,14 @@ async function uploadMedia(
       mimeType: media.mimeType,
     });
     if (uploaded.status < 200 || uploaded.status >= 300) {
-      throw new SendError(`upload_http_${uploaded.status}`, false);
+      // Signed upload URLs expire; retrying asks the API for a fresh ticket.
+      throw new SendError(`upload_http_${uploaded.status}`, 'transient');
     }
   } catch (error) {
     if (error instanceof SendError) {
       throw error;
     }
-    throw new SendError('upload_failed', false);
+    throw new SendError('upload_failed', 'transient');
   }
 
   return { ...media, mediaObjectId: ticket.media_object_id };
@@ -151,7 +200,7 @@ async function sendEntry(
       },
     });
   } catch {
-    throw new SendError('network', false);
+    throw new SendError('network', 'transient');
   }
 
   const status = result.response?.status;
@@ -195,16 +244,19 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
   let failed = 0;
 
   for (const entry of pending) {
-    const client = await deviceClientForStudy(entry.studyId).catch(() => null);
-    if (!client) {
-      await markEntryFailed(entry.id, 'device_token_missing');
-      failed += 1;
-      continue;
-    }
-
+    // Count every attempt up front so repeated SecureStore misses also hit their attempt cap.
+    const attemptCount = entry.attempts + 1;
     await markEntrySending(entry.id);
 
     try {
+      const client = await deviceClientForStudy(entry.studyId).catch(() => null);
+      if (!client) {
+        throw new SendError(
+          'device_token_missing',
+          classifyFailure(undefined, 'device_token_missing'),
+        );
+      }
+
       const receivedAt = await sendEntry(client, entry);
       await markEntrySent(entry.id, receivedAt);
       await deleteLocalMedia(entry);
@@ -213,12 +265,16 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
       const failure =
         error instanceof SendError
           ? error
-          : new SendError('unexpected', false);
-      if (failure.permanent) {
+          : new SendError('unexpected', 'transient');
+      const tokenAttemptsExhausted =
+        failure.message === 'device_token_missing' &&
+        attemptCount >= MAX_TOKEN_MISSING_ATTEMPTS;
+
+      if (failure.failureClass !== 'transient' || tokenAttemptsExhausted) {
         await markEntryFailed(entry.id, failure.message);
         failed += 1;
       } else {
-        const wait = backoffMs(entry.attempts + 1);
+        const wait = backoffMs(attemptCount);
         await markEntryRetry(
           entry.id,
           failure.message,
@@ -236,11 +292,23 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
 }
 
 let activeFlush: Promise<FlushReport> | null = null;
+let onScheduleRetry: (() => void) | null = null;
+
+/** Registers the queue timer callback so index.ts can re-arm after every flush without a cycle. */
+export function registerRetryScheduler(callback: () => void): void {
+  onScheduleRetry = callback;
+}
+
+/** Asks the queue timer to recalculate its next wake-up (used right after saving an entry). */
+export function scheduleOutboxRetry(): void {
+  onScheduleRetry?.();
+}
 
 export function flushOutbox(includeBackoff = false): Promise<FlushReport> {
   if (!activeFlush) {
     activeFlush = runFlush(includeBackoff).finally(() => {
       activeFlush = null;
+      onScheduleRetry?.();
     });
   }
   return activeFlush;

@@ -1,4 +1,7 @@
-import type { EntryPayload } from './types';
+import type { EntryPayload, OutboxEntry } from './types';
+
+const MIN_RETRY_DELAY_MS = 5_000;
+const MAX_RETRY_DELAY_MS = 60_000;
 
 type JsonObject = Record<string, unknown>;
 
@@ -55,4 +58,34 @@ export function backoffMs(attempts: number): number {
   const steps = [5_000, 15_000, 60_000, 300_000, 900_000, 3_600_000];
   const index = Math.min(Math.max(attempts - 1, 0), steps.length - 1);
   return steps[index];
+}
+
+// Delay until the earliest queued retry, clamped to [5 s, 60 s], or null when idle.
+// Examples:
+//   nextRetryDelay([], 1_000_000) => null
+//   nextRetryDelay([{ state: 'queued', nextAttemptAt: '2026-12-09T10:00:15.000Z' }], Date.parse('2026-12-09T10:00:00.000Z')) => 15000
+//   nextRetryDelay([{ state: 'queued', nextAttemptAt: '2026-12-09T10:05:00.000Z' }], Date.parse('2026-12-09T10:00:00.000Z')) => 60000
+export function nextRetryDelay(
+  entries: readonly Pick<OutboxEntry, 'state' | 'nextAttemptAt'>[],
+  now: number,
+): number | null {
+  let earliest = Number.POSITIVE_INFINITY;
+
+  for (const entry of entries) {
+    if (entry.state !== 'queued') {
+      continue;
+    }
+    const target = Date.parse(entry.nextAttemptAt);
+    const dueAt = Number.isNaN(target) ? now : target;
+    if (dueAt < earliest) {
+      earliest = dueAt;
+    }
+  }
+
+  if (!Number.isFinite(earliest)) {
+    return null;
+  }
+
+  const remaining = earliest - now;
+  return Math.min(MAX_RETRY_DELAY_MS, Math.max(MIN_RETRY_DELAY_MS, remaining));
 }

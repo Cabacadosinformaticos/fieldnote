@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeIcons } from '@/components/daily/captureType';
-import { formatRecorded } from '@/components/daily/entryFormat';
+import { failureReason, formatRecorded } from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import type { OutboxEntry } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -57,7 +57,7 @@ export function EntryRow({ entry }: EntryRowProps) {
       {failed ? (
         <View style={styles.failure}>
           <Ionicons name="warning-outline" size={18} color="#9B1C1C" />
-          <Text style={styles.failureText}>{td('entries.failed')}</Text>
+          <Text style={styles.failureText}>{td(failureReason(entry.lastError))}</Text>
         </View>
       ) : null}
     </View>

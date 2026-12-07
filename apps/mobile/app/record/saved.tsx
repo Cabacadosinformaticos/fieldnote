@@ -11,10 +11,11 @@ import {
   useAnimatedValue,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { Sparkles } from '@/components/daily/Sparkles';
+import { failureReason } from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import { useOutboxEntries, useOutboxEntry } from '@/queue/hooks';
 import { summaryOf } from '@/queue/types';
@@ -28,6 +29,8 @@ const waitingColors = {
 
 export default function SavedScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const insets = useSafeAreaInsets();
+  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const progress = useAnimatedValue(0);
   const { entries, loading: listLoading } = useOutboxEntries();
   const { entry: savedEntry, loading: entryLoading } = useOutboxEntry(id);
@@ -86,7 +89,10 @@ export default function SavedScreen() {
   };
 
   return (
-    <Screen contentStyle={styles.content} edges={['top']}>
+    <Screen
+      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      edges={['top']}
+    >
       <StatusBar style="dark" />
 
       <View style={styles.main}>
@@ -112,7 +118,9 @@ export default function SavedScreen() {
             </Text>
             <Text style={styles.body}>
               {failed
-                ? td('saved.failedBody')
+                ? latest?.lastError
+                  ? td(failureReason(latest.lastError))
+                  : td('saved.failedBody')
                 : sent
                   ? td('saved.sentBody')
                   : td('saved.body')}
@@ -149,14 +157,21 @@ export default function SavedScreen() {
       <View style={styles.spacer} />
 
       <View style={styles.footer}>
-        <Button
-          labelSize={17}
-          label={td('saved.seeEntries')}
-          onPress={() => router.replace('/(tabs)/entries')}
-        />
+        {/* Both buttons add vertical hitSlop and lift above the 3-button Android nav bar. */}
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.replace('/(tabs)')}
+          hitSlop={{ top: 8, bottom: 8 }}
+          onPress={() => router.dismissTo('/(tabs)/entries')}
+          style={({ pressed }) => [styles.seeEntries, pressed && styles.pressed]}
+        >
+          <Text numberOfLines={1} style={styles.seeEntriesLabel}>
+            {td('saved.seeEntries')}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={{ top: 8, bottom: 8 }}
+          onPress={() => router.dismissTo('/(tabs)')}
           style={({ pressed }) => [styles.backToday, pressed && styles.pressed]}
         >
           <Text style={styles.backTodayLabel}>{td('saved.backToday')}</Text>
@@ -281,7 +296,21 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   footer: {
-    gap: spacing.sm,
+    gap: spacing.md,
+  },
+  seeEntries: {
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    borderRadius: radii.xl,
+    backgroundColor: colors.primary,
+  },
+  seeEntriesLabel: {
+    fontFamily: fonts.extrabold,
+    fontSize: 17,
+    lineHeight: 24,
+    color: colors.white,
   },
   backToday: {
     height: 52,
