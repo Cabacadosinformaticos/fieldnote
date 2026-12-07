@@ -30,7 +30,7 @@ study_member = require_study_role()
 def list_entries(
     study_id: uuid.UUID,
     session: Annotated[Session, Depends(get_session)],
-    _access: Annotated[StudyAccess, Depends(study_member)],
+    access: Annotated[StudyAccess, Depends(study_member)],
     participant_id: uuid.UUID | None = None,
     activity_id: uuid.UUID | None = None,
     entry_type: EntryType | None = None,
@@ -48,6 +48,7 @@ def list_entries(
     return entries_read.list_entries(
         session,
         study_id,
+        user=access.user,
         participant_id=participant_id,
         activity_id=activity_id,
         entry_type=entry_type,

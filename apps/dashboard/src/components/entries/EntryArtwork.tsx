@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import { t } from '../../i18n/entries'
 import {
   entryAlias,
   entryStatusOf,
+  faceMouthIndex,
   isFree,
   paletteFor,
   scaleAnswer,
+  scaleChosenIndex,
   type EntryOut,
   type ScaleAnswer,
 } from './entryMeta'
-import { AlertTriangleIcon, PlayIcon, RefreshIcon } from './EntryIcons'
+import { AlertTriangleIcon, EntryTypeIcon, PlayIcon, RefreshIcon } from './EntryIcons'
 
 type Palette = ReturnType<typeof paletteFor>
 
@@ -53,6 +56,7 @@ export function Waveform({ color = '#0E7C66' }: { color?: string }) {
 
 const FACE_MOUTHS = [
   'M8.5 16.5c1-1.6 2.1-2.3 3.5-2.3s2.5.7 3.5 2.3',
+  'M8.5 16c1-.7 2.1-1.1 3.5-1.1s2.5.4 3.5 1.1',
   'M8.5 15.6h7',
   'M8.5 14.6c1 1.6 2.1 2.3 3.5 2.3s2.5-.7 3.5-2.3',
   'M8 14c1.2 2.4 2.6 3.5 4 3.5s2.8-1.1 4-3.5',
@@ -77,11 +81,20 @@ function Face({ mood, chosen }: { mood: number; chosen: boolean }) {
 }
 
 export function ScaleDots({ scale }: { scale: ScaleAnswer }) {
-  if (scale.type === 'faces') {
+  if (scale.points <= 0) {
+    return null
+  }
+  const chosenIndex = scaleChosenIndex(scale.value, scale.points, scale.type)
+
+  if (scale.type === 'faces' && (scale.points === 3 || scale.points === 5)) {
     return (
       <span className="en-scale-faces" role="img" aria-label={`${scale.value} de ${scale.points}`}>
-        {scale.labels.map((label, index) => (
-          <Face key={`${label}-${index}`} mood={index} chosen={index + 1 === scale.value} />
+        {Array.from({ length: scale.points }, (_, index) => (
+          <Face
+            key={index}
+            mood={faceMouthIndex(index, scale.points, FACE_MOUTHS.length)}
+            chosen={index === chosenIndex}
+          />
         ))}
       </span>
     )
@@ -89,8 +102,8 @@ export function ScaleDots({ scale }: { scale: ScaleAnswer }) {
 
   return (
     <span className="en-scale-dots" role="img" aria-label={`${scale.value} de ${scale.points}`}>
-      {scale.labels.map((label, index) => (
-        <i key={`${label}-${index}`} className={index + 1 <= scale.value ? 'is-filled' : ''} />
+      {Array.from({ length: scale.points }, (_, index) => (
+        <i key={index} className={chosenIndex >= 0 && index <= chosenIndex ? 'is-filled' : ''} />
       ))}
     </span>
   )
@@ -104,6 +117,7 @@ function textOf(entry: EntryOut): string {
 }
 
 export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; retrying?: boolean }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const status = retrying ? 'processing' : entryStatusOf(entry)
   const scale = scaleAnswer(entry)
 
@@ -133,14 +147,25 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
     )
   }
 
-  if (entry.entry_type === 'scale' && scale) {
+  if (entry.entry_type === 'scale') {
+    if (scale && scale.points > 0) {
+      return (
+        <div className="en-art en-art-scale">
+          <span className="en-scale-number">
+            {scale.value}
+            <span> de {scale.points}</span>
+          </span>
+          <ScaleDots scale={scale} />
+        </div>
+      )
+    }
     return (
       <div className="en-art en-art-scale">
-        <span className="en-scale-number">
-          {scale.value}
-          {scale.points > 0 ? <span> de {scale.points}</span> : null}
+        <span className="en-scale-number en-scale-value-only">
+          {entry.value !== null && entry.value !== undefined
+            ? t('scale.valueOnly', { value: entry.value })
+            : t('detail.mediaUnavailable')}
         </span>
-        <ScaleDots scale={scale} />
       </div>
     )
   }
@@ -158,8 +183,9 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
     (item) => item.status === 'processed' && (item.thumbnail_url || item.url),
   )
   const imageUrl = media?.thumbnail_url ?? media?.url
+  const imageFailed = Boolean(imageUrl && failedUrl === imageUrl)
 
-  if (imageUrl) {
+  if (imageUrl && !imageFailed) {
     return (
       <div className="en-art">
         <img
@@ -171,6 +197,7 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
               : t('detail.photoAlt', { alias: entryAlias(entry) })
           }
           loading="lazy"
+          onError={() => setFailedUrl(imageUrl)}
         />
         {entry.entry_type === 'video' ? (
           <span className="en-art-play">
@@ -183,14 +210,9 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
   }
 
   return (
-    <div className="en-art">
-      <ScenicFrame palette={paletteFor(entry.id)} className="en-scenic" />
-      {entry.entry_type === 'video' ? (
-        <span className="en-art-play">
-          <PlayIcon width={18} height={18} />
-        </span>
-      ) : null}
-      {isFree(entry) ? <span className="pill ne en-art-free">{t('list.free')}</span> : null}
+    <div className="en-art en-art-state">
+      <EntryTypeIcon kind={entry.entry_type} width={26} height={26} />
+      <span>{t('list.noThumbnail')}</span>
     </div>
   )
 }

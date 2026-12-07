@@ -121,7 +121,7 @@ function defaultScaleLabels(type: string, points: number): string[] {
 function shownLabels(shown: Record<string, unknown>): string[] {
   const labels = shown.labels
   if (Array.isArray(labels)) {
-    const texts = labels.map((label) => String(label)).filter(Boolean)
+    const texts = labels.map((label) => String(label).trim()).filter(Boolean)
     if (texts.length > 0) {
       return texts
     }
@@ -133,6 +133,55 @@ function shownLabels(shown: Record<string, unknown>): string[] {
   return ordered.map((label) => String(label))
 }
 
+// Examples:
+//   scalePoints({ scale_type: 'faces', points: 5, label_start: 'Mal', label_middle: 'Normal', label_end: 'Bem' }) => 5
+//   scalePoints({ scale_type: 'faces', labels: ['Mal', '', 'Normal', '', 'Bem'] }) => 5
+//   scalePoints({ scale_type: 'faces', label_start: 'Mal', label_end: 'Bem' }) => 0
+export function scalePoints(shown: Record<string, unknown> | null | undefined): number {
+  if (!shown) {
+    return 0
+  }
+  if (typeof shown.points === 'number' && Number.isFinite(shown.points) && shown.points >= 2) {
+    return Math.trunc(shown.points)
+  }
+  if (Array.isArray(shown.labels) && shown.labels.length >= 2) {
+    return shown.labels.length
+  }
+  return 0
+}
+
+// Examples:
+//   faceMouthIndex(0, 5, 5) => 0
+//   faceMouthIndex(2, 5, 5) => 2
+//   faceMouthIndex(2, 3, 5) => 4
+export function faceMouthIndex(faceIndex: number, points: number, mouthCount = 5): number {
+  if (mouthCount <= 1) {
+    return 0
+  }
+  if (points <= 1) {
+    return Math.floor((mouthCount - 1) / 2)
+  }
+  const ratio = Math.min(1, Math.max(0, faceIndex / (points - 1)))
+  return Math.round(ratio * (mouthCount - 1))
+}
+
+// Examples:
+//   scaleChosenIndex(1, 5, 'faces') => 0
+//   scaleChosenIndex(5, 5, 'faces') => 4
+//   scaleChosenIndex(0, 11, 'numbers') => 0
+export function scaleChosenIndex(
+  value: number | null | undefined,
+  points: number,
+  type = 'faces',
+): number {
+  if (value === null || value === undefined || !Number.isFinite(value) || points <= 0) {
+    return -1
+  }
+  const lowest = type === 'numbers' && points === 11 ? 0 : 1
+  const index = Math.trunc(value) - lowest
+  return index >= 0 && index < points ? index : -1
+}
+
 export function scaleAnswer(entry: EntryOut): ScaleAnswer | null {
   if (entry.entry_type !== 'scale' || !entry.scale_shown) {
     return null
@@ -140,13 +189,9 @@ export function scaleAnswer(entry: EntryOut): ScaleAnswer | null {
   const shown = entry.scale_shown
   const type = String(shown.scale_type ?? 'numbers')
   const rawLabels = shownLabels(shown)
-  const points =
-    typeof shown.points === 'number'
-      ? shown.points
-      : rawLabels.length > 1
-        ? rawLabels.length
-        : 0
-  const labels = rawLabels.length > 0 ? rawLabels : defaultScaleLabels(type, points)
+  const points = scalePoints(shown)
+  const labels =
+    rawLabels.length > 0 ? rawLabels : points > 0 ? defaultScaleLabels(type, points) : []
   return {
     type,
     points,

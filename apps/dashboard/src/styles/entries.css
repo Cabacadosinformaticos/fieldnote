@@ -2480,3 +2480,40 @@ img.en-detail-media-file {
   cursor: not-allowed;
   opacity: 0.55;
 }
+
+/* Entries empty state, compact row faces, and value-only scale fallback */
+.en-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--fn-space-12);
+}
+
+.en-empty p {
+  margin: 0;
+}
+
+.en-scale-value-only {
+  font-size: var(--fn-text-22);
+}
+
+.en-row-art .en-scale-faces {
+  gap: 2px;
+}
+
+.en-row-art .en-face {
+  width: 11px;
+  height: 11px;
+}
+
+.en-row-art .en-art-state {
+  gap: 2px;
+  padding: 4px;
+  font-size: 9px;
+  line-height: 1.1;
+}
+
+.en-row-art .en-art-state svg {
+  width: 16px;
+  height: 16px;
+}

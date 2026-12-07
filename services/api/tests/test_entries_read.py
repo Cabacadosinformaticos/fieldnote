@@ -439,6 +439,153 @@ def test_entry_detail_signs_only_processed_media_and_audits_the_issue(
     assert audits[0].details["object_key"] == processed.object_key
 
 
+def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    monkeypatch,
+) -> None:
+    from app.services import storage
+
+    def fail_head(_key: str) -> bool:
+        raise AssertionError("list_entries must not call object_exists")
+
+    monkeypatch.setattr(storage, "object_exists", fail_head)
+    study = make_study()
+    user = make_user()
+    outsider = make_user(email="outsider-thumb@example.org")
+    _add_member(session, study, user)
+    participant = make_participant(study)
+    activity = _make_activity(session, study)
+
+    text_entry = _make_entry(session, participant, activity, recorded_at=BASE)
+    photo_entry = _make_entry(
+        session, participant, activity, EntryType.PHOTO, recorded_at=BASE + timedelta(hours=1)
+    )
+    video_entry = _make_entry(
+        session, participant, activity, EntryType.VIDEO, recorded_at=BASE + timedelta(hours=2)
+    )
+    pending_entry = _make_entry(
+        session, participant, activity, EntryType.PHOTO, recorded_at=BASE + timedelta(hours=3)
+    )
+    audio_entry = _make_entry(
+        session, participant, activity, EntryType.AUDIO, recorded_at=BASE + timedelta(hours=4)
+    )
+
+    first_photo = MediaObject(
+        entry_id=photo_entry.id,
+        object_key=f"entries/{participant.id}/{photo_entry.id}/first.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1024,
+        sha256="1" * 64,
+        status=MediaStatus.PROCESSED,
+        created_at=BASE,
+    )
+    second_photo = MediaObject(
+        entry_id=photo_entry.id,
+        object_key=f"entries/{participant.id}/{photo_entry.id}/second.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1024,
+        sha256="2" * 64,
+        status=MediaStatus.PROCESSED,
+        created_at=BASE + timedelta(seconds=1),
+    )
+    failed_video = MediaObject(
+        entry_id=video_entry.id,
+        object_key=f"entries/{participant.id}/{video_entry.id}/failed.mp4",
+        mime_type="video/mp4",
+        size_bytes=2048,
+        sha256="3" * 64,
+        status=MediaStatus.FAILED,
+    )
+    processed_video = MediaObject(
+        entry_id=video_entry.id,
+        object_key=f"entries/{participant.id}/{video_entry.id}/ready.mp4",
+        mime_type="video/mp4",
+        size_bytes=4096,
+        sha256="4" * 64,
+        status=MediaStatus.PROCESSED,
+    )
+    processing_photo = MediaObject(
+        entry_id=pending_entry.id,
+        object_key=f"entries/{participant.id}/{pending_entry.id}/pending.jpg",
+        mime_type="image/jpeg",
+        size_bytes=512,
+        sha256="5" * 64,
+        status=MediaStatus.UPLOADED,
+    )
+    processed_audio = MediaObject(
+        entry_id=audio_entry.id,
+        object_key=f"entries/{participant.id}/{audio_entry.id}/clip.m4a",
+        mime_type="audio/mp4",
+        size_bytes=512,
+        sha256="6" * 64,
+        status=MediaStatus.PROCESSED,
+    )
+    session.add_all(
+        [
+            first_photo,
+            second_photo,
+            failed_video,
+            processed_video,
+            processing_photo,
+            processed_audio,
+        ]
+    )
+    session.commit()
+
+    url = f"/api/v1/studies/{study.id}/entries"
+    assert client.get(url, headers=bearer_headers(outsider)).status_code == 403
+
+    response = client.get(url, headers=bearer_headers(user))
+    assert response.status_code == 200
+    by_entry = {item["id"]: item for item in response.json()["items"]}
+
+    assert by_entry[str(text_entry.id)]["media"] == []
+
+    photo_media = {m["id"]: m for m in by_entry[str(photo_entry.id)]["media"]}
+    assert photo_media[str(first_photo.id)]["url"] is None
+    first_thumb = photo_media[str(first_photo.id)]["thumbnail_url"]
+    assert first_thumb is not None
+    assert first_thumb.split("?")[0].endswith(storage.THUMBNAIL_SUFFIX)
+    assert photo_media[str(first_photo.id)]["thumbnail_url_expires_at"] is not None
+    assert photo_media[str(second_photo.id)]["thumbnail_url"] is None
+
+    video_media = {m["id"]: m for m in by_entry[str(video_entry.id)]["media"]}
+    assert video_media[str(failed_video.id)]["thumbnail_url"] is None
+    video_thumb = video_media[str(processed_video.id)]["thumbnail_url"]
+    assert video_thumb is not None
+    assert video_thumb.split("?")[0].endswith(storage.THUMBNAIL_SUFFIX)
+    assert video_media[str(processed_video.id)]["url"] is None
+
+    pending_media = by_entry[str(pending_entry.id)]["media"][0]
+    assert pending_media["thumbnail_url"] is None
+    audio_media = by_entry[str(audio_entry.id)]["media"][0]
+    assert audio_media["thumbnail_url"] is None
+
+    audits = session.scalars(
+        select(AuditLog).where(AuditLog.action == "thumbnail_urls_issued")
+    ).all()
+    assert len(audits) == 1
+    assert audits[0].target == str(study.id)
+    assert audits[0].actor_id == user.id
+    assert audits[0].details == {"count": 2}
+
+    text_only = client.get(url, params={"entry_type": "text"}, headers=bearer_headers(user))
+    assert text_only.status_code == 200
+    assert (
+        len(
+            session.scalars(
+                select(AuditLog).where(AuditLog.action == "thumbnail_urls_issued")
+            ).all()
+        )
+        == 1
+    )
+
+
 def test_entry_detail_refuses_an_entry_of_another_study(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   useActivities,
@@ -17,6 +17,7 @@ import {
 import EntryCard from '../../components/entries/EntryCard'
 import EntryDetailPanel from '../../components/entries/EntryDetailPanel'
 import {
+  EntryEmptyState,
   EntryErrorState,
   EntryLoadingState,
 } from '../../components/entries/EntryStates'
@@ -103,6 +104,7 @@ export default function EntriesPage() {
   const [freeOnly, setFreeOnly] = useState(false)
   const [lateOnly, setLateOnly] = useState(false)
   const [cursorStack, setCursorStack] = useState<(string | null)[]>([null])
+  const initialRegistoRef = useRef<string | null>(searchParams.get('registo'))
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     searchParams.get('registo'),
   )
@@ -169,14 +171,57 @@ export default function EntriesPage() {
   const freeCount = freeCountQuery.data?.total ?? 0
   const lateCount = lateCountQuery.data?.total ?? 0
 
-  const selectedEntryId = selectedId ?? items[0]?.id ?? null
+  const hasActiveFilters = Boolean(
+    filters.participant !== 'all' ||
+      filters.activity !== 'all' ||
+      filters.kind !== 'all' ||
+      filters.tag !== 'all' ||
+      filters.dates !== 'all' ||
+      freeOnly ||
+      lateOnly ||
+      debouncedQuery ||
+      query.trim(),
+  )
+
+  const shouldClearSelected =
+    selectedId !== null &&
+    entriesQuery.isSuccess &&
+    !entriesQuery.isPlaceholderData &&
+    !items.some((entry) => entry.id === selectedId) &&
+    (items.length === 0 || selectedId !== initialRegistoRef.current)
+  const effectiveSelectedId = shouldClearSelected ? null : selectedId
+
+  useEffect(() => {
+    if (shouldClearSelected) {
+      setSelectedId(null)
+    }
+  }, [shouldClearSelected])
+
+  const selectedEntryId = effectiveSelectedId ?? items[0]?.id ?? null
   const detailQuery = useEntry(studyId, selectedEntryId)
   const selectedEntry =
     detailQuery.data ?? items.find((entry) => entry.id === selectedEntryId) ?? null
   const selectedTags = selectedEntry?.tags ?? []
 
   function resetPagination() {
+    // Any filter or page change drops the initial deep-link exemption so stale selections clear.
+    initialRegistoRef.current = null
     setCursorStack([null])
+  }
+
+  function clearFilters() {
+    setQuery('')
+    setDebouncedQuery('')
+    setFilters({
+      participant: 'all',
+      activity: 'all',
+      kind: 'all',
+      tag: 'all',
+      dates: 'all',
+    })
+    setFreeOnly(false)
+    setLateOnly(false)
+    resetPagination()
   }
 
   function updateFilter(key: keyof FilterState, value: string) {
@@ -432,7 +477,9 @@ export default function EntriesPage() {
           <div className="en-results-meta">
             <span>
               {total === 0
-                ? t('list.showingNone')
+                ? hasActiveFilters
+                  ? t('list.showingNone')
+                  : t('list.emptyStudy')
                 : t('list.showing', {
                     from: (page - 1) * PAGE_SIZE + 1,
                     to: (page - 1) * PAGE_SIZE + items.length,
@@ -469,12 +516,18 @@ export default function EntriesPage() {
                   timeZone={timeZone}
                   selected={entry.id === selectedEntry?.id}
                   layout={viewMode}
-                  onSelect={() => setSelectedId(entry.id)}
+                  onSelect={() => {
+                    initialRegistoRef.current = null
+                    setSelectedId(entry.id)
+                  }}
                 />
               ))}
             </section>
           ) : (
-            <p className="en-empty">{t('list.empty')}</p>
+            <EntryEmptyState
+              filtered={hasActiveFilters}
+              onClearFilters={hasActiveFilters ? clearFilters : undefined}
+            />
           )}
 
           <div className="en-pagination">
@@ -483,11 +536,12 @@ export default function EntriesPage() {
               className="btn en-page-button"
               aria-label={t('list.prevPage')}
               disabled={cursorStack.length <= 1}
-              onClick={() =>
+              onClick={() => {
+                initialRegistoRef.current = null
                 setCursorStack((current) =>
                   current.length > 1 ? current.slice(0, -1) : current,
                 )
-              }
+              }}
             >
               <ChevronLeftIcon width={18} height={18} />
             </button>
@@ -499,6 +553,7 @@ export default function EntriesPage() {
               disabled={!nextCursor}
               onClick={() => {
                 if (nextCursor) {
+                  initialRegistoRef.current = null
                   setCursorStack((current) => [...current, nextCursor])
                 }
               }}
@@ -520,9 +575,36 @@ export default function EntriesPage() {
             onAddTag={addTag}
             onRemoveTag={removeTag}
           />
-        ) : (
+        ) : entriesQuery.isError || detailQuery.isError ? (
+          <aside className="card en-detail">
+            <EntryErrorState
+              error={entriesQuery.error ?? detailQuery.error}
+              onRetry={() => {
+                if (entriesQuery.isError) {
+                  void entriesQuery.refetch()
+                }
+                if (detailQuery.isError) {
+                  void detailQuery.refetch()
+                }
+              }}
+            />
+          </aside>
+        ) : entriesQuery.isLoading || (Boolean(selectedEntryId) && detailQuery.isLoading) ? (
           <aside className="card en-detail" aria-busy="true">
             <EntryLoadingState />
+          </aside>
+        ) : items.length === 0 ? (
+          <aside className="card en-detail">
+            <EntryEmptyState
+              filtered={hasActiveFilters}
+              onClearFilters={hasActiveFilters ? clearFilters : undefined}
+            />
+          </aside>
+        ) : (
+          <aside className="card en-detail">
+            <div className="en-state">
+              <span>{t('detail.selectPrompt')}</span>
+            </div>
           </aside>
         )}
       </div>

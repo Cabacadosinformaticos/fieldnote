@@ -221,10 +221,30 @@ def entry_conditions(
     return conditions
 
 
+def _list_thumbnail_urls(
+    media_by_entry: dict[uuid.UUID, list[MediaObject]],
+) -> dict[uuid.UUID, tuple[str, datetime]]:
+    """Sign one thumbnail URL for the first processed image or video of each entry."""
+    thumbnail_urls: dict[uuid.UUID, tuple[str, datetime]] = {}
+    for items in media_by_entry.values():
+        for item in items:
+            if item.status == MediaStatus.PROCESSED and item.mime_type.startswith(
+                ("image/", "video/")
+            ):
+                # Presigning is local; skip per-file HEAD checks since the worker writes the
+                # thumbnail alongside the processed file.
+                thumbnail_urls[item.id] = storage.presign_get(
+                    f"{item.object_key}{storage.THUMBNAIL_SUFFIX}"
+                )
+                break
+    return thumbnail_urls
+
+
 def list_entries(
     session: Session,
     study_id: uuid.UUID,
     *,
+    user: UserAccount | None = None,
     participant_id: uuid.UUID | None = None,
     activity_id: uuid.UUID | None = None,
     entry_type: EntryType | None = None,
@@ -295,6 +315,7 @@ def list_entries(
     entry_ids = [row[0].id for row in rows]
     tags = _tags_by_entry(session, entry_ids)
     media = _media_by_entry(session, entry_ids)
+    thumbnail_urls = _list_thumbnail_urls(media)
 
     items = [
         _entry_dict(
@@ -303,9 +324,19 @@ def list_entries(
             activity_title,
             tags.get(entry.id, []),
             media.get(entry.id, []),
+            thumbnail_urls=thumbnail_urls,
         )
         for entry, alias, activity_title in rows
     ]
+    if thumbnail_urls:
+        record(
+            session,
+            user,
+            "thumbnail_urls_issued",
+            target=str(study_id),
+            details={"count": len(thumbnail_urls)},
+        )
+        session.commit()
     next_cursor = None
     if has_more and rows:
         last = rows[-1][0]

@@ -51,3 +51,22 @@ export function EntryLoadingState({ label = t('list.loading') }: { label?: strin
     </div>
   )
 }
+
+export function EntryEmptyState({
+  filtered = false,
+  onClearFilters,
+}: {
+  filtered?: boolean
+  onClearFilters?: () => void
+}) {
+  return (
+    <div className="en-empty">
+      <p>{filtered ? t('list.emptyFiltered') : t('list.emptyStudy')}</p>
+      {filtered && onClearFilters ? (
+        <button type="button" className="btn btn-sm" onClick={onClearFilters}>
+          {t('list.clearFilters')}
+        </button>
+      ) : null}
+    </div>
+  )
+}
