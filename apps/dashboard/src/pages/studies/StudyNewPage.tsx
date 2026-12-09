@@ -1,33 +1,32 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useActivities } from '../../api/activities'
+import {
+  formatStartMissingList,
+  studiesErrorMessage,
+  StudiesApiError,
+  todayInTimezone,
+  useAddStudyMember,
+  useCreateStudy,
+  useRemoveStudyMember,
+  useStartStudy,
+  useStudyMembers,
+  useUpdateStudy,
+  type Study,
+  type StudyUpdate,
+} from '../../api/studies'
 import { useAuth } from '../../auth/useAuth'
 import { CheckIcon } from '../../components/icons'
 import { emailDisplayName, emailInitials } from '../../components/participants/format'
-import {
-  InfoIcon,
-  LightbulbIcon,
-  PencilIcon,
-} from '../../components/studies/StudyIcons'
-import {
-  formatDate,
-  studiesErrorMessage,
-  StudiesApiError,
-  useCreateStudy,
-  useStartStudy,
-  type Study,
-} from '../../api/studies'
+import { evaluateStartChecklist, STUDY_TIMEZONES } from '../../components/studies/format'
+import StartChecklist from '../../components/studies/StartChecklist'
+import { InfoIcon, LightbulbIcon } from '../../components/studies/StudyIcons'
 import { t } from '../../i18n/studies'
 import '../../styles/studies.css'
 
-type ConsentState = {
-  text: string
-  editing: boolean
-}
-
 type CalendarStyleId = 'fixed' | 'balanced' | 'varied'
 type CalendarStyle = { id: CalendarStyleId; dots: { x: number; y: number }[] }
-
-const emptyConsent: ConsentState = { text: '', editing: false }
+type SaveNotice = 'none' | 'created' | 'updated'
 
 const calendarStyles: CalendarStyle[] = [
   {
@@ -51,13 +50,17 @@ const calendarStyles: CalendarStyle[] = [
   },
 ]
 
-const timezones = ['Europe/Lisbon']
-
 const collaboratorErrorCodes = ['user_not_found', 'not_a_researcher', 'already_a_member']
 
 const styleKeys: Record<
   CalendarStyleId,
-  { name: 'new.style.fixed.name' | 'new.style.balanced.name' | 'new.style.varied.name'; description: 'new.style.fixed.description' | 'new.style.balanced.description' | 'new.style.varied.description' }
+  {
+    name: 'new.style.fixed.name' | 'new.style.balanced.name' | 'new.style.varied.name'
+    description:
+      | 'new.style.fixed.description'
+      | 'new.style.balanced.description'
+      | 'new.style.varied.description'
+  }
 > = {
   fixed: { name: 'new.style.fixed.name', description: 'new.style.fixed.description' },
   balanced: { name: 'new.style.balanced.name', description: 'new.style.balanced.description' },
@@ -79,7 +82,59 @@ function daysBetweenIso(start: string, end: string): number | null {
   if (!start || !end || end < start) {
     return null
   }
-  return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1
+  return (
+    Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000) + 1
+  )
+}
+
+function buildStudyChanges(
+  created: Study,
+  form: {
+    title: string
+    description: string
+    start: string
+    end: string
+    timezone: string
+    maxPerDay: number
+    maxPerSlot: number
+    calendarStyle: CalendarStyleId
+    consentText: string
+  },
+): StudyUpdate {
+  const changes: StudyUpdate = {}
+  const nextTitle = form.title.trim()
+  const nextDescription = form.description.trim() || null
+  const nextConsent = form.consentText.trim() || null
+  const currentConsent = created.consent_text?.trim() || null
+
+  if (nextTitle !== created.title) {
+    changes.title = nextTitle
+  }
+  if (nextDescription !== (created.description ?? null)) {
+    changes.description = nextDescription
+  }
+  if (form.start !== (created.starts_on ?? '')) {
+    changes.starts_on = form.start || null
+  }
+  if (form.end !== (created.ends_on ?? '')) {
+    changes.ends_on = form.end || null
+  }
+  if (form.timezone !== created.timezone) {
+    changes.timezone = form.timezone
+  }
+  if (form.maxPerDay !== created.max_prompts_per_day) {
+    changes.max_prompts_per_day = form.maxPerDay
+  }
+  if (form.maxPerSlot !== created.max_prompts_per_slot) {
+    changes.max_prompts_per_slot = form.maxPerSlot
+  }
+  if (form.calendarStyle !== created.schedule_style) {
+    changes.schedule_style = form.calendarStyle
+  }
+  if (nextConsent !== currentConsent) {
+    changes.consent_text = nextConsent
+  }
+  return changes
 }
 
 function SectionHeading({
@@ -175,92 +230,6 @@ function StylePreview({ style }: { style: CalendarStyle }) {
   )
 }
 
-function ConsentCard({
-  title,
-  hint,
-  value,
-  onChange,
-}: {
-  title: string
-  hint: string
-  value: ConsentState
-  onChange: (next: ConsentState) => void
-}) {
-  const hasContent = value.text.trim().length > 0
-
-  return (
-    <div className="st-consent-card">
-      <div className="st-consent-head">
-        <span className="st-consent-language">{title}</span>
-        <span className="st-mini-tag st-mini-tag-required">{t('new.consent.required')}</span>
-      </div>
-
-      {hasContent ? (
-        <div className="st-consent-filled">
-          <span className="st-consent-text">{value.text}</span>
-          <button
-            type="button"
-            className="st-link-button"
-            onClick={() => onChange(emptyConsent)}
-          >
-            {t('new.consent.remove')}
-          </button>
-        </div>
-      ) : (
-        <div className="st-consent-empty">
-          <span className="st-consent-empty-title">{t('new.consent.emptyTitle')}</span>
-          <span className="st-consent-empty-hint">{hint}</span>
-        </div>
-      )}
-
-      {value.editing ? (
-        <textarea
-          className="st-textarea st-consent-textarea"
-          rows={5}
-          autoFocus
-          placeholder={t('new.consent.textPlaceholder')}
-          value={value.text}
-          onChange={(event) => onChange({ ...value, text: event.target.value })}
-        />
-      ) : null}
-
-      <div className="st-consent-actions">
-        <button
-          type="button"
-          className="st-btn st-btn-ghost st-btn-sm"
-          aria-expanded={value.editing}
-          onClick={() => onChange({ ...value, editing: !value.editing })}
-        >
-          <PencilIcon />
-          {t('new.consent.write')}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function ChecklistItem({
-  done,
-  title,
-  detail,
-}: {
-  done: boolean
-  title: string
-  detail: string
-}) {
-  return (
-    <li className="st-checklist-item">
-      <span className={done ? 'st-check-icon st-check-icon-done' : 'st-check-icon st-check-icon-todo'}>
-        {done ? <CheckIcon width={14} height={14} /> : <strong>!</strong>}
-      </span>
-      <span className="st-checklist-copy">
-        <span className="st-checklist-title">{title}</span>
-        <span className="st-checklist-detail">{detail}</span>
-      </span>
-    </li>
-  )
-}
-
 export default function StudyNewPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -268,50 +237,114 @@ export default function StudyNewPage() {
   const [description, setDescription] = useState('')
   const [start, setStart] = useState(todayIso())
   const [end, setEnd] = useState(addDaysIso(todayIso(), 13))
-  const [timezone, setTimezone] = useState('Europe/Lisbon')
+  const [timezone, setTimezone] = useState<string>('Europe/Lisbon')
   const [calendarStyle, setCalendarStyle] = useState<CalendarStyleId>('varied')
   const [maxPerDay, setMaxPerDay] = useState(3)
   const [maxPerSlot, setMaxPerSlot] = useState(2)
-  const [consentPt, setConsentPt] = useState<ConsentState>(emptyConsent)
-  const [poolInvite, setPoolInvite] = useState(false)
+  const [consentText, setConsentText] = useState('')
   const [collaboratorEmail, setCollaboratorEmail] = useState('')
   const [collaborators, setCollaborators] = useState<string[]>([])
   const [formError, setFormError] = useState('')
   const [teamError, setTeamError] = useState('')
   const [created, setCreated] = useState<Study | null>(null)
+  const [saveNotice, setSaveNotice] = useState<SaveNotice>('none')
+
+  const createdId = created?.id ?? ''
   const createStudy = useCreateStudy()
-  const startStudy = useStartStudy(created?.id ?? '')
+  const updateStudy = useUpdateStudy(createdId)
+  const startStudy = useStartStudy(createdId)
+  const activitiesQuery = useActivities(created?.id)
+  const membersQuery = useStudyMembers(created?.id)
+  const addMember = useAddStudyMember(createdId)
+  const removeMember = useRemoveStudyMember(createdId)
 
   const ownerEmail = user?.email ?? ''
+  const ownerEmailLower = ownerEmail.trim().toLowerCase()
   const ownerName = ownerEmail ? emailDisplayName(ownerEmail) : ''
   const ownerInitials = ownerEmail ? emailInitials(ownerEmail) : ''
-  const selectedStyle = styleKeys[calendarStyle]
-  const styleName = t(selectedStyle.name)
-  const titleDatesDone =
-    title.trim().length > 0 && start.trim().length > 0 && end.trim().length > 0
   const studyDays = daysBetweenIso(start, end)
-  const consentDone = consentPt.text.trim().length > 0
-  const consentDetail = consentDone ? consentPt.text : t('new.checklist.consentMissing')
-  const canStart = created !== null && created.status === 'draft'
-  const saving = createStudy.isPending
+  const today = todayInTimezone(timezone)
+  const activityCount = created ? (activitiesQuery.data?.length ?? 0) : 0
+  const activitiesLoading = Boolean(created && activitiesQuery.isLoading)
+
+  const pendingChanges = created
+    ? buildStudyChanges(created, {
+        title,
+        description,
+        start,
+        end,
+        timezone,
+        maxPerDay,
+        maxPerSlot,
+        calendarStyle,
+        consentText,
+      })
+    : null
+  const hasChanges = pendingChanges !== null && Object.keys(pendingChanges).length > 0
+
+  const checklist = evaluateStartChecklist({
+    title,
+    startsOn: start || null,
+    endsOn: end || null,
+    today,
+    activityCount,
+    consentText: consentText || null,
+  })
+
+  const canStart =
+    created !== null &&
+    created.status === 'draft' &&
+    !hasChanges &&
+    !activitiesLoading &&
+    checklist.ready
+  const saving = createStudy.isPending || updateStudy.isPending
   const starting = startStudy.isPending
   const createErrorCode =
     createStudy.error instanceof StudiesApiError ? createStudy.error.code : null
   const collaboratorError =
     createErrorCode !== null && collaboratorErrorCodes.includes(createErrorCode)
+  const memberMutationError = addMember.error ?? removeMember.error
 
   function addCollaborator() {
-    const email = collaboratorEmail.trim()
+    const email = collaboratorEmail.trim().toLowerCase()
     if (!email.includes('@') || !email.includes('.')) {
       setTeamError(t('new.team.errorInvalid'))
       return
     }
-    if (collaborators.includes(email) || email === ownerEmail) {
+    if (created) {
+      const existing = membersQuery.data ?? []
+      if (
+        email === ownerEmailLower ||
+        existing.some((member) => member.email.trim().toLowerCase() === email)
+      ) {
+        setTeamError(t('new.team.errorDuplicate'))
+        return
+      }
+      addMember.mutate(
+        { email, role: 'member' },
+        {
+          onSuccess: () => {
+            setCollaboratorEmail('')
+            setTeamError('')
+          },
+        },
+      )
+      return
+    }
+    if (
+      email === ownerEmailLower ||
+      collaborators.some((item) => item.toLowerCase() === email)
+    ) {
       setTeamError(t('new.team.errorDuplicate'))
       return
     }
     setCollaborators((current) => [...current, email])
     setCollaboratorEmail('')
+    setTeamError('')
+  }
+
+  function removePendingCollaborator(email: string) {
+    setCollaborators((current) => current.filter((item) => item !== email))
     setTeamError('')
   }
 
@@ -325,6 +358,18 @@ export default function StudyNewPage() {
       setFormError(t('new.error.dates'))
       return
     }
+    if (created && pendingChanges) {
+      if (!hasChanges) {
+        return
+      }
+      updateStudy.mutate(pendingChanges, {
+        onSuccess: (study) => {
+          setCreated(study)
+          setSaveNotice('updated')
+        },
+      })
+      return
+    }
     createStudy.mutate(
       {
         title: title.trim(),
@@ -335,19 +380,20 @@ export default function StudyNewPage() {
         max_prompts_per_day: maxPerDay,
         max_prompts_per_slot: maxPerSlot,
         schedule_style: calendarStyle,
-        consent_text: consentPt.text.trim() || null,
+        consent_text: consentText.trim() || null,
         collaborators,
       },
       {
         onSuccess: (study) => {
           setCreated(study)
+          setSaveNotice('created')
         },
       },
     )
   }
 
   function startCreatedStudy() {
-    if (!created) {
+    if (!created || !canStart) {
       return
     }
     startStudy.mutate(undefined, {
@@ -357,6 +403,31 @@ export default function StudyNewPage() {
       },
     })
   }
+
+  let startNote: string
+  if (!created) {
+    startNote = t('new.startNote')
+  } else if (hasChanges) {
+    startNote = t('new.saveBeforeStart')
+  } else if (activitiesLoading) {
+    startNote = t('state.loading')
+  } else if (checklist.ready) {
+    startNote = t('start.readyHint')
+  } else {
+    startNote = t('start.missingHint', {
+      missing: formatStartMissingList(checklist.missingTokens),
+    })
+  }
+
+  const savedStatusText = !created
+    ? ''
+    : hasChanges
+      ? t('new.unsavedChanges')
+      : saveNotice === 'updated'
+        ? t('new.changesSaved')
+        : t('new.saved')
+
+  const serverMembers = membersQuery.data ?? []
 
   return (
     <div className="st-page">
@@ -419,7 +490,7 @@ export default function StudyNewPage() {
                   value={timezone}
                   onChange={(event) => setTimezone(event.target.value)}
                 >
-                  {timezones.map((zone) => (
+                  {STUDY_TIMEZONES.map((zone) => (
                     <option key={zone} value={zone}>
                       {zone}
                     </option>
@@ -503,12 +574,18 @@ export default function StudyNewPage() {
               title={t('new.section.consent')}
               hint={t('new.section.consentHint')}
             />
-            <ConsentCard
-              title={t('new.consent.pt')}
-              hint={t('new.consent.emptyHintPt')}
-              value={consentPt}
-              onChange={setConsentPt}
-            />
+            <div className="st-field">
+              <label htmlFor="study-consent">{t('new.consent.label')}</label>
+              <textarea
+                id="study-consent"
+                className="st-textarea st-consent-textarea"
+                rows={6}
+                placeholder={t('new.consent.textPlaceholder')}
+                value={consentText}
+                onChange={(event) => setConsentText(event.target.value)}
+              />
+              <span className="st-field-help">{t('new.consent.versionHint')}</span>
+            </div>
           </section>
 
           <section className="card st-section" aria-labelledby="new-recruitment">
@@ -533,25 +610,6 @@ export default function StudyNewPage() {
               </span>
             </div>
 
-            <label
-              className={
-                poolInvite ? 'st-recruit-row st-recruit-row-active' : 'st-recruit-row'
-              }
-            >
-              <input
-                type="checkbox"
-                className="st-checkbox"
-                checked={poolInvite}
-                onChange={(event) => setPoolInvite(event.target.checked)}
-              />
-              <span className="st-recruit-copy">
-                <span className="st-recruit-title">{t('new.recruitment.pool.title')}</span>
-                <span className="st-recruit-description">
-                  {t('new.recruitment.pool.description')}
-                </span>
-              </span>
-            </label>
-
             <div className="st-note st-note-info">
               <InfoIcon />
               <span>
@@ -570,26 +628,76 @@ export default function StudyNewPage() {
               hint={t('new.section.teamHint')}
             />
             <div className="st-team-list">
-              <div className="st-team-row">
-                <span className="st-team-avatar">{ownerInitials}</span>
-                <span className="st-team-copy">
-                  <span className="st-team-name">{ownerName}</span>
-                  <span className="st-team-email">{ownerEmail}</span>
-                </span>
-                <span className="st-mini-tag">{t('new.team.owner')}</span>
-              </div>
-              {collaborators.map((email) => (
-                <div className="st-team-row" key={email}>
-                  <span className="st-team-avatar st-team-avatar-alt">
-                    {emailInitials(email)}
-                  </span>
-                  <span className="st-team-copy">
-                    <span className="st-team-name">{emailDisplayName(email)}</span>
-                    <span className="st-team-email">{email}</span>
-                  </span>
-                  <span className="st-mini-tag">{t('new.team.collaborator')}</span>
-                </div>
-              ))}
+              {created && serverMembers.length > 0 ? (
+                serverMembers.map((member) => {
+                  const isSelf = member.user_id === user?.id
+                  const displayName = member.name?.trim() || emailDisplayName(member.email)
+                  return (
+                    <div className="st-team-row" key={member.user_id}>
+                      <span
+                        className={
+                          isSelf ? 'st-team-avatar' : 'st-team-avatar st-team-avatar-alt'
+                        }
+                      >
+                        {emailInitials(member.email)}
+                      </span>
+                      <span className="st-team-copy">
+                        <span className="st-team-name">{displayName}</span>
+                        <span className="st-team-email">{member.email}</span>
+                      </span>
+                      <div className="st-team-row-actions">
+                        <span className="st-mini-tag">
+                          {isSelf ? t('new.team.owner') : t('new.team.collaborator')}
+                        </span>
+                        {!isSelf ? (
+                          <button
+                            type="button"
+                            className="st-btn st-btn-ghost st-btn-xs"
+                            disabled={removeMember.isPending}
+                            aria-label={t('new.team.removeAria', { email: member.email })}
+                            onClick={() => removeMember.mutate(member.user_id)}
+                          >
+                            {t('new.team.remove')}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })
+              ) : (
+                <>
+                  <div className="st-team-row">
+                    <span className="st-team-avatar">{ownerInitials}</span>
+                    <span className="st-team-copy">
+                      <span className="st-team-name">{ownerName}</span>
+                      <span className="st-team-email">{ownerEmail}</span>
+                    </span>
+                    <span className="st-mini-tag">{t('new.team.owner')}</span>
+                  </div>
+                  {collaborators.map((email) => (
+                    <div className="st-team-row" key={email}>
+                      <span className="st-team-avatar st-team-avatar-alt">
+                        {emailInitials(email)}
+                      </span>
+                      <span className="st-team-copy">
+                        <span className="st-team-name">{emailDisplayName(email)}</span>
+                        <span className="st-team-email">{email}</span>
+                      </span>
+                      <div className="st-team-row-actions">
+                        <span className="st-mini-tag">{t('new.team.collaborator')}</span>
+                        <button
+                          type="button"
+                          className="st-btn st-btn-ghost st-btn-xs"
+                          aria-label={t('new.team.removeAria', { email })}
+                          onClick={() => removePendingCollaborator(email)}
+                        >
+                          {t('new.team.remove')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </>
+              )}
             </div>
 
             <div className="st-team-add">
@@ -618,7 +726,12 @@ export default function StudyNewPage() {
                   </span>
                 ) : null}
               </div>
-              <button type="button" className="st-btn st-btn-ghost" onClick={addCollaborator}>
+              <button
+                type="button"
+                className="st-btn st-btn-ghost"
+                disabled={addMember.isPending}
+                onClick={addCollaborator}
+              >
                 {t('new.team.add')}
               </button>
             </div>
@@ -627,47 +740,28 @@ export default function StudyNewPage() {
                 {studiesErrorMessage(createStudy.error)}
               </span>
             ) : null}
+            {memberMutationError ? (
+              <span className="st-field-error" role="alert">
+                {studiesErrorMessage(memberMutationError)}
+              </span>
+            ) : null}
             <span className="st-field-help">{t('new.team.note')}</span>
           </section>
         </div>
 
         <aside className="st-new-aside" aria-label={t('new.checklist.title')}>
-          <section className="card st-checklist-card">
-            <h2 className="h2">{t('new.checklist.title')}</h2>
-            <ul className="st-checklist">
-              <ChecklistItem
-                done={titleDatesDone}
-                title={t('new.checklist.titleDates')}
-                detail={
-                  studyDays === null
-                    ? t('new.checklist.titleDatesDetailUnknown', {
-                        start: formatDate(start),
-                        end: formatDate(end),
-                      })
-                    : t('new.checklist.titleDatesDetail', {
-                        start: formatDate(start),
-                        end: formatDate(end),
-                        days: studyDays,
-                      })
-                }
-              />
-              <ChecklistItem
-                done
-                title={t('new.checklist.calendar')}
-                detail={t('new.checklist.calendarDetail', { style: styleName, max: maxPerDay })}
-              />
-              <ChecklistItem
-                done={false}
-                title={t('new.checklist.activities')}
-                detail={t('new.checklist.activitiesMissing')}
-              />
-              <ChecklistItem
-                done={consentDone}
-                title={t('new.checklist.consent')}
-                detail={consentDetail}
-              />
-            </ul>
-          </section>
+          <StartChecklist
+            title={title}
+            startsOn={start || null}
+            endsOn={end || null}
+            today={today}
+            scheduleStyle={calendarStyle}
+            maxPerDay={maxPerDay}
+            activityCount={activityCount}
+            activitiesLoading={activitiesLoading}
+            consentText={consentText || null}
+            studyId={created?.id}
+          />
 
           <section className="card st-save-card">
             {formError ? (
@@ -680,6 +774,11 @@ export default function StudyNewPage() {
                 {studiesErrorMessage(createStudy.error)}
               </span>
             ) : null}
+            {updateStudy.error ? (
+              <span className="st-field-error" role="alert">
+                {studiesErrorMessage(updateStudy.error)}
+              </span>
+            ) : null}
             {startStudy.error ? (
               <span className="st-field-error" role="alert">
                 {studiesErrorMessage(startStudy.error)}
@@ -687,11 +786,15 @@ export default function StudyNewPage() {
             ) : null}
             <button
               type="button"
-              className="st-btn st-btn-outline st-btn-lg"
+              className={created ? 'st-btn st-btn-primary st-btn-lg' : 'st-btn st-btn-outline st-btn-lg'}
               onClick={saveDraft}
-              disabled={saving || created !== null}
+              disabled={saving || (created !== null && !hasChanges)}
             >
-              {saving ? t('new.saving') : t('new.saveDraft')}
+              {saving
+                ? t('new.saving')
+                : created
+                  ? t('new.saveChanges')
+                  : t('new.saveDraft')}
             </button>
             <button
               type="button"
@@ -703,10 +806,10 @@ export default function StudyNewPage() {
               {starting ? t('new.starting') : t('new.start')}
             </button>
             <span id="start-study-note" className="st-field-help">
-              {canStart ? t('new.startReady') : t('new.startNote')}
+              {startNote}
             </span>
             <span className="st-saved" role="status" aria-live="polite">
-              {created ? t('new.saved') : ''}
+              {savedStatusText}
             </span>
             {created ? (
               <div className="st-saved-links">
@@ -716,11 +819,6 @@ export default function StudyNewPage() {
                 <Link className="st-link" to={`/estudos/${created.id}/visao-geral`}>
                   {t('new.openCreated')}
                 </Link>
-                {poolInvite ? (
-                  <Link className="st-link" to={`/estudos/${created.id}/participantes/convidar`}>
-                    {t('new.openRecruit')}
-                  </Link>
-                ) : null}
               </div>
             ) : null}
           </section>

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   GripIcon,
   InfoIcon,
@@ -13,8 +13,8 @@ import {
 import Modal from '../../components/activities/Modal'
 import { useActivities } from '../../api/activities'
 import {
-  statusFromApi,
   studiesErrorMessage,
+  todayInTimezone,
   useAddStudyMember,
   useChangeStudyMemberRole,
   useCloseStudy,
@@ -22,6 +22,7 @@ import {
   useDeleteQuestion,
   useRemoveStudyMember,
   useReorderQuestions,
+  useStartStudy,
   useStudy,
   useStudyConsent,
   useStudyMembers,
@@ -34,8 +35,15 @@ import {
   type Study,
   type StudyQuestion,
   type StudyRole,
+  type StudyUpdate,
 } from '../../api/studies'
-import { formatDayMonthYear } from '../../components/studies/format'
+import StartChecklist from '../../components/studies/StartChecklist'
+import StudyStatusPill from '../../components/studies/StudyStatusPill'
+import {
+  formatDayMonthYear,
+  STUDY_TIMEZONES,
+  studyPhase,
+} from '../../components/studies/format'
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
@@ -84,7 +92,9 @@ const avatarTones = ['teal', 'amber', 'violet', 'blue']
 type Draft = {
   title: string
   description: string
+  startsOn: string
   endsOn: string
+  timezone: string
   scheduleStyle: Study['schedule_style']
   todayDisplay: Study['today_free_entry_display']
   maxDay: string
@@ -130,6 +140,7 @@ function memberInitials(member: { email: string; name?: string | null }): string
 
 export default function StudySettingsPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
+  const navigate = useNavigate()
 
   const studyQuery = useStudy(studyId)
   const activitiesQuery = useActivities(studyId)
@@ -140,6 +151,8 @@ export default function StudySettingsPage() {
   const overviewQuery = useStudyOverview(studyId)
 
   const updateStudy = useUpdateStudy(studyId)
+  const updateConsent = useUpdateStudy(studyId)
+  const startStudy = useStartStudy(studyId)
   const createQuestion = useCreateQuestion(studyId)
   const updateQuestion = useUpdateQuestion(studyId)
   const deleteQuestion = useDeleteQuestion(studyId)
@@ -152,8 +165,10 @@ export default function StudySettingsPage() {
   const study = studyQuery.data
   const questions = questionsQuery.data ?? []
   const members = membersQuery.data ?? []
-  const status = study ? statusFromApi(study.status) : 'draft'
-  const closed = status === 'finished'
+  const today = study ? todayInTimezone(study.timezone) : ''
+  const phase = study ? studyPhase(study, today) : 'draft'
+  const isDraft = study?.status === 'draft'
+  const closed = phase === 'closed'
   const canManage = access.canManage && !closed
   const canDesign = access.canDesign && !closed
   const activeParticipants = overviewQuery.data?.participants.active
@@ -164,6 +179,10 @@ export default function StudySettingsPage() {
   const [collaboratorEmail, setCollaboratorEmail] = useState('')
   const [collaboratorRole, setCollaboratorRole] = useState<StudyRole>('co_investigator')
   const [teamError, setTeamError] = useState('')
+  const [consentExpanded, setConsentExpanded] = useState(false)
+  const [consentEditor, setConsentEditor] = useState<string | null>(null)
+  const [consentError, setConsentError] = useState('')
+  const consentEditButtonRef = useRef<HTMLButtonElement>(null)
   const [questionEditor, setQuestionEditor] = useState<QuestionEditor | null>(null)
   const [questionError, setQuestionError] = useState('')
   const [dragId, setDragId] = useState<string | null>(null)
@@ -177,7 +196,9 @@ export default function StudySettingsPage() {
     setDraft({
       title: study.title,
       description: study.description ?? '',
+      startsOn: study.starts_on ?? '',
       endsOn: study.ends_on ?? '',
+      timezone: study.timezone,
       scheduleStyle: study.schedule_style,
       todayDisplay: study.today_free_entry_display,
       maxDay: String(study.max_prompts_per_day),
@@ -201,23 +222,76 @@ export default function StudySettingsPage() {
       setSaveError(t('settings.plan.invalidLimits'))
       return
     }
-    updateStudy.mutate(
-      {
-        title: draft.title.trim(),
-        description: draft.description.trim() || null,
-        ends_on: draft.endsOn || null,
-        schedule_style: draft.scheduleStyle,
-        today_free_entry_display: draft.todayDisplay,
-        max_prompts_per_day: maxDay,
-        max_prompts_per_slot: maxSlot,
+    if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) {
+      setSaveError(t('settings.field.invalidDates'))
+      return
+    }
+    const body: StudyUpdate = {
+      title: draft.title.trim(),
+      description: draft.description.trim() || null,
+      ends_on: draft.endsOn || null,
+      schedule_style: draft.scheduleStyle,
+      today_free_entry_display: draft.todayDisplay,
+      max_prompts_per_day: maxDay,
+      max_prompts_per_slot: maxSlot,
+    }
+    if (isDraft) {
+      body.starts_on = draft.startsOn || null
+      body.timezone = draft.timezone
+    }
+    updateStudy.mutate(body, {
+      onSuccess: () => {
+        setSaved(true)
+        setSaveError('')
       },
+    })
+  }
+
+  function openConsentDialog() {
+    if (!access.canManage || closed) {
+      return
+    }
+    updateConsent.reset()
+    setConsentError('')
+    setConsentEditor(study?.consent_text ?? '')
+  }
+
+  function closeConsentDialog() {
+    setConsentEditor(null)
+    setConsentError('')
+    // Restore keyboard focus to the trigger button once the modal unmounts.
+    window.requestAnimationFrame(() => consentEditButtonRef.current?.focus())
+  }
+
+  function saveConsent() {
+    if (consentEditor === null || !canManage) {
+      return
+    }
+    const nextText = consentEditor.trim()
+    if (!nextText) {
+      setConsentError(t('settings.consent.dialogEmptyError'))
+      return
+    }
+    updateConsent.mutate(
+      { consent_text: nextText },
       {
         onSuccess: () => {
+          closeConsentDialog()
           setSaved(true)
-          setSaveError('')
         },
       },
     )
+  }
+
+  function startDraftStudy() {
+    if (!access.canManage || !isDraft) {
+      return
+    }
+    startStudy.mutate(undefined, {
+      onSuccess: () => {
+        navigate(`/estudos/${studyId}/visao-geral`)
+      },
+    })
   }
 
   function addCollaborator() {
@@ -370,12 +444,32 @@ export default function StudySettingsPage() {
     )
   }
 
-  const statusNote =
-    status === 'draft'
+  const statusNote: ActivitiesKey =
+    phase === 'draft'
       ? 'settings.subtitleDraft'
-      : status === 'finished'
-        ? 'settings.subtitleClosed'
-        : 'settings.subtitleRunning'
+      : phase === 'upcoming'
+        ? 'settings.subtitleUpcoming'
+        : phase === 'overdue'
+          ? 'settings.subtitleOverdue'
+          : phase === 'closed'
+            ? 'settings.subtitleClosed'
+            : 'settings.subtitleRunning'
+  const isDirty =
+    draft.title.trim() !== study.title ||
+    (draft.description.trim() || null) !== (study.description ?? null) ||
+    draft.endsOn !== (study.ends_on ?? '') ||
+    (isDraft && draft.startsOn !== (study.starts_on ?? '')) ||
+    (isDraft && draft.timezone !== study.timezone) ||
+    draft.scheduleStyle !== study.schedule_style ||
+    draft.todayDisplay !== study.today_free_entry_display ||
+    draft.maxDay !== String(study.max_prompts_per_day) ||
+    draft.maxSlot !== String(study.max_prompts_per_slot)
+  const timezoneOptions = STUDY_TIMEZONES.includes(
+    study.timezone as (typeof STUDY_TIMEZONES)[number],
+  )
+    ? [...STUDY_TIMEZONES]
+    : [study.timezone, ...STUDY_TIMEZONES]
+  const currentConsent = study.consent_text?.trim() ?? ''
   const questionMutationError =
     createQuestion.error ?? updateQuestion.error ?? deleteQuestion.error ?? reorderQuestions.error
   const teamMutationError = addMember.error ?? changeRole.error ?? removeMember.error
@@ -388,7 +482,10 @@ export default function StudySettingsPage() {
     <div className="ac-page">
       <header className="ac-header">
         <div className="ac-header-copy">
-          <h1 className="ac-title">{t('settings.title')}</h1>
+          <div className="ac-title-row">
+            <h1 className="ac-title">{t('settings.title')}</h1>
+            <StudyStatusPill phase={phase} />
+          </div>
           <p className="ac-subtitle">
             {t('settings.subtitle', { study: study.title })} {t(statusNote)}
           </p>
@@ -469,12 +566,31 @@ export default function StudySettingsPage() {
 
             <div className="ac-two-col">
               <div className="ac-field">
-                <span className="ac-label">{t('settings.field.start')}</span>
-                <div className="ac-locked-field">
-                  <LockIcon width={16} height={16} />
-                  {formatDayMonthYear(study.starts_on)}
-                </div>
-                <span className="ac-sub">{t('settings.field.started')}</span>
+                {isDraft ? (
+                  <>
+                    <label className="ac-label" htmlFor="study-start">
+                      {t('settings.field.start')}
+                    </label>
+                    <input
+                      id="study-start"
+                      className="ac-input"
+                      type="date"
+                      value={draft.startsOn}
+                      disabled={!canManage}
+                      onChange={(event) => patch({ startsOn: event.target.value })}
+                    />
+                    <span className="ac-sub">{t('settings.field.startDraftHint')}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="ac-label">{t('settings.field.start')}</span>
+                    <div className="ac-locked-field">
+                      <LockIcon width={16} height={16} />
+                      {formatDayMonthYear(study.starts_on)}
+                    </div>
+                    <span className="ac-sub">{t('settings.field.started')}</span>
+                  </>
+                )}
               </div>
               <div className="ac-field">
                 <label className="ac-label" htmlFor="study-end">
@@ -493,12 +609,36 @@ export default function StudySettingsPage() {
             </div>
 
             <div className="ac-field">
-              <span className="ac-label">{t('settings.field.timezone')}</span>
-              <div className="ac-locked-field">
-                <LockIcon width={16} height={16} />
-                {study.timezone}
-              </div>
-              <span className="ac-sub">{t('settings.field.timezoneHint')}</span>
+              {isDraft ? (
+                <>
+                  <label className="ac-label" htmlFor="study-timezone">
+                    {t('settings.field.timezone')}
+                  </label>
+                  <select
+                    id="study-timezone"
+                    className="ac-input"
+                    value={draft.timezone}
+                    disabled={!canManage}
+                    onChange={(event) => patch({ timezone: event.target.value })}
+                  >
+                    {timezoneOptions.map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="ac-sub">{t('settings.field.timezoneDraftHint')}</span>
+                </>
+              ) : (
+                <>
+                  <span className="ac-label">{t('settings.field.timezone')}</span>
+                  <div className="ac-locked-field">
+                    <LockIcon width={16} height={16} />
+                    {study.timezone}
+                  </div>
+                  <span className="ac-sub">{t('settings.field.timezoneHint')}</span>
+                </>
+              )}
             </div>
           </section>
 
@@ -648,14 +788,49 @@ export default function StudySettingsPage() {
               ) : null}
             </div>
 
-            <div className="ac-info-box">
-              <InfoIcon />
-              <span>
-                {consentQuery.data
-                  ? t('settings.consent.info', { version: consentQuery.data.version })
-                  : t('settings.consent.dialogHint')}
-              </span>
-            </div>
+            {currentConsent ? (
+              <div className="ac-consent-box">
+                <p
+                  className={
+                    consentExpanded ? 'ac-consent-text ac-consent-text-expanded' : 'ac-consent-text'
+                  }
+                >
+                  {currentConsent}
+                </p>
+                <button
+                  type="button"
+                  className="ac-link-button"
+                  aria-expanded={consentExpanded}
+                  onClick={() => setConsentExpanded((open) => !open)}
+                >
+                  {consentExpanded ? t('settings.consent.collapse') : t('settings.consent.readFull')}
+                </button>
+              </div>
+            ) : (
+              <p className="ac-consent-empty">{t('settings.consent.empty')}</p>
+            )}
+
+            {access.canManage ? (
+              <div className="ac-button-row">
+                <button
+                  ref={consentEditButtonRef}
+                  type="button"
+                  className="btn"
+                  disabled={closed}
+                  onClick={openConsentDialog}
+                >
+                  <PencilIcon />
+                  {t('settings.consent.edit')}
+                </button>
+              </div>
+            ) : null}
+
+            {consentQuery.data ? (
+              <div className="ac-info-box">
+                <InfoIcon />
+                <span>{t('settings.consent.info', { version: consentQuery.data.version })}</span>
+              </div>
+            ) : null}
           </section>
 
           <section className="card ac-section" aria-label={t('settings.section.questions')}>
@@ -838,6 +1013,27 @@ export default function StudySettingsPage() {
         </div>
 
         <div className="ac-column">
+          {phase === 'draft' ? (
+            <StartChecklist
+              title={study.title}
+              startsOn={study.starts_on}
+              endsOn={study.ends_on}
+              today={today}
+              scheduleStyle={study.schedule_style}
+              maxPerDay={study.max_prompts_per_day}
+              activityCount={activitiesQuery.data?.length ?? 0}
+              activitiesLoading={activitiesQuery.isLoading}
+              consentText={study.consent_text ?? null}
+              studyId={study.id}
+              showStartAction
+              canStart={access.canManage}
+              onStart={startDraftStudy}
+              starting={startStudy.isPending}
+              startError={startStudy.error}
+              startDisabledReason={isDirty ? t('settings.start.unsaved') : undefined}
+            />
+          ) : null}
+
           <section className="card ac-section" aria-label={t('settings.section.team')}>
             <h2 className="h2">{t('settings.section.team')}</h2>
             <div className="ac-team-list">
@@ -961,19 +1157,75 @@ export default function StudySettingsPage() {
                 <button
                   type="button"
                   className="btn btn-d ac-self-start"
-                  disabled={!access.canManage || status !== 'ongoing'}
+                  disabled={!access.canManage || study.status !== 'running'}
                   onClick={() => setEndOpen(true)}
                 >
                   {t('settings.end.button')}
                 </button>
                 <p className="ac-sub">
-                  {status === 'ongoing' ? t('settings.end.hint') : t('settings.end.onlyRunning')}
+                  {study.status === 'running' ? t('settings.end.hint') : t('settings.end.onlyRunning')}
                 </p>
               </>
             )}
           </section>
         </div>
       </div>
+
+      {consentEditor !== null ? (
+        <Modal
+          title={t('settings.consent.dialogTitle')}
+          closeLabel={t('common.close')}
+          onClose={closeConsentDialog}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={closeConsentDialog}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-p"
+                disabled={
+                  updateConsent.isPending ||
+                  !consentEditor.trim() ||
+                  consentEditor.trim() === currentConsent
+                }
+                onClick={saveConsent}
+              >
+                {updateConsent.isPending ? t('settings.saving') : t('settings.consent.dialogSave')}
+              </button>
+            </>
+          }
+        >
+          <div className="ac-warning-box" role="note">
+            <WarningIcon width={18} height={18} />
+            <span>{t('settings.consent.dialogWarning')}</span>
+          </div>
+
+          <div className="ac-field">
+            <label className="ac-label" htmlFor="consent-editor">
+              {t('settings.consent.dialogLabel')}
+            </label>
+            <textarea
+              id="consent-editor"
+              className="ac-textarea ac-modal-textarea"
+              rows={8}
+              autoFocus
+              placeholder={t('settings.consent.placeholder')}
+              value={consentEditor}
+              onChange={(event) => {
+                setConsentEditor(event.target.value)
+                setConsentError('')
+              }}
+            />
+          </div>
+
+          {consentError || updateConsent.error ? (
+            <span className="ac-field-error" role="alert">
+              {consentError || studiesErrorMessage(updateConsent.error)}
+            </span>
+          ) : null}
+        </Modal>
+      ) : null}
 
       {questionEditor ? (
         <Modal

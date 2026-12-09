@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
+import { studyPhase, type StudyPhase } from '../components/studies/format'
 import { t } from '../i18n/studies'
 import { client } from './client'
 import type { components } from './schema'
@@ -47,6 +48,7 @@ export type StudySummary = {
   title: string
   description: string
   status: StudyStatus
+  phase: StudyPhase
   role: StudyRole | null
   period: string
   schedule: string
@@ -92,6 +94,38 @@ function toApiError(error: unknown, response: Response): StudiesApiError {
   )
 }
 
+const startMissingLabels = {
+  activity: 'start.missing.activity',
+  consent_text: 'start.missing.consent_text',
+  dates: 'start.missing.dates',
+} as const
+
+export type StartMissingToken = keyof typeof startMissingLabels
+
+// Parse the stable comma-separated tokens after "missing:" in a 409 study_not_ready response.
+// Examples:
+// parseStartMissing('The study is not ready to start; missing: activity, dates') -> ['activity', 'dates']
+// parseStartMissing('missing: consent_text') -> ['consent_text']
+// parseStartMissing('unexpected error') -> []
+export function parseStartMissing(message: string): StartMissingToken[] {
+  const match = /missing:\s*(.+)$/i.exec(message)
+  if (!match) {
+    return []
+  }
+  return match[1]
+    .split(',')
+    .map((token) => token.trim())
+    .filter((token): token is StartMissingToken => token in startMissingLabels)
+}
+
+export function formatStartMissingList(tokens: readonly StartMissingToken[]): string {
+  const labels = tokens.map((token) => t(startMissingLabels[token]))
+  if (labels.length <= 1) {
+    return labels[0] ?? ''
+  }
+  return `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`
+}
+
 export function studiesErrorMessage(error: unknown): string {
   if (!(error instanceof StudiesApiError)) {
     return t('error.network')
@@ -106,6 +140,13 @@ export function studiesErrorMessage(error: unknown): string {
       return t('error.study_closed')
     case 'invalid_status_transition':
       return t('error.invalid_status_transition')
+    case 'study_not_ready': {
+      const missing = parseStartMissing(error.message)
+      if (missing.length === 0) {
+        return t('error.study_not_ready')
+      }
+      return t('error.study_not_ready_detail', { missing: formatStartMissingList(missing) })
+    }
     case 'user_not_found':
       return t('error.user_not_found')
     case 'not_a_researcher':
@@ -336,19 +377,22 @@ export function useStudyCard(study: StudyListItem): StudySummary {
   const role: StudyRole | null =
     user?.role === 'admin' ? 'principal_investigator' : (member?.role ?? null)
   const status = statusFromApi(study.status)
+  const phase = studyPhase(study, todayInTimezone(study.timezone))
   const studyDays =
     study.starts_on && study.ends_on
       ? dayDiff(study.starts_on, study.ends_on) + 1
       : 0
 
+  // Show today's adherence only while the study is actively running; overdue and closed
+  // studies display the overall study adherence instead of zeroed-out "today" numbers.
   let adherenceMetric: StudyMetric
-  if (status === 'draft') {
+  if (phase === 'draft' || phase === 'upcoming') {
     adherenceMetric = {
       kind: 'adherenceDraft',
       value: '–',
       note: t('list.metric.adherenceNotStarted'),
     }
-  } else if (status === 'finished') {
+  } else if (phase === 'closed' || phase === 'overdue') {
     const adherence = study.adherence_study
     adherenceMetric = {
       kind: 'adherenceFinal',
@@ -378,6 +422,7 @@ export function useStudyCard(study: StudyListItem): StudySummary {
     title: study.title,
     description: study.description ?? t('list.noDescription'),
     status,
+    phase,
     role,
     period: studyRange(study),
     schedule: t('list.schedule', {
@@ -588,6 +633,7 @@ export function useStartStudy(studyId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studyKeys.detail(studyId) })
       void queryClient.invalidateQueries({ queryKey: studyKeys.list() })
+      void queryClient.invalidateQueries({ queryKey: studyKeys.overview(studyId) })
     },
   })
 }
@@ -608,6 +654,7 @@ export function useCloseStudy(studyId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studyKeys.detail(studyId) })
       void queryClient.invalidateQueries({ queryKey: studyKeys.list() })
+      void queryClient.invalidateQueries({ queryKey: studyKeys.overview(studyId) })
     },
   })
 }
@@ -629,6 +676,8 @@ export function useUpdateStudy(studyId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studyKeys.detail(studyId) })
       void queryClient.invalidateQueries({ queryKey: studyKeys.list() })
+      void queryClient.invalidateQueries({ queryKey: studyKeys.consent(studyId) })
+      void queryClient.invalidateQueries({ queryKey: studyKeys.overview(studyId) })
     },
   })
 }

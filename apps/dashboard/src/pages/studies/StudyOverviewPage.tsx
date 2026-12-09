@@ -3,12 +3,14 @@ import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
 import { CheckIcon, ExportIcon } from '../../components/icons'
 import EntryThumb from '../../components/studies/EntryThumb'
+import StartChecklist from '../../components/studies/StartChecklist'
 import StudyStatusPill from '../../components/studies/StudyStatusPill'
 import {
   formatDateRange,
   formatDayMonth,
   formatDayMonthYear,
   formatWeekdayDayMonth,
+  studyPhase,
 } from '../../components/studies/format'
 import {
   FileTextIcon,
@@ -20,12 +22,12 @@ import {
   clockInTimezone,
   dateInTimezone,
   nowClockInTimezone,
-  statusFromApi,
   studiesErrorMessage,
   studyDay,
   studyKeys,
   timeLabel,
   useCloseStudy,
+  useStartStudy,
   useStudy,
   useStudyOverview,
   useStudyPlan,
@@ -188,6 +190,7 @@ export default function StudyOverviewPage() {
   const participantsQuery = useParticipants(studyId)
   const activitiesQuery = useActivities(studyId)
   const access = useStudyRole(studyId)
+  const startStudy = useStartStudy(studyId)
   const closeStudy = useCloseStudy(studyId)
   const [dialogOpen, setDialogOpen] = useState(false)
 
@@ -240,13 +243,15 @@ export default function StudyOverviewPage() {
     )
   }
 
-  const status = statusFromApi(study.status)
-  const canClose = access.canManage && status === 'ongoing'
+  const phase = studyPhase(study, overview.date)
+  // Running studies stay closeable even after their end date until the researcher or job closes them.
+  const canClose = access.canManage && study.status === 'running'
+  // Draft, overdue and closed studies have no live collection today, so hide daily adherence and alerts.
+  const showLiveWidgets = phase === 'running' || phase === 'upcoming'
   const { day, total } = studyDay(study, overview.date)
   const dateLabel = formatWeekdayDayMonth(overview.date, timezone).replace(/^\w/, (character) =>
     character.toUpperCase(),
   )
-  const periodEnded = study.ends_on !== null && overview.date > study.ends_on
   const now = nowClockInTimezone(timezone)
   const currentTime = `${String(now.hour).padStart(2, '0')}:${String(now.minute).padStart(2, '0')}`
   const today = overview.adherence_today
@@ -328,7 +333,7 @@ export default function StudyOverviewPage() {
       )
       const answered = cells.reduce((sum, cell) => sum + cell.answered, 0)
       const sent = cells.reduce((sum, cell) => sum + cell.sent, 0)
-      const warn = staleIds.has(participant.id)
+      const warn = showLiveWidgets && staleIds.has(participant.id)
       const note = warn
         ? t('overview.adherence.inactive')
         : participantDisplayState(participant) !== 'active'
@@ -464,15 +469,15 @@ export default function StudyOverviewPage() {
         <div className="st-header-copy">
           <div className="st-overview-title-row">
             <h1 className="st-title st-title-h1">{study.title}</h1>
-            <StudyStatusPill status={status} />
+            <StudyStatusPill phase={phase} />
           </div>
           <div className="st-overview-meta">
-            {total > 0 ? (
+            {phase === 'running' && total > 0 ? (
               <strong className="st-overview-day">
                 {t('overview.dayOf', { day, total })}
               </strong>
             ) : null}
-            {total > 0 ? (
+            {phase === 'running' && total > 0 ? (
               <span
                 className="st-day-strip"
                 role="img"
@@ -502,7 +507,7 @@ export default function StudyOverviewPage() {
                     }),
             })}</span>
             <span>{dateLabel}</span>
-            {periodEnded ? (
+            {phase === 'overdue' && study.ends_on ? (
               <span className="st-period-ended">
                 {t('overview.periodEnded', {
                   date: formatDayMonthYear(study.ends_on),
@@ -537,7 +542,29 @@ export default function StudyOverviewPage() {
         )}
       </header>
 
-      {status === 'finished' ? (
+      {phase === 'draft' ? (
+        <StartChecklist
+          title={study.title}
+          startsOn={study.starts_on}
+          endsOn={study.ends_on}
+          today={overview.date}
+          scheduleStyle={study.schedule_style}
+          maxPerDay={study.max_prompts_per_day}
+          activityCount={activities.length}
+          activitiesLoading={activitiesQuery.isLoading}
+          consentText={study.consent_text ?? null}
+          studyId={study.id}
+          showSettingsLink
+          showStartAction
+          canStart={access.canManage && !isAdmin}
+          onStart={() => startStudy.mutate()}
+          starting={startStudy.isPending}
+          startError={startStudy.error}
+          layout="wide"
+        />
+      ) : null}
+
+      {phase === 'closed' ? (
         <div className="st-note st-note-success" role="status">
           <CheckIcon width={18} height={18} />
           <span>{t('overview.ended')}</span>
@@ -560,38 +587,43 @@ export default function StudyOverviewPage() {
         </div>
       ) : null}
 
-      <section className="st-indicators" aria-label={t('overview.indicatorsAria')}>
-        <div className="st-kpi st-kpi-primary">
-          <div className="st-kpi-copy">
-            <span className="st-kpi-label st-kpi-label-primary">{t('overview.adherenceToday')}</span>
-            <span className="st-kpi-hero">{percentLabel(today.answered, sentToday)}</span>
-            <span className="st-kpi-note">
-              {t('overview.adherenceNote', { answered: today.answered, sent: sentToday })}
-            </span>
-          </div>
-          {trendValues.length > 0 ? (
-            <div
-              className="st-trend"
-              role="img"
-              aria-label={t('overview.trendAria', { values: trendAria })}
-            >
-              {trendValues.map((point) => (
-                <div className="st-trend-item" key={point.date}>
-                  <span className="st-trend-value">{point.text}</span>
-                  <span
-                    className={
-                      point.date === overview.date
-                        ? 'st-trend-bar st-trend-bar-current'
-                        : 'st-trend-bar'
-                    }
-                    style={{ height: `${Math.max(2, Math.round(point.percent * 0.6))}px` }}
-                  />
-                  <span className="st-trend-label">{point.label}</span>
-                </div>
-              ))}
+      <section
+        className={showLiveWidgets ? 'st-indicators' : 'st-indicators st-indicators-3'}
+        aria-label={t('overview.indicatorsAria')}
+      >
+        {showLiveWidgets ? (
+          <div className="st-kpi st-kpi-primary">
+            <div className="st-kpi-copy">
+              <span className="st-kpi-label st-kpi-label-primary">{t('overview.adherenceToday')}</span>
+              <span className="st-kpi-hero">{percentLabel(today.answered, sentToday)}</span>
+              <span className="st-kpi-note">
+                {t('overview.adherenceNote', { answered: today.answered, sent: sentToday })}
+              </span>
             </div>
-          ) : null}
-        </div>
+            {trendValues.length > 0 ? (
+              <div
+                className="st-trend"
+                role="img"
+                aria-label={t('overview.trendAria', { values: trendAria })}
+              >
+                {trendValues.map((point) => (
+                  <div className="st-trend-item" key={point.date}>
+                    <span className="st-trend-value">{point.text}</span>
+                    <span
+                      className={
+                        point.date === overview.date
+                          ? 'st-trend-bar st-trend-bar-current'
+                          : 'st-trend-bar'
+                      }
+                      style={{ height: `${Math.max(2, Math.round(point.percent * 0.6))}px` }}
+                    />
+                    <span className="st-trend-label">{point.label}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="st-kpi">
           <span className="st-kpi-label">{t('overview.entries')}</span>
@@ -636,86 +668,88 @@ export default function StudyOverviewPage() {
         </div>
       </section>
 
-      <div className="st-grid-2 st-grid-stretch">
-        <section className="card st-attention-card" aria-labelledby="h-atencao">
-          <div className="st-card-head st-card-head-spaced">
-            <h2 className="h2" id="h-atencao">
-              {t('overview.attention.title')}
-            </h2>
-            <span className="st-count-warning">
-              {alertCount === 1
-                ? t('overview.attention.onePoint')
-                : t('overview.attention.points', { count: alertCount })}
-            </span>
-          </div>
-          <div className="st-attention-list">
-            {pendingAlerts.length > 0 ? (
-              <div className="st-attention-row">
-                <span className="st-attention-icon st-tone-warning" aria-hidden="true">
-                  <UsersIcon />
-                </span>
-                <span className="st-attention-copy">
-                  <span className="st-attention-title">
-                    {t(
-                      pendingAlerts.length === 1
-                        ? 'overview.attention.approvalsTitleOne'
-                        : 'overview.attention.approvalsTitle',
-                      { count: pendingAlerts.length },
-                    )}
+      <div className={showLiveWidgets ? 'st-grid-2 st-grid-stretch' : 'st-grid-1'}>
+        {showLiveWidgets ? (
+          <section className="card st-attention-card" aria-labelledby="h-atencao">
+            <div className="st-card-head st-card-head-spaced">
+              <h2 className="h2" id="h-atencao">
+                {t('overview.attention.title')}
+              </h2>
+              <span className="st-count-warning">
+                {alertCount === 1
+                  ? t('overview.attention.onePoint')
+                  : t('overview.attention.points', { count: alertCount })}
+              </span>
+            </div>
+            <div className="st-attention-list">
+              {pendingAlerts.length > 0 ? (
+                <div className="st-attention-row">
+                  <span className="st-attention-icon st-tone-warning" aria-hidden="true">
+                    <UsersIcon />
                   </span>
-                  <span className="st-attention-detail">
-                    {t('overview.attention.approvalsDetail')}
+                  <span className="st-attention-copy">
+                    <span className="st-attention-title">
+                      {t(
+                        pendingAlerts.length === 1
+                          ? 'overview.attention.approvalsTitleOne'
+                          : 'overview.attention.approvalsTitle',
+                        { count: pendingAlerts.length },
+                      )}
+                    </span>
+                    <span className="st-attention-detail">
+                      {t('overview.attention.approvalsDetail')}
+                    </span>
                   </span>
-                </span>
-                <Link
-                  className="st-btn st-btn-ghost st-btn-xs"
-                  to={`/estudos/${study.id}/participantes`}
-                >
-                  {t('overview.attention.review')}
-                </Link>
-              </div>
-            ) : null}
+                  <Link
+                    className="st-btn st-btn-ghost st-btn-xs"
+                    to={`/estudos/${study.id}/participantes`}
+                  >
+                    {t('overview.attention.review')}
+                  </Link>
+                </div>
+              ) : null}
 
-            {staleAlerts.slice(0, 4).map((alert) => (
-              <div className="st-attention-row" key={alert.participant_id}>
-                <span className="st-attention-icon st-tone-warning" aria-hidden="true">
-                  <UserIcon />
-                </span>
-                <span className="st-attention-copy">
-                  <span className="st-attention-title">{alertTitle(alert)}</span>
-                  <span className="st-attention-detail">
-                    {alertDetail(
-                      alert,
-                      lastEntryById.get(alert.participant_id) ?? alert.last_entry_at,
-                      timezone,
-                    )}
+              {staleAlerts.slice(0, 4).map((alert) => (
+                <div className="st-attention-row" key={alert.participant_id}>
+                  <span className="st-attention-icon st-tone-warning" aria-hidden="true">
+                    <UserIcon />
                   </span>
-                </span>
-                <Link
-                  className="st-btn st-btn-ghost st-btn-xs"
-                  to={`/estudos/${study.id}/participantes`}
-                >
-                  {t('overview.attention.viewParticipant')}
-                </Link>
-              </div>
-            ))}
+                  <span className="st-attention-copy">
+                    <span className="st-attention-title">{alertTitle(alert)}</span>
+                    <span className="st-attention-detail">
+                      {alertDetail(
+                        alert,
+                        lastEntryById.get(alert.participant_id) ?? alert.last_entry_at,
+                        timezone,
+                      )}
+                    </span>
+                  </span>
+                  <Link
+                    className="st-btn st-btn-ghost st-btn-xs"
+                    to={`/estudos/${study.id}/participantes`}
+                  >
+                    {t('overview.attention.viewParticipant')}
+                  </Link>
+                </div>
+              ))}
 
-            {remainingAlerts > 0 ? (
-              <p className="st-attention-more">
-                {t(
-                  remainingAlerts === 1
-                    ? 'overview.attention.moreOne'
-                    : 'overview.attention.more',
-                  { count: remainingAlerts },
-                )}
-              </p>
-            ) : null}
+              {remainingAlerts > 0 ? (
+                <p className="st-attention-more">
+                  {t(
+                    remainingAlerts === 1
+                      ? 'overview.attention.moreOne'
+                      : 'overview.attention.more',
+                    { count: remainingAlerts },
+                  )}
+                </p>
+              ) : null}
 
-            {alertCount === 0 ? (
-              <p className="st-empty">{t('overview.attention.empty')}</p>
-            ) : null}
-          </div>
-        </section>
+              {alertCount === 0 ? (
+                <p className="st-empty">{t('overview.attention.empty')}</p>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         <section className="card st-funnel-card" aria-labelledby="h-funil">
           <div className="st-card-head">
@@ -1043,10 +1077,12 @@ export default function StudyOverviewPage() {
             <h2 className="h2" id="h-feed">
               {t('overview.feed.title')}
             </h2>
-            <span className="st-live">
-              <span className="st-status-dot" aria-hidden="true" />
-              {t('overview.feed.live')}
-            </span>
+            {phase === 'running' ? (
+              <span className="st-live">
+                <span className="st-status-dot" aria-hidden="true" />
+                {t('overview.feed.live')}
+              </span>
+            ) : null}
           </div>
 
           <div className="st-feed-list">

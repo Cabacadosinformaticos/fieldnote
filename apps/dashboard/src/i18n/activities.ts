@@ -169,8 +169,10 @@ const pt = {
   'settings.title': 'Definições',
   'settings.subtitle': 'Estudo {study}.',
   'settings.subtitleDraft': 'Rascunho: ainda não foram enviados pedidos.',
+  'settings.subtitleUpcoming': 'Por começar. Os pedidos arrancam na data de início definida.',
   'settings.subtitleRunning':
     'Em curso. Algumas coisas já não se mudam porque os participantes estão a responder.',
+  'settings.subtitleOverdue': 'Período terminado, por encerrar. Pode terminar o estudo abaixo.',
   'settings.subtitleClosed': 'Terminado. As definições ficam apenas para consulta.',
   'settings.cancel': 'Cancelar',
   'settings.save': 'Guardar alterações',
@@ -192,11 +194,15 @@ const pt = {
   'settings.field.description': 'Descrição',
   'settings.field.descriptionHint': 'Os participantes veem o título e a descrição no convite.',
   'settings.field.start': 'Data de início',
+  'settings.field.startDraftHint': 'Pode alterar enquanto o estudo está em rascunho.',
   'settings.field.end': 'Data de fim',
   'settings.field.started': 'Já começou.',
   'settings.field.endHint':
     'Pode antecipar ou prolongar. Os pedidos seguem o novo fim a partir do próximo plano.',
+  'settings.field.invalidDates': 'A data de fim não pode ser anterior à data de início.',
   'settings.field.timezone': 'Fuso horário',
+  'settings.field.timezoneDraftHint':
+    'Todas as horas do estudo seguem este fuso. Fica fixo depois de iniciar.',
   'settings.field.timezoneHint':
     'Fixo enquanto o estudo decorre: todas as horas dos pedidos e das janelas dependem dele.',
   'settings.section.plan': 'Pedidos e plano',
@@ -234,15 +240,20 @@ const pt = {
   'settings.consent.subtitleOne':
     'Versão {version}. Foi aceite por 1 participante.',
   'settings.consent.pill': 'Versão {version} em uso',
+  'settings.consent.empty': 'Ainda não foi definido texto de consentimento para este estudo.',
+  'settings.consent.readFull': 'Ler texto completo',
+  'settings.consent.collapse': 'Mostrar menos',
+  'settings.consent.edit': 'Editar texto',
   'settings.consent.info':
-    'Se publicar uma versão nova, ela aplica-se só aos participantes que entrarem depois. Quem já aceitou mantém a versão {version}, e o texto aceite fica guardado com a data.',
-  'settings.consent.editPt': 'Editar texto em português',
-  'settings.consent.editEn': 'Editar texto em inglês',
-  'settings.consent.dialogPt': 'Texto de consentimento em português',
-  'settings.consent.dialogEn': 'Texto de consentimento em inglês',
-  'settings.consent.dialogHint':
-    'As alterações aplicam-se só aos participantes que entrarem depois de guardar.',
-  'settings.consent.placeholder': 'Texto de consentimento…',
+    'Se guardar uma versão nova, ela aplica-se só aos participantes que entrarem depois. Quem já aceitou mantém a versão {version} e o texto aceite fica guardado com a data.',
+  'settings.consent.dialogTitle': 'Editar texto de consentimento',
+  'settings.consent.dialogLabel': 'Texto de consentimento',
+  'settings.consent.dialogWarning':
+    'Ao guardar uma alteração, é criada uma nova versão. Os novos participantes aceitam a nova versão e quem já aceitou mantém o texto que leu.',
+  'settings.consent.dialogSave': 'Guardar nova versão',
+  'settings.consent.dialogEmptyError': 'O texto de consentimento não pode ficar vazio.',
+  'settings.consent.placeholder': 'Escreva o texto de consentimento…',
+  'settings.start.unsaved': 'Guarde as alterações antes de iniciar o estudo.',
   'settings.section.questions': 'Perguntas ao entrar',
   'settings.questions.subtitle':
     'Perguntas curtas que cada participante responde depois de aceitar o consentimento, para o caracterizar melhor.',

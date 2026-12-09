@@ -38,7 +38,7 @@ function StudyCard({ study }: { study: StudyListItem }) {
     <article className="st-study-card">
       <div className="st-study-main">
         <div className="st-pill-row">
-          <StudyStatusPill status={summary.status} />
+          <StudyStatusPill phase={summary.phase} />
           {summary.role ? (
             <span className="st-tag">{t(`role.${summary.role}`)}</span>
           ) : null}
@@ -66,7 +66,9 @@ function StudyCard({ study }: { study: StudyListItem }) {
       </div>
 
       <div className="st-study-actions">
-        {summary.status === 'ongoing' ? (
+        {summary.phase === 'running' ||
+        summary.phase === 'upcoming' ||
+        summary.phase === 'overdue' ? (
           <>
             <Link className="st-btn st-btn-primary" to={`/estudos/${summary.id}/visao-geral`}>
               {t('list.openOverview')}
@@ -77,13 +79,13 @@ function StudyCard({ study }: { study: StudyListItem }) {
           </>
         ) : null}
 
-        {summary.status === 'draft' ? (
-          <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/visao-geral`}>
+        {summary.phase === 'draft' ? (
+          <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/definicoes`}>
             {t('list.continueEditing')}
           </Link>
         ) : null}
 
-        {summary.status === 'finished' ? (
+        {summary.phase === 'closed' ? (
           <>
             <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/visao-geral`}>
               {t('list.viewResults')}
