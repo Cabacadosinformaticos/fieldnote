@@ -431,6 +431,22 @@ export function useRegenerateStudyCode(studyId: string) {
 
 export type PoolCriteria = components['schemas']['PoolCriteria']
 
+// Examples:
+// - {} -> false
+// - { concelho: null, occupation: null, age_band: null } -> false
+// - { concelho: 'Lisboa', occupation: null } -> true
+export function hasPoolCriteria(criteria: PoolCriteria): boolean {
+  return Boolean(
+    criteria.concelho ||
+      criteria.occupation ||
+      criteria.age_band ||
+      criteria.gender ||
+      criteria.usual_transport ||
+      criteria.language ||
+      criteria.freguesia,
+  )
+}
+
 export function usePoolCount(studyId: string, criteria: PoolCriteria) {
   return useQuery({
     queryKey: participantsKeys.poolCount(studyId, criteria),
@@ -441,7 +457,7 @@ export function usePoolCount(studyId: string, criteria: PoolCriteria) {
           body: criteria,
         }),
       ),
-    enabled: Boolean(studyId),
+    enabled: Boolean(studyId) && hasPoolCriteria(criteria),
   })
 }
 
@@ -554,6 +570,12 @@ const promptState: Record<string, MatrixState> = {
   unplanned: 'notSent',
 }
 
+export interface AdherenceGap {
+  days: number
+  last: string | null
+  sentToday: number
+}
+
 export interface AdherenceView {
   slots: number[]
   days: string[]
@@ -562,10 +584,68 @@ export interface AdherenceView {
   freeCount: number
   totals: { answered: number; sent: number; percent: number }
   counts: { answered: number; expired: number; pending: number }
-  gap: { last: string; sentToday: number } | null
+  gap: AdherenceGap | null
 }
 
-export function buildAdherenceView(data: AdherenceResponse): AdherenceView {
+function dayHasEntry(day: AdherenceDay): boolean {
+  if (day.free_entries > 0) {
+    return true
+  }
+  return (day.cells ?? []).some(
+    (cell) =>
+      cell.state === 'answered' ||
+      (cell.prompts ?? []).some((prompt) => prompt.status === 'answered'),
+  )
+}
+
+function dayHasData(day: AdherenceDay): boolean {
+  return day.free_entries > 0 || (day.cells ?? []).length > 0
+}
+
+// Examples:
+// - ('2026-11-13', [10/11(answered, free=0), 11/11(expired, free=0), 12/11(expired, free=0), 13/11(1 sent, free=0)]) -> { days: 2, last: '2026-11-10', sentToday: 1 }
+// - ('2026-11-13', [11/11(expired, free=0), 12/11(expired, free=0), 13/11(2 sent, free=0)]) -> { days: 2, last: null, sentToday: 2 }
+// - ('2026-11-13', [11/11(expired, free=0), 12/11(expired, free=1), 13/11(1 sent, free=0)]) -> null
+export function computeAdherenceGap(
+  today: string,
+  days: readonly AdherenceDay[],
+): AdherenceGap | null {
+  const ordered = [...days].sort((a, b) => a.date.localeCompare(b.date))
+  const todayDay = ordered.find((day) => day.date === today)
+  // An entry recorded today ends any gap immediately so the banner never sits above today's entries.
+  if (todayDay && dayHasEntry(todayDay)) {
+    return null
+  }
+
+  // Only days strictly before today are complete; today is still in progress.
+  const completeDays = ordered.filter((day) => day.date < today && dayHasData(day))
+  if (completeDays.length < 2) {
+    return null
+  }
+
+  let consecutive = 0
+  for (let index = completeDays.length - 1; index >= 0; index -= 1) {
+    if (dayHasEntry(completeDays[index])) {
+      break
+    }
+    consecutive += 1
+  }
+  if (consecutive < 2) {
+    return null
+  }
+
+  const lastEntryDay = [...completeDays].reverse().find(dayHasEntry)
+  return {
+    days: consecutive,
+    last: lastEntryDay ? lastEntryDay.date : null,
+    sentToday: todayDay ? dayStat(todayDay).sent : 0,
+  }
+}
+
+export function buildAdherenceView(
+  data: AdherenceResponse,
+  today: string,
+): AdherenceView {
   // The API groups cells by the activity's occurrence index, so several activities that
   // prompt once a day all share occurrence 0. Each day is really a list of requests, so
   // rows are built from the individual prompts, ordered by their scheduled time.
@@ -585,16 +665,6 @@ export function buildAdherenceView(data: AdherenceResponse): AdherenceView {
   const free = data.days.map((day) => ((day.cells ?? []).length === 0 ? null : day.free_entries))
   const freeCount = data.days.reduce((sum, day) => sum + day.free_entries, 0)
 
-  const daysWithCells = data.days.filter((day) => (day.cells ?? []).length > 0)
-  const recent = daysWithCells.slice(-2)
-  const hasGap =
-    recent.length > 0 &&
-    recent.every((day) => (day.cells ?? []).every((cell) => cell.state !== 'answered'))
-  const lastAnswered = [...daysWithCells]
-    .reverse()
-    .find((day) => (day.cells ?? []).some((cell) => cell.state === 'answered'))
-  const lastDay = daysWithCells[daysWithCells.length - 1]
-
   return {
     slots,
     days: data.days.map((day) => day.date),
@@ -611,12 +681,7 @@ export function buildAdherenceView(data: AdherenceResponse): AdherenceView {
       expired: data.summary.expired,
       pending: data.summary.sent_pending,
     },
-    gap: hasGap
-      ? {
-          last: lastAnswered?.date ?? '–',
-          sentToday: (lastDay?.cells ?? []).filter((cell) => cell.state !== 'answered').length ?? 0,
-        }
-      : null,
+    gap: computeAdherenceGap(today, data.days),
   }
 }
 

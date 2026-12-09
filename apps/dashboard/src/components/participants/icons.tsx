@@ -189,3 +189,11 @@ export function CheckIcon(props: IconProps) {
     </svg>
   )
 }
+
+export function DashIcon(props: IconProps) {
+  return (
+    <svg width={16} height={16} {...stroke} strokeWidth={2.4} {...props}>
+      <path d="M6 12h12" />
+    </svg>
+  )
+}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import '../../styles/participants.css'
 import { Link, useParams } from 'react-router-dom'
 import {
+  hasPoolCriteria,
   ParticipantsApiError,
   usePoolCount,
   useSendPoolInvitations,
@@ -10,8 +11,17 @@ import {
   type PoolCriteria,
 } from '../../api/participants'
 import { todayInTimezone } from '../../api/studies'
-import { emailDisplayName, formatDate } from '../../components/participants/format'
+import {
+  ageOptions,
+  emailDisplayName,
+  formatDate,
+  genderOptions,
+  languageOptions,
+  occupationOptions,
+  transportOptions,
+} from '../../components/participants/format'
 import ParticipantsTabs from '../../components/participants/ParticipantsTabs'
+import SendInvitationsDialog from '../../components/participants/SendInvitationsDialog'
 import {
   CalendarIcon,
   ChevronDownIcon,
@@ -46,23 +56,8 @@ const extraCounties: Option[] = [
   { id: 'Loures', label: 'Loures' },
 ]
 
-const situations: { id: Occupation; label: string }[] = [
-  { id: 'student', label: 'Estudante' },
-  { id: 'employee', label: 'Trabalhador por conta de outrem' },
-  { id: 'self_employed', label: 'Trabalhador por conta própria' },
-  { id: 'unemployed', label: 'Desempregado' },
-  { id: 'retired', label: 'Reformado' },
-  { id: 'other', label: 'Outra' },
-]
-
-const ages: { id: AgeBand; label: string }[] = [
-  { id: '18-24', label: '18-24' },
-  { id: '25-34', label: '25-34' },
-  { id: '35-44', label: '35-44' },
-  { id: '45-54', label: '45-54' },
-  { id: '55-64', label: '55-64' },
-  { id: '65+', label: '65 ou mais' },
-]
+const situations = occupationOptions
+const ages = ageOptions
 
 type OtherKey = 'gender' | 'transport' | 'language' | 'freguesia'
 
@@ -70,34 +65,17 @@ const otherFields: { key: OtherKey; label: string; options: { value: string; lab
   {
     key: 'gender',
     label: 'Género',
-    options: [
-      { value: '', label: 'Qualquer' },
-      { value: 'female', label: 'Feminino' },
-      { value: 'male', label: 'Masculino' },
-      { value: 'other', label: 'Outro' },
-    ],
+    options: genderOptions,
   },
   {
     key: 'transport',
     label: 'Como se desloca',
-    options: [
-      { value: '', label: 'Qualquer' },
-      { value: 'walking', label: 'A pé' },
-      { value: 'public_transport', label: 'Transporte público' },
-      { value: 'car', label: 'Carro' },
-      { value: 'bicycle', label: 'Bicicleta' },
-      { value: 'scooter', label: 'Trotinete' },
-      { value: 'other', label: 'Outro' },
-    ],
+    options: transportOptions,
   },
   {
     key: 'language',
     label: 'Línguas',
-    options: [
-      { value: '', label: 'Qualquer' },
-      { value: 'pt', label: 'Português' },
-      { value: 'en', label: 'Inglês' },
-    ],
+    options: languageOptions,
   },
   {
     key: 'freguesia',
@@ -121,10 +99,11 @@ const initialOther: Record<OtherKey, string> = {
 export default function RecruitPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const [counties, setCounties] = useState(initialCounties)
-  const [county, setCounty] = useState<string | null>('Lisboa')
-  const [situation, setSituation] = useState<Occupation | null>('student')
-  const [age, setAge] = useState<AgeBand | null>('18-24')
+  const [county, setCounty] = useState<string | null>(null)
+  const [situation, setSituation] = useState<Occupation | null>(null)
+  const [age, setAge] = useState<AgeBand | null>(null)
   const [other, setOther] = useState(initialOther)
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   const criteria: PoolCriteria = useMemo(
     () => ({
@@ -138,6 +117,7 @@ export default function RecruitPage() {
     }),
     [county, situation, age, other],
   )
+  const hasCriteria = hasPoolCriteria(criteria)
 
   const countQuery = usePoolCount(studyId, criteria)
   const send = useSendPoolInvitations(studyId)
@@ -168,7 +148,23 @@ export default function RecruitPage() {
   )
 
   const toggleCounty = (id: string) => {
+    send.reset()
     setCounty((current) => (current === id ? null : id))
+  }
+
+  const toggleSituation = (id: Occupation) => {
+    send.reset()
+    setSituation((current) => (current === id ? null : id))
+  }
+
+  const toggleAge = (id: AgeBand) => {
+    send.reset()
+    setAge((current) => (current === id ? null : id))
+  }
+
+  const changeOther = (key: OtherKey, value: string) => {
+    send.reset()
+    setOther((current) => ({ ...current, [key]: value }))
   }
 
   return (
@@ -235,9 +231,7 @@ export default function RecruitPage() {
                     type="button"
                     className={situation === item.id ? 'pts-chip is-selected' : 'pts-chip'}
                     aria-pressed={situation === item.id}
-                    onClick={() =>
-                      setSituation((current) => (current === item.id ? null : item.id))
-                    }
+                    onClick={() => toggleSituation(item.id)}
                   >
                     {item.label}
                   </button>
@@ -256,7 +250,7 @@ export default function RecruitPage() {
                     type="button"
                     className={age === item.id ? 'pts-chip is-selected' : 'pts-chip'}
                     aria-pressed={age === item.id}
-                    onClick={() => setAge((current) => (current === item.id ? null : item.id))}
+                    onClick={() => toggleAge(item.id)}
                   >
                     {item.label}
                   </button>
@@ -276,12 +270,7 @@ export default function RecruitPage() {
                     <span className="pts-select-wrap">
                       <select
                         value={other[field.key]}
-                        onChange={(event) =>
-                          setOther((current) => ({
-                            ...current,
-                            [field.key]: event.target.value,
-                          }))
-                        }
+                        onChange={(event) => changeOther(field.key, event.target.value)}
                       >
                         {field.options.map((option) => (
                           <option key={option.value} value={option.value}>
@@ -372,7 +361,9 @@ export default function RecruitPage() {
             </div>
 
             <div className="recruit-big-row">
-              {countQuery.isLoading ? (
+              {!hasCriteria ? (
+                <strong className="recruit-big is-small">{t('recruit.noCriteriaTitle')}</strong>
+              ) : countQuery.isLoading ? (
                 <strong className="recruit-big is-small">{t('recruit.counting')}</strong>
               ) : (
                 <>
@@ -387,9 +378,12 @@ export default function RecruitPage() {
             <div
               className="recruit-meter"
               role="img"
-              aria-label={t('recruit.match', { count: count ?? 0 })}
+              aria-label={t('recruit.match', { count: hasCriteria ? count ?? 0 : 0 })}
             >
-              <span className="recruit-meter-fill" style={{ width: `${bar}%` }} />
+              <span
+                className="recruit-meter-fill"
+                style={{ width: `${hasCriteria ? bar : 0}%` }}
+              />
               <i className="recruit-meter-marker" />
             </div>
             <div className="recruit-meter-labels">
@@ -398,7 +392,12 @@ export default function RecruitPage() {
               <span>50</span>
             </div>
 
-            {countQuery.isError ? (
+            {!hasCriteria ? (
+              <div className="recruit-status is-idle">
+                <InfoIcon />
+                <span>{t('recruit.noCriteria')}</span>
+              </div>
+            ) : countQuery.isError ? (
               <p className="pts-error">{t('recruit.countError')}</p>
             ) : (
               <div className={known ? 'recruit-status is-ok' : 'recruit-status is-warning'}>
@@ -449,15 +448,17 @@ export default function RecruitPage() {
               <button
                 type="button"
                 className="btn btn-p recruit-send"
-                disabled={!known || send.isPending || send.isSuccess}
-                onClick={() => send.mutate(criteria)}
+                disabled={!hasCriteria || !known || send.isPending || send.isSuccess}
+                onClick={() => setConfirmOpen(true)}
               >
                 <UserPlusIcon />
-                {known
-                  ? count === 1
-                    ? t('action.sendInvitesOne')
-                    : t('action.sendInvites', { count: count ?? 0 })
-                  : t('action.sendInvitesUnder')}
+                {!hasCriteria
+                  ? t('action.sendInvitesNeedCriteria')
+                  : known
+                    ? count === 1
+                      ? t('action.sendInvitesOne')
+                      : t('action.sendInvites', { count: count ?? 0 })
+                    : t('action.sendInvitesUnder')}
               </button>
             )}
             {send.isSuccess ? (
@@ -491,6 +492,21 @@ export default function RecruitPage() {
           </section>
         </aside>
       </div>
+
+      {confirmOpen && hasCriteria && known ? (
+        <SendInvitationsDialog
+          count={count}
+          criteria={criteria}
+          isPending={send.isPending}
+          error={sendError}
+          onConfirm={() =>
+            send.mutate(criteria, {
+              onSuccess: () => setConfirmOpen(false),
+            })
+          }
+          onClose={() => setConfirmOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }

@@ -24,7 +24,7 @@ import {
   useRemoveParticipant,
   useStudy,
 } from '../../api/participants'
-import { useStudyRole } from '../../api/studies'
+import { todayInTimezone, useStudyRole } from '../../api/studies'
 import AdherenceMatrix from '../../components/participants/AdherenceMatrix'
 import PersonalCodeModal from '../../components/participants/PersonalCodeModal'
 import {
@@ -133,7 +133,8 @@ export default function ParticipantDetailPage() {
       : null
   const cancelError =
     cancelRequest.error instanceof ErasureRequestsApiError ? cancelRequest.error.code : null
-  const view = adherence.data ? buildAdherenceView(adherence.data) : null
+  const today = todayInTimezone(study.data?.timezone ?? 'Europe/Lisbon')
+  const view = adherence.data ? buildAdherenceView(adherence.data, today) : null
   const entriesCount = view ? view.totals.answered + view.freeCount : null
   const entriesLabel =
     entriesCount === null
@@ -231,18 +232,25 @@ export default function ParticipantDetailPage() {
 
       {issueError ? <p className="pts-error">{t(errorKey(issueError))}</p> : null}
 
-      {view?.gap ? (
+      {item.status === 'active' && view?.gap ? (
         <div className="pts-gap">
           <span className="pts-gap-icon">
             <AlertTriangleIcon />
           </span>
           <div>
-            <strong>{t('detail.gapTitle')}</strong>
+            <strong>{t('detail.gapTitle', { days: view.gap.days })}</strong>
             <p>
-              {t('detail.gapBody', {
-                last: formatDate(view.gap.last),
-                sent: view.gap.sentToday,
-              })}
+              {view.gap.last
+                ? t('detail.gapLast', { last: formatDate(view.gap.last) })
+                : t('detail.gapNoLast')}{' '}
+              {view.gap.sentToday === 0
+                ? t('detail.gapSentNone')
+                : plural(
+                    view.gap.sentToday,
+                    t('detail.gapSentOne', { count: view.gap.sentToday }),
+                    t('detail.gapSentMany', { count: view.gap.sentToday }),
+                  )}{' '}
+              {t('detail.gapAction')}
             </p>
           </div>
         </div>
@@ -299,7 +307,7 @@ export default function ParticipantDetailPage() {
               <p>{t('detail.loading')}</p>
             </div>
           ) : view ? (
-            <AdherenceMatrix view={view} />
+            <AdherenceMatrix view={view} today={today} />
           ) : (
             <div className="card pts-state">
               <p>{t('detail.adherenceUnavailable')}</p>

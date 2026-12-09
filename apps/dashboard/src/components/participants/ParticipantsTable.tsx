@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
@@ -83,6 +83,26 @@ function availabilityText(item: ParticipantOut): string {
   return parts.length > 0 ? parts.join(' · ') : t('table.dash')
 }
 
+function compactAvailabilityText(item: ParticipantOut): string {
+  const summary = item.availability_summary
+  if (!summary) {
+    return t('table.dash')
+  }
+  if (summary.any_time) {
+    return t('table.anyTime')
+  }
+  const seen = new Set<string>()
+  const ranges: string[] = []
+  for (const interval of summary.intervals) {
+    const range = `${interval.start_time.slice(0, 5)}-${interval.end_time.slice(0, 5)}`
+    if (!seen.has(range)) {
+      seen.add(range)
+      ranges.push(range)
+    }
+  }
+  return ranges.length > 0 ? ranges.join(', ') : t('table.dash')
+}
+
 function lastEntryText(value: string | null | undefined, today: string, timeZone: string): string {
   if (!value) {
     return t('table.dash')
@@ -112,6 +132,8 @@ export default function ParticipantsTable({
 }) {
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [issueAlias, setIssueAlias] = useState('')
+  const [scrollEdge, setScrollEdge] = useState({ left: false, right: false })
+  const cardRef = useRef<HTMLDivElement>(null)
   const issueCode = useIssuePersonalCode(studyId)
   const issueError =
     issueCode.error instanceof ParticipantsApiError ? issueCode.error.code : null
@@ -132,9 +154,32 @@ export default function ParticipantsTable({
     }
   }, [menu])
 
+  useEffect(() => {
+    const el = cardRef.current
+    if (!el) return
+    const updateScrollEdge = () => {
+      const left = el.scrollLeft > 1
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+      setScrollEdge((prev) =>
+        prev.left === left && prev.right === right ? prev : { left, right },
+      )
+    }
+    updateScrollEdge()
+    el.addEventListener('scroll', updateScrollEdge, { passive: true })
+    const observer = new ResizeObserver(updateScrollEdge)
+    observer.observe(el)
+    return () => {
+      el.removeEventListener('scroll', updateScrollEdge)
+      observer.disconnect()
+    }
+  }, [rows.length, dayColumns.length])
+
   if (rows.length === 0) {
     return (
-      <div className="card pts-table-card">
+      <div
+        ref={cardRef}
+        className={`card pts-table-card${scrollEdge.left ? ' has-scroll-left' : ''}${scrollEdge.right ? ' has-scroll-right' : ''}`}
+      >
         <p className="pts-empty">{t('list.empty')}</p>
       </div>
     )
@@ -150,7 +195,10 @@ export default function ParticipantsTable({
         </p>
       ) : null}
 
-      <div className="card pts-table-card">
+      <div
+        ref={cardRef}
+        className={`card pts-table-card${scrollEdge.left ? ' has-scroll-left' : ''}${scrollEdge.right ? ' has-scroll-right' : ''}`}
+      >
         <table className="pts-table">
           <thead>
             <tr>
@@ -216,7 +264,9 @@ export default function ParticipantsTable({
                         ? t('table.localeEn')
                         : t('table.dash')}
                   </td>
-                  <td className="mono">{availabilityText(item)}</td>
+                  <td className="mono pts-hours-cell" title={availabilityText(item)}>
+                    {compactAvailabilityText(item)}
+                  </td>
                   {item.days.map((stats, index) => (
                     <td
                       key={`${item.id}-day-${index}`}

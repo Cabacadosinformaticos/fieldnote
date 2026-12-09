@@ -1,6 +1,7 @@
-import type { AdherenceView } from '../../api/participants'
+import type { AdherenceView, MatrixState } from '../../api/participants'
 import { t } from '../../i18n/participants'
 import { formatDate, plural } from './format'
+import { CheckIcon, ClockIcon, CloseIcon, DashIcon } from './icons'
 
 const cellLabels = {
   answered: 'detail.cellAnswered',
@@ -9,7 +10,27 @@ const cellLabels = {
   notSent: 'detail.cellNotSent',
 } as const
 
-export default function AdherenceMatrix({ view }: { view: AdherenceView }) {
+const cellIcons: Record<MatrixState, typeof CheckIcon> = {
+  answered: CheckIcon,
+  expired: CloseIcon,
+  pending: ClockIcon,
+  notSent: DashIcon,
+}
+
+const legendItems: { state: MatrixState; labelKey: 'detail.legendAnswered' | 'detail.legendExpired' | 'detail.legendPending' | 'detail.legendNotSent' }[] = [
+  { state: 'answered', labelKey: 'detail.legendAnswered' },
+  { state: 'expired', labelKey: 'detail.legendExpired' },
+  { state: 'pending', labelKey: 'detail.legendPending' },
+  { state: 'notSent', labelKey: 'detail.legendNotSent' },
+]
+
+export default function AdherenceMatrix({
+  view,
+  today,
+}: {
+  view: AdherenceView
+  today?: string
+}) {
   const firstDay = view.days[0]
   const lastDay = view.days[view.days.length - 1]
 
@@ -69,64 +90,81 @@ export default function AdherenceMatrix({ view }: { view: AdherenceView }) {
           <thead>
             <tr>
               <th scope="col" className="pts-matrix-corner" />
-              {view.days.map((date, index) => (
-                <th scope="col" key={`day-${date}-${index}`} className="pts-matrix-day">
-                  <span>{index + 1}</span>
-                  <small>{formatDate(date)}</small>
-                </th>
-              ))}
+              {view.days.map((date, index) => {
+                const isToday = Boolean(today) && date === today
+                return (
+                  <th
+                    scope="col"
+                    key={`day-${date}-${index}`}
+                    className={isToday ? 'pts-matrix-day is-today' : 'pts-matrix-day'}
+                    aria-current={isToday ? 'date' : undefined}
+                    title={isToday ? t('table.todayTitle', { n: index + 1 }) : undefined}
+                  >
+                    <span>{isToday ? t('table.today') : index + 1}</span>
+                    <small>{formatDate(date)}</small>
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody>
             {view.matrix.map((row, requestIndex) => (
               <tr key={`request-${view.slots[requestIndex] ?? requestIndex}`}>
                 <th scope="row">{t('detail.request', { n: requestIndex + 1 })}</th>
-                {row.map((cell, dayIndex) => (
-                  <td key={`r${requestIndex}-d${dayIndex}`}>
-                    <span
-                      className={`pts-matrix-cell is-${cell}`}
-                      title={t(cellLabels[cell])}
-                      aria-label={t(cellLabels[cell])}
-                    />
-                  </td>
-                ))}
+                {row.map((cell, dayIndex) => {
+                  const Icon = cellIcons[cell]
+                  const isToday = Boolean(today) && view.days[dayIndex] === today
+                  return (
+                    <td
+                      key={`r${requestIndex}-d${dayIndex}`}
+                      className={isToday ? 'is-today' : undefined}
+                    >
+                      <span
+                        role="img"
+                        className={`pts-matrix-cell is-${cell}`}
+                        title={t(cellLabels[cell])}
+                        aria-label={t(cellLabels[cell])}
+                      >
+                        <Icon width={13} height={13} />
+                      </span>
+                    </td>
+                  )
+                })}
               </tr>
             ))}
             <tr className="pts-matrix-free">
               <th scope="row">{t('detail.free')}</th>
-              {view.free.map((value, dayIndex) => (
-                <td key={`free-${dayIndex}`}>
-                  {value === null ? (
-                    <span className="pts-free-empty">{t('table.dash')}</span>
-                  ) : (
-                    <span className={value > 0 ? 'pts-free-value has-value' : 'pts-free-value'}>
-                      {value}
-                    </span>
-                  )}
-                </td>
-              ))}
+              {view.free.map((value, dayIndex) => {
+                const isToday = Boolean(today) && view.days[dayIndex] === today
+                return (
+                  <td key={`free-${dayIndex}`} className={isToday ? 'is-today' : undefined}>
+                    {value === null ? (
+                      <span className="pts-free-empty">{t('table.dash')}</span>
+                    ) : (
+                      <span className={value > 0 ? 'pts-free-value has-value' : 'pts-free-value'}>
+                        {value}
+                      </span>
+                    )}
+                  </td>
+                )
+              })}
             </tr>
           </tbody>
         </table>
       </div>
 
       <div className="pts-matrix-key">
-        <span>
-          <i className="pts-key is-answered" />
-          {t('detail.legendAnswered')}
-        </span>
-        <span>
-          <i className="pts-key is-expired" />
-          {t('detail.legendExpired')}
-        </span>
-        <span>
-          <i className="pts-key is-pending" />
-          {t('detail.legendPending')}
-        </span>
-        <span>
-          <i className="pts-key is-notSent" />
-          {t('detail.legendNotSent')}
-        </span>
+        {legendItems.map((item) => {
+          const Icon = cellIcons[item.state]
+          return (
+            <span key={item.state}>
+              <span className={`pts-key is-${item.state}`} aria-hidden="true">
+                <Icon width={11} height={11} />
+              </span>
+              {t(item.labelKey)}
+            </span>
+          )
+        })}
       </div>
     </section>
   )

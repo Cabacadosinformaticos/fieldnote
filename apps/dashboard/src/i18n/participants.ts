@@ -36,6 +36,7 @@ export const pt = {
   'action.sendInvites': 'Enviar {count} convites',
   'action.sendInvitesOne': 'Enviar 1 convite',
   'action.sendInvitesUnder': 'Menos de 5 pessoas',
+  'action.sendInvitesNeedCriteria': 'Escolha pelo menos um critério',
   'action.backToCodes': 'Códigos de convite',
 
   'status.active': 'Ativo',
@@ -135,9 +136,14 @@ export const pt = {
   'detail.noIdentity': 'Sem nome nem e-mail registados.',
   'detail.identityLoading': 'A ler a identidade…',
   'detail.identityError': 'Não foi possível ler a identidade.',
-  'detail.gapTitle': 'Sem registos há 2 dias.',
-  'detail.gapBody':
-    'O último foi a {last}. Hoje já foram enviados {sent} pedidos e nenhum foi respondido. Pode contactar o participante ou emitir um novo convite se mudou de telemóvel.',
+  'detail.gapTitle': 'Sem registos há {days} dias.',
+  'detail.gapLast': 'O último foi a {last}.',
+  'detail.gapNoLast': 'Ainda não há nenhum registo.',
+  'detail.gapSentNone': 'Hoje ainda não foi enviado nenhum pedido.',
+  'detail.gapSentOne': 'Hoje já foi enviado {count} pedido e ainda não foi respondido.',
+  'detail.gapSentMany': 'Hoje já foram enviados {count} pedidos e nenhum foi respondido.',
+  'detail.gapAction':
+    'Pode contactar o participante ou emitir um novo convite se mudou de telemóvel.',
   'detail.status': 'Estado',
   'detail.consent': 'Consentimento aceite',
   'detail.consentAt': 'Aceitou o consentimento nesta data.',
@@ -502,6 +508,16 @@ export const pt = {
   'recruit.sentCount': '{count} convites enviados. Fica registado na auditoria.',
   'recruit.sentOne': '1 convite enviado. Fica registado na auditoria.',
   'recruit.counting': 'A contar…',
+  'recruit.noCriteriaTitle': 'Sem critérios',
+  'recruit.noCriteria':
+    'Escolha pelo menos um critério para contar quantas pessoas cumprem e poder enviar convites.',
+  'recruit.sending': 'A enviar convites…',
+  'recruit.confirmTitle': 'Confirmar envio de convites',
+  'recruit.confirmBody':
+    'Vai enviar convites a {count} pessoas da bolsa de voluntários que cumprem estes critérios:',
+  'recruit.confirmBodyOne':
+    'Vai enviar 1 convite a 1 pessoa da bolsa de voluntários que cumpre estes critérios:',
+  'recruit.confirmNote': 'Esta ação não pode ser anulada e fica registada na auditoria.',
   'recruit.countError': 'Não foi possível contar as pessoas que cumprem os critérios.',
   'recruit.sendError': 'Não foi possível enviar os convites.',
   'recruit.selectOne': '· escolha uma opção',
