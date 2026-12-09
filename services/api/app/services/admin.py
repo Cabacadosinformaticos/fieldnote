@@ -1,13 +1,26 @@
 """Business logic for the administrator screens: accounts, studies and the audit log."""
 
+import base64
 import secrets
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Text, cast, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import (
+    BigInteger,
+    Text,
+    cast,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    union_all,
+    update,
+)
+from sqlalchemy.orm import Session, aliased
 
 from app.config import settings
 from app.errors import ApiError
@@ -26,6 +39,7 @@ from app.security.audit import record
 from app.security.passwords import hash_password
 from app.services import account_links
 from app.services import overview as overview_service
+from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 from app.services.erasure import ERASED_ACTION
 from app.services.erasure_requests import DONE_ACTION as REQUEST_DONE_ACTION
 
@@ -83,7 +97,7 @@ class CompletedErasure:
 class ErasureListing:
     scheduled: list[Participant]
     completed: list[CompletedErasure]
-    next_cursor: int | None = None
+    next_cursor: str | None = None
 
 
 def _get_account(session: Session, user_id: uuid.UUID) -> UserAccount:
@@ -340,10 +354,14 @@ def study_overview(session: Session) -> list[StudyOverview]:
     for member, account in rows:
         teams[member.study_id].append((member, account))
 
+    # Count only researcher-visible participants and entries, matching the rest of the portal.
     participant_counts = dict(
         session.execute(
             select(Participant.study_id, func.count())
-            .where(Participant.study_id.in_(ids))
+            .where(
+                Participant.study_id.in_(ids),
+                Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
+            )
             .group_by(Participant.study_id)
         ).all()
     )
@@ -361,7 +379,10 @@ def study_overview(session: Session) -> list[StudyOverview]:
         session.execute(
             select(Participant.study_id, func.count(Entry.id))
             .join(Entry, Entry.participant_id == Participant.id)
-            .where(Participant.study_id.in_(ids))
+            .where(
+                Participant.study_id.in_(ids),
+                Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
+            )
             .group_by(Participant.study_id)
         ).all()
     )
@@ -607,19 +628,35 @@ def _request_participants(
     return pairs
 
 
+def _encode_erasure_cursor(at: datetime, kind: str, audit_id: int, request_id: str) -> str:
+    raw = f"{_as_utc(at).isoformat()}|{kind}|{audit_id}|{request_id}"
+    return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _decode_erasure_cursor(value: str) -> tuple[datetime, str, int, str]:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+        timestamp, kind, audit_part, request_id = raw.split("|", 3)
+        if kind not in ("audit", "request"):
+            raise ValueError("unknown cursor kind")
+        return (_as_utc(datetime.fromisoformat(timestamp)), kind, int(audit_part), request_id)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ApiError(400, "invalid_cursor", "The cursor is invalid.") from exc
+
+
 def list_erasures(
     session: Session,
     *,
-    cursor: int | None = None,
+    cursor: str | None = None,
     limit: int = COMPLETED_ERASURES_LIMIT,
 ) -> ErasureListing:
     """Erasures scheduled from the app (read only) and the erasures already run.
 
     A team request keeps its alias and counts after the erasure and is shown from its own row;
-    the ``participant_erased`` audit row of that erasure is folded into the request so the list
-    never shows it twice. The completed list is paginated like :func:`list_audit`: ``cursor`` is
-    the id of the last audit row of the previous page, and done requests only appear on the
-    first page because they have no audit id to page by.
+    the ``participant_erased`` audit row of that erasure is excluded by sub-query on every page so
+    the list never shows it twice. Both sources are merged and keyset-paginated by time so every
+    page respects ``limit`` with no duplicates or gaps.
     """
     scheduled = list(
         session.scalars(
@@ -629,95 +666,174 @@ def list_erasures(
         )
     )
 
-    done_requests: list[ErasureRequest] = []
-    request_participants: dict[uuid.UUID, uuid.UUID] = {}
-    if cursor is None:
-        done_requests = list(
-            session.scalars(
-                select(ErasureRequest)
-                .where(ErasureRequest.status == "done")
-                .order_by(ErasureRequest.done_at.desc().nulls_last(), ErasureRequest.id)
-            )
+    done_audit = aliased(AuditLog)
+    linked_via_done_audit = exists(
+        select(1)
+        .select_from(done_audit)
+        .join(
+            ErasureRequest,
+            cast(ErasureRequest.id, Text) == done_audit.details.op("->>")("request_id"),
         )
-        request_participants = _request_participants(
-            session, {request.id for request in done_requests}
+        .where(
+            ErasureRequest.status == "done",
+            done_audit.action == REQUEST_DONE_ACTION,
+            done_audit.target == AuditLog.target,
+        )
+    )
+    linked_via_participant = exists(
+        select(1)
+        .select_from(ErasureRequest)
+        .where(
+            ErasureRequest.status == "done",
+            ErasureRequest.participant_id.is_not(None),
+            cast(ErasureRequest.participant_id, Text) == AuditLog.target,
+        )
+    )
+
+    requests_q = select(
+        func.coalesce(ErasureRequest.done_at, ErasureRequest.created_at).label("at"),
+        cast(literal("request"), Text).label("kind"),
+        cast(literal(0), BigInteger).label("audit_id"),
+        cast(ErasureRequest.id, Text).label("request_id"),
+    ).where(ErasureRequest.status == "done")
+
+    audits_q = select(
+        AuditLog.at.label("at"),
+        cast(literal("audit"), Text).label("kind"),
+        AuditLog.id.label("audit_id"),
+        cast(literal(""), Text).label("request_id"),
+    ).where(
+        AuditLog.action == ERASED_ACTION,
+        ~linked_via_done_audit,
+        ~linked_via_participant,
+    )
+
+    combined = union_all(requests_q, audits_q).subquery()
+    statement = select(
+        combined.c.at, combined.c.kind, combined.c.audit_id, combined.c.request_id
+    )
+    if cursor is not None:
+        cursor_at, cursor_kind, cursor_audit_id, cursor_request_id = _decode_erasure_cursor(cursor)
+        statement = statement.where(
+            tuple_(
+                combined.c.at, combined.c.kind, combined.c.audit_id, combined.c.request_id
+            )
+            < (cursor_at, cursor_kind, cursor_audit_id, cursor_request_id)
         )
 
+    page_rows = list(
+        session.execute(
+            statement.order_by(
+                combined.c.at.desc(),
+                combined.c.kind.desc(),
+                combined.c.audit_id.desc(),
+                combined.c.request_id.desc(),
+            ).limit(limit + 1)
+        ).all()
+    )
+    has_more = len(page_rows) > limit
+    page_rows = page_rows[:limit]
+
+    request_ids = {uuid.UUID(row.request_id) for row in page_rows if row.kind == "request"}
+    audit_ids = {int(row.audit_id) for row in page_rows if row.kind == "audit"}
+
+    requests_by_id: dict[uuid.UUID, ErasureRequest] = {}
+    request_participants: dict[uuid.UUID, uuid.UUID] = {}
     request_audits: dict[uuid.UUID, AuditLog] = {}
-    if request_participants:
-        audits = session.scalars(
-            select(AuditLog).where(
-                AuditLog.action == ERASED_ACTION,
-                AuditLog.target.in_(
-                    [str(participant_id) for participant_id in request_participants.values()]
-                ),
+    if request_ids:
+        requests_by_id = {
+            request.id: request
+            for request in session.scalars(
+                select(ErasureRequest).where(ErasureRequest.id.in_(request_ids))
             )
-        )
-        request_audits = {
-            uuid.UUID(audit.target): audit for audit in audits if audit.target is not None
+        }
+        request_participants = _request_participants(session, request_ids)
+        if request_participants:
+            audits = session.scalars(
+                select(AuditLog).where(
+                    AuditLog.action == ERASED_ACTION,
+                    AuditLog.target.in_(
+                        [str(participant_id) for participant_id in request_participants.values()]
+                    ),
+                )
+            )
+            request_audits = {
+                uuid.UUID(audit.target): audit for audit in audits if audit.target is not None
+            }
+
+    audits_by_id: dict[int, AuditLog] = {}
+    if audit_ids:
+        audits_by_id = {
+            row.id: row
+            for row in session.scalars(select(AuditLog).where(AuditLog.id.in_(audit_ids)))
         }
 
-    statement = select(AuditLog).where(AuditLog.action == ERASED_ACTION)
-    if request_participants:
-        statement = statement.where(
-            AuditLog.target.not_in(
-                [str(participant_id) for participant_id in request_participants.values()]
-            )
-        )
-    if cursor is not None:
-        statement = statement.where(AuditLog.id < cursor)
-    rows = list(session.scalars(statement.order_by(AuditLog.id.desc()).limit(limit + 1)))
-    has_more = len(rows) > limit
-    events = rows[:limit]
-
     completed: list[CompletedErasure] = []
-    for request in done_requests:
-        participant_id = request_participants.get(request.id)
-        audit = request_audits.get(participant_id) if participant_id is not None else None
-        audit_details = (audit.details or {}) if audit is not None else {}
-        # The audit row of the erasure carries the real counts; the request keeps them too, but
-        # an older row may be missing them.
-        entries = (
-            _count(audit_details.get("entries"))
-            if "entries" in audit_details
-            else (request.entries or 0)
-        )
-        files = (
-            _count(audit_details.get("files")) if "files" in audit_details else (request.files or 0)
-        )
-        completed.append(
-            CompletedErasure(
-                participant_id=participant_id,
-                alias=request.participant_alias,
-                study_id=request.study_id,
-                actor_type=AuditActorType.USER,
-                actor_id=request.done_by,
-                at=_as_utc(request.done_at or request.created_at),
-                entries=entries,
-                files=files,
+    for entry in page_rows:
+        if entry.kind == "request":
+            request = requests_by_id.get(uuid.UUID(entry.request_id))
+            if request is None:
+                continue
+            participant_id = request_participants.get(request.id) or request.participant_id
+            audit = request_audits.get(participant_id) if participant_id is not None else None
+            audit_details = (audit.details or {}) if audit is not None else {}
+            # The audit row of the erasure carries the real counts; the request keeps them too,
+            # but an older row may be missing them.
+            entries = (
+                _count(audit_details.get("entries"))
+                if "entries" in audit_details
+                else (request.entries or 0)
             )
-        )
-    for row in events:
-        details = row.details or {}
-        alias = details.get("alias")
-        completed.append(
-            CompletedErasure(
-                participant_id=_uuid_or_none(row.target),
-                alias=alias.strip() if isinstance(alias, str) and alias.strip() else None,
-                study_id=_uuid_or_none(details.get("study_id")),
-                actor_type=row.actor_type,
-                actor_id=row.actor_id,
-                at=_as_utc(row.at),
-                entries=_count(details.get("entries")),
-                files=_count(details.get("files")),
+            files = (
+                _count(audit_details.get("files"))
+                if "files" in audit_details
+                else (request.files or 0)
             )
+            actor_type = (
+                AuditActorType.USER if request.done_by is not None else AuditActorType.SYSTEM
+            )
+            completed.append(
+                CompletedErasure(
+                    participant_id=participant_id,
+                    alias=request.participant_alias,
+                    study_id=request.study_id,
+                    actor_type=actor_type,
+                    actor_id=request.done_by,
+                    at=_as_utc(request.done_at or request.created_at),
+                    entries=entries,
+                    files=files,
+                )
+            )
+        else:
+            row = audits_by_id.get(int(entry.audit_id))
+            if row is None:
+                continue
+            details = row.details or {}
+            alias = details.get("alias")
+            completed.append(
+                CompletedErasure(
+                    participant_id=_uuid_or_none(row.target),
+                    alias=alias.strip() if isinstance(alias, str) and alias.strip() else None,
+                    study_id=_uuid_or_none(details.get("study_id")),
+                    actor_type=row.actor_type,
+                    actor_id=row.actor_id,
+                    at=_as_utc(row.at),
+                    entries=_count(details.get("entries")),
+                    files=_count(details.get("files")),
+                )
+            )
+
+    next_cursor = None
+    if has_more and page_rows:
+        last = page_rows[-1]
+        next_cursor = _encode_erasure_cursor(
+            last.at, str(last.kind), int(last.audit_id), str(last.request_id)
         )
-    completed.sort(key=lambda item: item.at, reverse=True)
 
     return ErasureListing(
         scheduled=scheduled,
         completed=completed,
-        next_cursor=events[-1].id if has_more and events else None,
+        next_cursor=next_cursor,
     )
 
 

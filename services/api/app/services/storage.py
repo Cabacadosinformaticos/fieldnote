@@ -25,6 +25,15 @@ THUMBNAIL_SUFFIX = ".thumb.jpg"
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 
 
+class StorageDeleteError(RuntimeError):
+    """Raised when object storage reports per-key errors during a bulk delete."""
+
+    def __init__(self, keys: list[str], *, deleted: int = 0) -> None:
+        self.keys = tuple(keys)
+        self.deleted = deleted
+        super().__init__(f"Failed to delete {len(self.keys)} object(s) from object storage.")
+
+
 def public_endpoint() -> str:
     return settings.media_public_endpoint.rstrip("/")
 
@@ -114,19 +123,27 @@ def delete_participant_objects(participant_id: uuid.UUID) -> int:
 
     The participant id is the first segment of every key, so a prefix delete also removes an
     upload that never got a database row. Deleting a prefix that holds no object is not an error,
-    which makes a retried erasure safe.
+    which makes a retried erasure safe. Per-key errors reported by S3 are collected across every
+    page and raised at the end so all reachable pages are still attempted while the caller keeps
+    the pending retry marker.
     """
     client = _client(settings.s3_endpoint)
     prefix = f"{OBJECT_KEY_PREFIX}/{participant_id}/"
     deleted = 0
+    failed_keys: list[str] = []
     paginator = client.get_paginator("list_objects_v2")
     for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=prefix):
         objects = [{"Key": item["Key"]} for item in page.get("Contents", [])]
         if not objects:
             continue
-        client.delete_objects(
+        response = client.delete_objects(
             Bucket=settings.s3_bucket,
             Delete={"Objects": objects, "Quiet": True},
         )
-        deleted += len(objects)
+        errors = response.get("Errors") or []
+        failed_keys.extend(str(error.get("Key") or "") for error in errors)
+        # Quiet=True omits the Deleted list and only returns Errors, so subtract failed keys.
+        deleted += max(len(objects) - len(errors), 0)
+    if failed_keys:
+        raise StorageDeleteError(failed_keys, deleted=deleted)
     return deleted

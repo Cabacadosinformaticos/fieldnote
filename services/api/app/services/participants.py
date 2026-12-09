@@ -30,6 +30,8 @@ from app.security.audit import record
 PERSONAL_CODE_DAYS = 7
 
 _ALIAS_PATTERN = re.compile(r"^P-(\d+)$")
+_REMOVABLE_STATUSES = frozenset({ParticipantStatus.ACTIVE, ParticipantStatus.WITHDRAWN})
+_INVITABLE_STATUSES = frozenset({ParticipantStatus.ACTIVE, ParticipantStatus.WITHDRAWN})
 
 
 def get_participant(
@@ -183,6 +185,12 @@ def issue_personal_code(
     session: Session, participant: Participant, actor: UserAccount
 ) -> tuple[InviteCode, str]:
     """Replace every unused personal code of the participant with a new 7-day one."""
+    if participant.status not in _INVITABLE_STATUSES:
+        raise ApiError(
+            409,
+            "participant_not_invitable",
+            "A personal invite code can only be issued to an active or withdrawn participant.",
+        )
     session.execute(
         sa_delete(InviteCode).where(
             InviteCode.kind == InviteCodeKind.PERSONAL,
@@ -254,6 +262,20 @@ def add_participant(
 def remove_participant(
     session: Session, participant: Participant, actor: UserAccount
 ) -> Participant:
+    # A pending entry has not been admitted yet; declining it frees the invite code slot too.
+    if participant.status == ParticipantStatus.PENDING_APPROVAL:
+        raise ApiError(
+            409,
+            "use_decline_for_pending",
+            "A pending participant must be approved or declined instead of removed.",
+        )
+    # Never overwrite erasure_scheduled (would cancel the 7-day erasure) or terminal states.
+    if participant.status not in _REMOVABLE_STATUSES:
+        raise ApiError(
+            409,
+            "participant_not_removable",
+            "The participant cannot be removed in their current state.",
+        )
     participant.status = ParticipantStatus.REMOVED
     session.execute(
         sa_delete(Prompt).where(

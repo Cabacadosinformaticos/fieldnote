@@ -645,3 +645,239 @@ def test_mark_done_sets_the_status_the_administrator_and_the_counts(
         )
         is None
     )
+
+
+def test_create_request_refuses_pending_approval_and_declined_participants(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    owner = make_user(email="owner@example.org")
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    payload = {"received_at": datetime.now(UTC).isoformat()}
+
+    for index, status in enumerate((ParticipantStatus.PENDING_APPROVAL, ParticipantStatus.DECLINED)):
+        participant = make_participant(study, alias=f"P-7{index}")
+        participant.status = status
+        session.commit()
+
+        response = client.post(
+            _url(study, participant), headers=bearer_headers(owner), json=payload
+        )
+        assert response.status_code == 409, response.text
+        assert response.json()["error"]["code"] == "erasure_not_applicable"
+
+
+def test_list_pending_excludes_hidden_participants_from_study_counts(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Counts study")
+    owner = make_user(email="owner@example.org")
+    admin = _admin(make_user)
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+
+    target = make_participant(study, alias="P-01")
+    withdrawn = make_participant(study, alias="P-02")
+    withdrawn.status = ParticipantStatus.WITHDRAWN
+    removed = make_participant(study, alias="P-03")
+    removed.status = ParticipantStatus.REMOVED
+    erasing = make_participant(study, alias="P-04")
+    erasing.status = ParticipantStatus.ERASURE_SCHEDULED
+    pending = make_participant(study, alias="P-05")
+    pending.status = ParticipantStatus.PENDING_APPROVAL
+    declined = make_participant(study, alias="P-06")
+    declined.status = ParticipantStatus.DECLINED
+    session.commit()
+
+    for index, participant in enumerate((target, withdrawn, removed, erasing, pending, declined)):
+        _entry(session, participant, key=f"{index:064x}")
+
+    created = client.post(
+        _url(study, target),
+        headers=bearer_headers(owner),
+        json={"received_at": datetime.now(UTC).isoformat()},
+    )
+    assert created.status_code == 201
+
+    listing = client.get(f"{API}/admin/erasure-requests", headers=bearer_headers(admin))
+    assert listing.status_code == 200, listing.text
+    row = listing.json()[0]
+    assert row["counts"]["study_participants"] == 3
+    assert row["counts"]["study_entries"] == 3
+
+
+def test_app_erasure_links_pending_team_request_and_job_closes_it(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    monkeypatch,
+) -> None:
+    study = make_study()
+    owner = make_user(email="owner@example.org")
+    admin = _admin(make_user)
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    participant = make_participant(study, device_token="app-token", alias="P-40")
+    _entry(session, participant)
+    _no_files(monkeypatch)
+
+    created = client.post(
+        _url(study, participant),
+        headers=bearer_headers(owner),
+        json={"received_at": datetime.now(UTC).isoformat()},
+    )
+    assert created.status_code == 201
+    request_id = uuid.UUID(created.json()["id"])
+    participant_id = participant.id
+
+    scheduled = client.post(
+        f"{API}/participation/me/erasure",
+        headers={"Authorization": "Device app-token"},
+        json={"confirmation": "APAGAR"},
+    )
+    assert scheduled.status_code == 200, scheduled.text
+
+    linked_audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "erasure_request_linked",
+            AuditLog.target == str(participant_id),
+        )
+    )
+    assert linked_audit is not None
+    assert linked_audit.details is not None
+    assert linked_audit.details["request_id"] == str(request_id)
+
+    listing = client.get(f"{API}/admin/erasure-requests", headers=bearer_headers(admin))
+    assert listing.status_code == 200
+    rows = listing.json()
+    assert len(rows) == 1
+    assert rows[0]["id"] == str(request_id)
+    assert rows[0]["erasure_due_at"] is not None
+
+    # Admin cannot bring forward an app-scheduled erasure; the job closes the request when due.
+    refused = _erase(client, admin, bearer_headers(admin), participant_id)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "erasure_scheduled"
+
+    participant.erasure_due_at = datetime.now(UTC) - timedelta(minutes=1)
+    session.commit()
+    assert run_once(session) == 1
+
+    session.expire_all()
+    stored = session.get(ErasureRequest, request_id)
+    assert stored is not None
+    assert stored.status == "done"
+    assert stored.done_by is None
+    assert stored.entries == 1
+    assert stored.files == 0
+
+
+def test_cancelling_app_erasure_keeps_team_request_pending_and_executable(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    monkeypatch,
+) -> None:
+    study = make_study()
+    owner = make_user(email="owner@example.org")
+    admin = _admin(make_user)
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    participant = make_participant(study, device_token="cancel-token", alias="P-41")
+    _no_files(monkeypatch)
+
+    created = client.post(
+        _url(study, participant),
+        headers=bearer_headers(owner),
+        json={"received_at": datetime.now(UTC).isoformat()},
+    )
+    assert created.status_code == 201
+    request_id = uuid.UUID(created.json()["id"])
+
+    assert (
+        client.post(
+            f"{API}/participation/me/erasure",
+            headers={"Authorization": "Device cancel-token"},
+            json={"confirmation": "APAGAR"},
+        ).status_code
+        == 200
+    )
+    cancelled = client.post(
+        f"{API}/participation/me/erasure/cancel",
+        headers={"Authorization": "Device cancel-token"},
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "active"
+
+    listing = client.get(f"{API}/admin/erasure-requests", headers=bearer_headers(admin))
+    assert listing.status_code == 200
+    rows = listing.json()
+    assert len(rows) == 1
+    assert rows[0]["id"] == str(request_id)
+    assert rows[0]["erasure_due_at"] is None
+
+    erased = _erase(client, admin, bearer_headers(admin), participant.id)
+    assert erased.status_code == 200, erased.text
+    session.expire_all()
+    stored = session.get(ErasureRequest, request_id)
+    assert stored is not None
+    assert stored.status == "done"
+    assert stored.done_by == admin.id
+
+
+def test_list_pending_keeps_request_when_participant_row_is_missing(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Orphan request study")
+    owner = make_user(email="owner@example.org")
+    admin = _admin(make_user)
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    participant = make_participant(study, alias="P-42")
+    created = client.post(
+        _url(study, participant),
+        headers=bearer_headers(owner),
+        json={"received_at": datetime.now(UTC).isoformat()},
+    )
+    assert created.status_code == 201
+    request_id = created.json()["id"]
+
+    # Simulate the window after the DB rows were erased while S3 deletion is waiting for retry.
+    session.delete(participant)
+    session.commit()
+
+    listing = client.get(f"{API}/admin/erasure-requests", headers=bearer_headers(admin))
+    assert listing.status_code == 200, listing.text
+    rows = listing.json()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == request_id
+    assert row["participant_id"] is None
+    assert row["participant_alias"] == "P-42"
+    assert row["alias"] == "P-42"
+    assert row["study_title"] == "Orphan request study"
+    assert row["counts"] == {
+        "entries": 0,
+        "files": 0,
+        "entry_types": {},
+        "has_identity": False,
+        "study_participants": 0,
+        "study_entries": 0,
+    }

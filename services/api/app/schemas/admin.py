@@ -123,7 +123,7 @@ class CompletedErasureOut(BaseModel):
 class ErasureListOut(BaseModel):
     scheduled: list[ScheduledErasureOut]
     completed: list[CompletedErasureOut]
-    next_cursor: int | None = None
+    next_cursor: str | None = None
 
 
 class ErasureConfirmRequest(BaseModel):

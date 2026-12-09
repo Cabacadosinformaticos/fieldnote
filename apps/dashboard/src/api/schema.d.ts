@@ -2423,7 +2423,7 @@ export interface components {
             /** Completed */
             completed: components["schemas"]["CompletedErasureOut"][];
             /** Next Cursor */
-            next_cursor?: number | null;
+            next_cursor?: string | null;
             /** Scheduled */
             scheduled: components["schemas"]["ScheduledErasureOut"][];
         };
@@ -3082,6 +3082,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Erasure Due At */
+            erasure_due_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4751,7 +4753,7 @@ export interface operations {
     list_erasures_api_v1_admin_erasures_get: {
         parameters: {
             query?: {
-                cursor?: number | null;
+                cursor?: string | null;
                 limit?: number;
             };
             header?: never;

@@ -933,7 +933,8 @@ def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
 
     assert response.status_code == 200
     by_id = {row["id"]: row for row in response.json()}
-    assert set(by_id) == {str(diary.id), str(closed.id)}
+    assert set(by_id) == {str(diary.id)}
+    assert str(closed.id) not in by_id
     row = by_id[str(diary.id)]
     assert row["title"] == "Diary"
     assert row["instructions"] == "Record what happened."
@@ -943,9 +944,6 @@ def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
     assert row["allow_free_entries"] is True
     assert row["max_free_entries_per_day"] == 2
     assert row["free_entries_used_today"] == 1
-    assert by_id[str(closed.id)]["allow_free_entries"] is False
-    assert by_id[str(closed.id)]["max_free_entries_per_day"] is None
-    assert by_id[str(closed.id)]["free_entries_used_today"] == 0
 
 
 def test_activities_are_only_for_a_participant_that_can_record(
@@ -1304,7 +1302,7 @@ def test_erasure_request_and_cancel(
     wrong_word = client.post(
         ERASURE, headers=_device("erase-token"), json={"confirmation": "maybe"}
     )
-    assert wrong_word.status_code == 400
+    assert wrong_word.status_code == 422
     assert wrong_word.json()["error"]["code"] == "confirmation_required"
     session.refresh(participant)
     assert participant.status == ParticipantStatus.ACTIVE
@@ -1370,6 +1368,68 @@ def test_a_removed_participant_reads_the_state_and_can_still_erase(
     assert erased.status_code == 200
     assert erased.json()["status"] == "erasure_scheduled"
     assert erased.json()["status_before_erasure"] == "removed"
+
+
+def test_erasure_request_refuses_declined_and_allows_pending_approval(
+    client: TestClient, session: Session, make_study, make_participant
+) -> None:
+    study = make_study()
+    declined = _participant_with_token(session, make_participant, study, "declined-token")
+    declined.status = ParticipantStatus.DECLINED
+    pending = make_participant(study, device_token="pending-token", alias="P-02")
+    pending.status = ParticipantStatus.PENDING_APPROVAL
+    session.commit()
+
+    refused = client.post(
+        ERASURE, headers=_device("declined-token"), json={"confirmation": "APAGAR"}
+    )
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "erasure_not_applicable"
+    session.refresh(declined)
+    assert declined.status == ParticipantStatus.DECLINED
+
+    allowed = client.post(
+        ERASURE, headers=_device("pending-token"), json={"confirmation": "APAGAR"}
+    )
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["status"] == "erasure_scheduled"
+    assert allowed.json()["status_before_erasure"] == "pending_approval"
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        ParticipantStatus.WITHDRAWN,
+        ParticipantStatus.PENDING_APPROVAL,
+        ParticipantStatus.REMOVED,
+        ParticipantStatus.ERASURE_SCHEDULED,
+        ParticipantStatus.DECLINED,
+    ],
+)
+def test_prompt_events_refuse_inactive_participants(
+    client: TestClient,
+    session: Session,
+    make_study,
+    make_participant,
+    status: ParticipantStatus,
+) -> None:
+    study = make_study()
+    participant = _participant_with_token(session, make_participant, study, "inactive-event-token")
+    activity = _add_activity(session, study)
+    prompt = _add_prompt(session, participant, activity, status=PromptStatus.SENT)
+    participant.status = status
+    session.commit()
+
+    response = client.post(
+        PROMPT_EVENTS.format(prompt_id=prompt.id),
+        headers=_device("inactive-event-token"),
+        json={"shown_at": datetime.now(UTC).isoformat()},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "participant_not_active"
+    session.refresh(prompt)
+    assert prompt.shown_at is None
 
 
 def test_participant_routes_require_a_valid_device_token(client: TestClient) -> None:

@@ -10,11 +10,13 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.erasure_job import run_once
 from app.models import (
     AccountDeviceToken,
     AccountEmailCode,
     AccountParticipation,
     AuditLog,
+    ErasureRequest,
     Participant,
     ParticipantAccount,
     PoolInvitation,
@@ -27,7 +29,7 @@ from app.models.enums import (
 )
 from app.security import passwords
 from app.services import account as account_service
-from app.services import mail
+from app.services import erasure_requests, mail, storage
 
 BASE = "/api/v1/account"
 RECOVERY = f"{BASE}/recovery"
@@ -686,3 +688,55 @@ def test_mail_is_sent_through_smtp(monkeypatch: pytest.MonkeyPatch) -> None:
     assert captured["to"] == "person@example.org"
     assert "123456" in str(captured["body"])
     assert captured["server"][1] == mail.settings.smtp_port
+
+
+def test_account_deletion_with_erase_links_pending_team_request_for_the_job(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    study = make_study()
+    owner = make_user(email="owner@example.org")
+    participant = make_participant(study, device_token="acct-erase-phone", alias="P-09")
+    request = erasure_requests.create_request(
+        session,
+        study.id,
+        participant.id,
+        owner,
+        datetime.now(UTC) - timedelta(hours=1),
+    )
+
+    created = _create_recovery(client)
+    assert (
+        _confirm(client, created["account_token"], device_tokens=["acct-erase-phone"]).status_code
+        == 200
+    )
+
+    deleted = client.delete(
+        f"{BASE}?erase_study_data=true", headers=_account(created["account_token"])
+    )
+    assert deleted.status_code == 204
+
+    linked = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "erasure_request_linked",
+            AuditLog.target == str(participant.id),
+        )
+    )
+    assert linked is not None
+    assert linked.details is not None
+    assert linked.details["request_id"] == str(request.id)
+
+    monkeypatch.setattr(storage, "delete_participant_objects", lambda _pid: 0)
+    participant.erasure_due_at = datetime.now(UTC) - timedelta(minutes=1)
+    session.commit()
+    assert run_once(session) == 1
+
+    session.expire_all()
+    stored = session.get(ErasureRequest, request.id)
+    assert stored is not None
+    assert stored.status == "done"
+    assert stored.done_by is None

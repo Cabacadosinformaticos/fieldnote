@@ -39,4 +39,5 @@ class PendingErasureRequestOut(ErasureRequestSummaryOut):
     alias: str | None
     study_title: str
     requested_by_role: StudyRole | None
+    erasure_due_at: datetime | None = None
     counts: ErasureRequestCountsOut

@@ -1,8 +1,9 @@
 import json
 import uuid
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
+from botocore.stub import Stubber
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ from app.models import (
     Consent,
     Entry,
     ErasureFileDeletion,
+    ErasureRequest,
     MediaObject,
     Participant,
     ParticipantAccount,
@@ -28,6 +30,7 @@ from app.models.enums import (
     EntryType,
     ParticipantStatus,
     QuestionKind,
+    StudyStatus,
     UserRole,
 )
 from app.security import totp
@@ -784,3 +787,232 @@ def test_the_job_deletes_accounts_left_unconfirmed_for_24_hours(session: Session
         )
         == 1
     )
+
+
+def test_the_job_closes_expired_running_studies(session: Session, make_study) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    study = make_study(title="Past end date")
+    study.status = StudyStatus.RUNNING
+    study.ends_on = date(2026, 11, 15)
+    session.commit()
+
+    assert run_once(session, now=now) == 0
+
+    session.expire_all()
+    assert study.status == StudyStatus.CLOSED
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "study_closed",
+            AuditLog.target == str(study.id),
+        )
+    )
+    assert audit is not None
+    assert audit.actor_type == AuditActorType.SYSTEM
+    assert audit.details == {"study_id": str(study.id), "reason": "ends_on_passed"}
+
+
+def test_partial_s3_delete_failure_returns_502_and_keeps_pending_row_for_retry(
+    client: TestClient,
+    session: Session,
+    admin,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    participant, entry, media, _ = _seed(session, study, make_participant, alias="P-55")
+    participant_id = participant.id
+    entry_id, media_id = entry.id, media.id
+    prefix = f"entries/{participant_id}/"
+    key_ok = f"{prefix}{entry_id}/ok.jpg"
+    key_failed = f"{prefix}{entry_id}/stuck.jpg"
+    s3_client = storage._client(settings.s3_endpoint)
+
+    # Stub the real S3 client without monkeypatching delete_participant_objects.
+    with Stubber(s3_client) as stubber:
+        stubber.add_response(
+            "list_objects_v2",
+            {
+                "IsTruncated": False,
+                "Contents": [{"Key": key_ok}, {"Key": key_failed}],
+            },
+            {"Bucket": settings.s3_bucket, "Prefix": prefix},
+        )
+        stubber.add_response(
+            "delete_objects",
+            {
+                "Errors": [
+                    {
+                        "Key": key_failed,
+                        "Code": "InternalError",
+                        "Message": "storage timeout",
+                    }
+                ]
+            },
+            {
+                "Bucket": settings.s3_bucket,
+                "Delete": {
+                    "Objects": [{"Key": key_ok}, {"Key": key_failed}],
+                    "Quiet": True,
+                },
+            },
+        )
+
+        response = _erase(client, admin, bearer_headers(admin), participant_id, _code(admin))
+        stubber.assert_no_pending_responses()
+
+    assert response.status_code == 502, response.text
+    assert response.json()["error"]["code"] == "storage_error"
+
+    session.expire_all()
+    assert session.get(Participant, participant_id) is None
+    assert session.get(Entry, entry_id) is None
+    assert session.get(MediaObject, media_id) is None
+    assert session.get(ErasureFileDeletion, participant_id) is not None
+    assert (
+        session.scalar(
+            select(AuditLog.id).where(
+                AuditLog.action == "participant_erased",
+                AuditLog.target == str(participant_id),
+            )
+        )
+        is None
+    )
+
+    with Stubber(s3_client) as stubber:
+        stubber.add_response(
+            "list_objects_v2",
+            {"IsTruncated": False, "Contents": [{"Key": key_failed}]},
+            {"Bucket": settings.s3_bucket, "Prefix": prefix},
+        )
+        stubber.add_response(
+            "delete_objects",
+            {},
+            {
+                "Bucket": settings.s3_bucket,
+                "Delete": {"Objects": [{"Key": key_failed}], "Quiet": True},
+            },
+        )
+
+        assert run_once(session) == 1
+        stubber.assert_no_pending_responses()
+
+    session.expire_all()
+    assert session.get(ErasureFileDeletion, participant_id) is None
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "participant_erased",
+            AuditLog.target == str(participant_id),
+        )
+    )
+    assert audit is not None
+    assert audit.details == {"study_id": str(study.id), "entries": 1, "files": 1}
+
+
+def test_completed_erasures_pagination_merges_requests_and_audits_across_three_pages(
+    client: TestClient,
+    session: Session,
+    admin,
+    make_study,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Mixed history")
+    base = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    expected_ids: list[str] = []
+
+    # Create 7 interleaved erasures: 3 team requests (each with its matching participant_erased
+    # and erasure_request_done audit rows) and 4 standalone audit rows.
+    for index in range(7):
+        at = base + timedelta(hours=index)
+        participant_id = uuid.uuid4()
+        expected_ids.append(str(participant_id))
+        if index in (1, 3, 5):
+            request = ErasureRequest(
+                study_id=study.id,
+                participant_id=None,
+                participant_alias=f"P-{index:02d}",
+                entries=index,
+                files=1,
+                requested_by=admin.id,
+                received_at=at - timedelta(days=1),
+                created_at=at - timedelta(hours=1),
+                status="done",
+                done_at=at,
+                done_by=admin.id,
+            )
+            session.add(request)
+            session.flush()
+            session.add_all(
+                [
+                    AuditLog(
+                        actor_type=AuditActorType.USER,
+                        actor_id=admin.id,
+                        action="participant_erased",
+                        target=str(participant_id),
+                        details={
+                            "study_id": str(study.id),
+                            "alias": f"P-{index:02d}",
+                            "entries": index,
+                            "files": 1,
+                        },
+                        at=at,
+                    ),
+                    AuditLog(
+                        actor_type=AuditActorType.USER,
+                        actor_id=admin.id,
+                        action="erasure_request_done",
+                        target=str(participant_id),
+                        details={
+                            "request_id": str(request.id),
+                            "study_id": str(study.id),
+                            "entries": index,
+                            "files": 1,
+                        },
+                        at=at,
+                    ),
+                ]
+            )
+        else:
+            session.add(
+                AuditLog(
+                    actor_type=AuditActorType.SYSTEM,
+                    actor_id=None,
+                    action="participant_erased",
+                    target=str(participant_id),
+                    details={
+                        "study_id": str(study.id),
+                        "alias": f"S-{index:02d}",
+                        "entries": index,
+                        "files": 0,
+                    },
+                    at=at,
+                )
+            )
+    session.commit()
+
+    headers = bearer_headers(admin)
+    pages: list[list[dict]] = []
+    cursor: str | None = None
+    while True:
+        params: dict[str, object] = {"limit": 3}
+        if cursor is not None:
+            params["cursor"] = cursor
+        response = client.get(f"{ADMIN}/erasures", params=params, headers=headers)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        pages.append(body["completed"])
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert [len(page) for page in pages] == [3, 3, 1]
+    all_rows = [row for page in pages for row in page]
+    returned_ids = [row["participant_id"] for row in all_rows]
+    # Newest first, no duplicates, none missing, and linked audit rows never reappear.
+    assert returned_ids == list(reversed(expected_ids))
+    timestamps = [datetime.fromisoformat(row["at"]) for row in all_rows]
+    assert timestamps == sorted(timestamps, reverse=True)
+
+    invalid = client.get(f"{ADMIN}/erasures", params={"cursor": "not-valid"}, headers=headers)
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "invalid_cursor"

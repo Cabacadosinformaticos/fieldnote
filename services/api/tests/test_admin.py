@@ -22,6 +22,7 @@ from app.models import (
 from app.models.enums import (
     AuditActorType,
     EntryType,
+    ParticipantStatus,
     PromptStatus,
     StudyRole,
     StudyStatus,
@@ -507,6 +508,46 @@ def test_study_overview_lists_every_study_with_team_owner_and_counts(
     assert rows["Beta"]["participants"] == 1
     assert rows["Beta"]["entries"] == 0
     assert rows["Beta"]["owner_email"] is None
+
+
+def test_study_overview_excludes_hidden_participants_and_their_entries(
+    client: TestClient,
+    session: Session,
+    admin: UserAccount,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Visibility")
+    statuses = (
+        ParticipantStatus.ACTIVE,
+        ParticipantStatus.WITHDRAWN,
+        ParticipantStatus.REMOVED,
+        ParticipantStatus.ERASURE_SCHEDULED,
+        ParticipantStatus.PENDING_APPROVAL,
+        ParticipantStatus.DECLINED,
+    )
+    for index, status in enumerate(statuses):
+        participant = make_participant(study, alias=f"P-{index:02d}")
+        participant.status = status
+        session.add(
+            Entry(
+                participant_id=participant.id,
+                entry_type=EntryType.TEXT,
+                content_sha256=f"{index:064x}",
+                recorded_at=datetime.now(UTC),
+                body=f"entry-{status.value}",
+            )
+        )
+    session.commit()
+
+    response = client.get(f"{ADMIN}/studies", headers=bearer_headers(admin))
+
+    assert response.status_code == 200, response.text
+    row = next(item for item in response.json() if item["title"] == "Visibility")
+    assert row["participants"] == 3
+    assert row["active_participants"] == 1
+    assert row["entries"] == 3
 
 
 def test_study_overview_is_admin_only(

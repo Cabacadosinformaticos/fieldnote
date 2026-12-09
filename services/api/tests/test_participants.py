@@ -460,3 +460,109 @@ def test_a_participant_shows_the_invitation_state_until_the_invitation_is_accept
     session.add(Consent(participant_id=participant_id, version="1"))
     session.commit()
     assert invite_state() is None
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_status", "expected_code"),
+    [
+        (ParticipantStatus.ACTIVE, 204, None),
+        (ParticipantStatus.WITHDRAWN, 204, None),
+        (ParticipantStatus.PENDING_APPROVAL, 409, "use_decline_for_pending"),
+        (ParticipantStatus.ERASURE_SCHEDULED, 409, "participant_not_removable"),
+        (ParticipantStatus.REMOVED, 409, "participant_not_removable"),
+        (ParticipantStatus.DECLINED, 409, "participant_not_removable"),
+    ],
+)
+def test_remove_participant_checks_status(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    status: ParticipantStatus,
+    expected_status: int,
+    expected_code: str | None,
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study, alias="P-30")
+    participant.status = status
+    if status == ParticipantStatus.ERASURE_SCHEDULED:
+        participant.erasure_due_at = datetime.now(UTC) + timedelta(days=7)
+    session.commit()
+
+    response = client.post(_url(study, f"/{participant.id}/remove"), headers=bearer_headers(user))
+
+    assert response.status_code == expected_status, response.text
+    session.expire_all()
+    refreshed = session.get(Participant, participant.id)
+    assert refreshed is not None
+    audits = session.scalars(
+        select(AuditLog).where(
+            AuditLog.target == str(participant.id),
+            AuditLog.action == "participant_removed",
+        )
+    ).all()
+    if expected_code is None:
+        assert refreshed.status == ParticipantStatus.REMOVED
+        assert len(audits) == 1
+    else:
+        assert response.json()["error"]["code"] == expected_code
+        assert refreshed.status == status
+        assert audits == []
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_status", "expected_code"),
+    [
+        (ParticipantStatus.ACTIVE, 201, None),
+        (ParticipantStatus.WITHDRAWN, 201, None),
+        (ParticipantStatus.PENDING_APPROVAL, 409, "participant_not_invitable"),
+        (ParticipantStatus.ERASURE_SCHEDULED, 409, "participant_not_invitable"),
+        (ParticipantStatus.REMOVED, 409, "participant_not_invitable"),
+        (ParticipantStatus.DECLINED, 409, "participant_not_invitable"),
+    ],
+)
+def test_issue_personal_code_checks_status(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    status: ParticipantStatus,
+    expected_status: int,
+    expected_code: str | None,
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study, alias="P-31")
+    participant.status = status
+    session.commit()
+
+    response = client.post(
+        _url(study, f"/{participant.id}/invite-code"), headers=bearer_headers(user)
+    )
+
+    assert response.status_code == expected_status, response.text
+    session.expire_all()
+    audits = session.scalars(
+        select(AuditLog).where(
+            AuditLog.target == str(participant.id),
+            AuditLog.action == "participant_invite_issued",
+        )
+    ).all()
+    invite_rows = session.scalars(
+        select(InviteCode).where(InviteCode.participant_id == participant.id)
+    ).all()
+    if expected_code is None:
+        assert codes.is_personal_code(response.json()["code"])
+        assert len(audits) == 1
+        assert len(invite_rows) == 1
+    else:
+        assert response.json()["error"]["code"] == expected_code
+        assert audits == []
+        assert invite_rows == []

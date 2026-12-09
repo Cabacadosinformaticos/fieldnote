@@ -235,7 +235,7 @@ def pool_overview(session: SessionDep, _admin: AdminUser) -> AdminPoolOverviewOu
 def list_erasures(
     session: SessionDep,
     _admin: AdminUser,
-    cursor: Annotated[int | None, Query(ge=1)] = None,
+    cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> ErasureListOut:
     """FR-44, FR-85: erasures scheduled from the app (read only) and those already run."""

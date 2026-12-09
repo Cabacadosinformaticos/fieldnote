@@ -11,10 +11,12 @@ Staged uploads (media rows with no entry yet) do not cascade from the participan
 deleted explicitly by the ``entries/{participant_id}/`` key prefix.
 """
 
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
@@ -24,9 +26,15 @@ from app.models.enums import ParticipantStatus
 from app.security.audit import record
 from app.services import erasure_requests, storage
 
+logger = logging.getLogger(__name__)
+
 ERASED_ACTION = "participant_erased"
 PARTICIPANT_NOT_FOUND = "The participant does not exist."
 ERASURE_SCHEDULED = "An erasure started in the app cannot be brought forward."
+STORAGE_ERROR = (
+    "The database records were erased, but some stored files could not be deleted yet; "
+    "the erasure job will retry."
+)
 
 
 @dataclass(frozen=True)
@@ -180,7 +188,12 @@ def erase_participant_now(
         raise ApiError(404, "participant_not_found", PARTICIPANT_NOT_FOUND)
     if participant.status == ParticipantStatus.ERASURE_SCHEDULED:
         raise ApiError(409, "erasure_scheduled", ERASURE_SCHEDULED)
-    result = erase_participant(session, participant, actor=actor)
+    try:
+        result = erase_participant(session, participant, actor=actor)
+    except (storage.StorageDeleteError, BotoCoreError, ClientError):
+        # The DB rows are already committed as deleted and ErasureFileDeletion stays for the job.
+        logger.exception("storage failure while erasing participant %s", participant_id)
+        raise ApiError(502, "storage_error", STORAGE_ERROR) from None
     if result is None:
         raise ApiError(404, "participant_not_found", PARTICIPANT_NOT_FOUND)
     return result

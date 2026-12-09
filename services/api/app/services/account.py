@@ -47,7 +47,7 @@ from app.models.enums import (
 )
 from app.security import codes, passwords
 from app.security.audit import record
-from app.services import mail
+from app.services import erasure_requests, mail
 
 RECOVERY_CODE_LENGTH = 16
 RECOVERY_GROUP_SIZE = 4
@@ -816,6 +816,7 @@ def _schedule_erasure(session: Session, participant: Participant, now: datetime)
         target=str(participant.id),
         details={"due_at": due.isoformat()},
     )
+    erasure_requests.link_scheduled_erasure(session, participant)
 
 
 def delete_account(

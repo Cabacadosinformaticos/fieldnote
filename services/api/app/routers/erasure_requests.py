@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.errors import ApiError
 from app.models import ErasureRequest, Participant, Study, UserAccount
-from app.models.enums import StudyRole
+from app.models.enums import ParticipantStatus, StudyRole
 from app.schemas.erasure_requests import (
     ErasureRequestCountsOut,
     ErasureRequestCreate,
@@ -128,16 +128,30 @@ def list_pending_erasure_requests(
         PendingErasureRequestOut(
             id=item.request.id,
             status=item.request.status,
-            participant_id=item.participant.id,
+            participant_id=(
+                item.participant.id
+                if item.participant is not None
+                else item.request.participant_id
+            ),
             participant_alias=item.request.participant_alias,
-            study_id=item.study.id,
+            study_id=item.study.id if item.study is not None else item.request.study_id,
             requested_by=item.request.requested_by,
             requested_by_name=item.requested_by_name,
             received_at=item.request.received_at,
             created_at=item.request.created_at,
-            alias=item.participant.alias,
-            study_title=item.study.title,
+            alias=(
+                item.participant.alias
+                if item.participant is not None and item.participant.alias is not None
+                else item.request.participant_alias
+            ),
+            study_title=item.study.title if item.study is not None else "",
             requested_by_role=item.requested_by_role,
+            erasure_due_at=(
+                item.participant.erasure_due_at
+                if item.participant is not None
+                and item.participant.status == ParticipantStatus.ERASURE_SCHEDULED
+                else None
+            ),
             counts=ErasureRequestCountsOut(
                 entries=item.counts.entries,
                 files=item.counts.files,

@@ -45,6 +45,7 @@ from app.models.enums import (
 from app.security import codes
 from app.security.audit import record
 from app.services import account as account_service
+from app.services import erasure_requests
 from app.services.entries_upload import free_entries_used_today
 
 # Deprecated: kept for tests that still import it; use consent_version_label(study).
@@ -821,9 +822,15 @@ def return_to_study(session: Session, participant: Participant) -> Participant:
 def request_erasure(session: Session, participant: Participant, confirmation: str) -> Participant:
     if participant.status == ParticipantStatus.ERASURE_SCHEDULED:
         raise ApiError(409, "erasure_already_scheduled", "An erasure is already scheduled.")
+    if participant.status == ParticipantStatus.DECLINED:
+        raise ApiError(
+            409,
+            "erasure_not_applicable",
+            "A declined entry keeps no data to erase.",
+        )
     if confirmation.strip().upper() not in CONFIRMATION_WORDS:
         raise ApiError(
-            400, "confirmation_required", "Type the confirmation word to erase the data."
+            422, "confirmation_required", "Type the confirmation word to erase the data."
         )
     now = datetime.now(UTC)
     due = now + ERASURE_DELAY
@@ -844,6 +851,7 @@ def request_erasure(session: Session, participant: Participant, confirmation: st
         target=str(participant.id),
         details={"due_at": due.isoformat()},
     )
+    erasure_requests.link_scheduled_erasure(session, participant)
     session.commit()
     return participant
 
@@ -884,6 +892,12 @@ def report_prompt_events(
     opened_at: datetime | None,
 ) -> None:
     """Store the first shown and opened times of a prompt of this participant (FR-19)."""
+    if participant.status != ParticipantStatus.ACTIVE:
+        raise ApiError(
+            403,
+            "participant_not_active",
+            "Only an active participant can report prompt events.",
+        )
     prompt = session.scalar(
         select(Prompt).where(
             Prompt.id == prompt_id,
@@ -945,7 +959,10 @@ def free_entry_activities(session: Session, participant: Participant) -> list[Fr
     now = datetime.now(UTC)
     activities = session.scalars(
         select(Activity)
-        .where(Activity.study_id == participant.study_id)
+        .where(
+            Activity.study_id == participant.study_id,
+            Activity.allow_free_entries.is_(True),
+        )
         .order_by(Activity.title, Activity.id)
     )
     return [

@@ -2322,7 +2322,7 @@
           "next_cursor": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -4099,6 +4099,18 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "erasure_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erasure Due At"
           },
           "id": {
             "format": "uuid",
@@ -8406,8 +8418,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "minimum": 1,
-                  "type": "integer"
+                  "type": "string"
                 },
                 {
                   "type": "null"
