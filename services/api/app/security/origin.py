@@ -108,6 +108,11 @@ def _address(request: Request) -> str | None:
     return request.client.host if request.client is not None else None
 
 
+def client_address(request: Request) -> str | None:
+    """Client IP seen behind Traefik, for rate limits and audit callers."""
+    return _address(request)
+
+
 def _browser(user_agent: str) -> str | None:
     for markers, name in _BROWSERS:
         if any(marker in user_agent for marker in markers):

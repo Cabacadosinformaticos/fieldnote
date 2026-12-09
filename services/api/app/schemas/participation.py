@@ -134,6 +134,17 @@ class ApprovalStatusOut(BaseModel):
     decided_at: datetime | None
 
 
+class AcceptedConsentOut(BaseModel):
+    """The consent text and version accepted by the participant."""
+
+    study_id: uuid.UUID
+    study_title: str
+    version: str
+    accepted_at: datetime
+    text: str | None
+    is_snapshot: bool
+
+
 class AvailabilityIntervalIn(BaseModel):
     start_time: time
     end_time: time

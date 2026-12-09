@@ -577,6 +577,91 @@ def test_production_refuses_a_missing_or_malformed_email_encryption_key() -> Non
         account_service.AccountSettings(account_email_encryption_key="not-base64")
 
 
+def test_production_refuses_default_lookup_and_encryption_keys() -> None:
+    valid_encryption_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
+    with pytest.raises(ValidationError, match="FIELDNOTE_ACCOUNT_RECOVERY_LOOKUP_KEY"):
+        account_service.AccountSettings(
+            environment="production",
+            account_email_lookup_key="prod-email-lookup-key",
+            account_email_encryption_key=valid_encryption_key,
+        )
+
+    with pytest.raises(ValidationError, match="FIELDNOTE_ACCOUNT_EMAIL_LOOKUP_KEY"):
+        account_service.AccountSettings(
+            environment="production",
+            account_recovery_lookup_key="prod-recovery-lookup-key",
+            account_email_encryption_key=valid_encryption_key,
+        )
+
+    with pytest.raises(ValidationError, match="FIELDNOTE_ACCOUNT_EMAIL_ENCRYPTION_KEY"):
+        account_service.AccountSettings(
+            environment="production",
+            account_recovery_lookup_key="prod-recovery-lookup-key",
+            account_email_lookup_key="prod-email-lookup-key",
+            account_email_encryption_key=account_service._DEVELOPMENT_EMAIL_ENCRYPTION_KEY,
+        )
+
+    configured = account_service.AccountSettings(
+        environment="production",
+        account_recovery_lookup_key="prod-recovery-lookup-key",
+        account_email_lookup_key="prod-email-lookup-key",
+        account_email_encryption_key=valid_encryption_key,
+    )
+    assert configured.account_recovery_lookup_key == "prod-recovery-lookup-key"
+    assert configured.account_email_lookup_key == "prod-email-lookup-key"
+
+
+def test_restore_on_second_phone_revokes_previous_account_tokens(
+    client: TestClient, session: Session
+) -> None:
+    created = _create_recovery(client)
+    first_token = created["account_token"]
+    assert _confirm(client, first_token).status_code == 200
+    assert client.get(ME, headers=_account(first_token)).status_code == 200
+
+    restored = client.post(SIGN_IN, json={"code": created["recovery_code"]})
+    assert restored.status_code == 200, restored.text
+    second_token = restored.json()["account_token"]
+    assert second_token != first_token
+
+    stale = client.get(ME, headers=_account(first_token))
+    assert stale.status_code == 401
+    assert stale.json()["error"]["code"] == "invalid_account_token"
+    assert client.get(ME, headers=_account(second_token)).status_code == 200
+
+    tokens = list(session.scalars(select(AccountDeviceToken)))
+    assert len(tokens) == 2
+    assert sum(1 for row in tokens if row.revoked_at is not None) == 1
+
+
+def test_account_rate_limit_uses_forwarded_ip_address(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(account_service.settings, "account_max_failures_per_ip", 2)
+    ip_a = {"X-Forwarded-For": "198.51.100.81"}
+    ip_b = {"X-Forwarded-For": "198.51.100.82"}
+
+    for _ in range(2):
+        response = client.post(
+            SIGN_IN, json={"code": "AAAA-BBBB-CCCC-DDDD"}, headers=ip_a
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(SIGN_IN, json={"code": "AAAA-BBBB-CCCC-DDDD"}, headers=ip_a)
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_attempts"
+
+    # Another client behind the same proxy peer still gets 401, not 429.
+    other = client.post(SIGN_IN, json={"code": "AAAA-BBBB-CCCC-DDDD"}, headers=ip_b)
+    assert other.status_code == 401
+
+    # Without X-Forwarded-For, requests fall back to the peer address.
+    for _ in range(2):
+        assert client.post(SIGN_IN, json={"code": "AAAA-BBBB-CCCC-DDDD"}).status_code == 401
+    assert client.post(SIGN_IN, json={"code": "AAAA-BBBB-CCCC-DDDD"}).status_code == 429
+
+
 def test_mail_is_sent_through_smtp(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
 

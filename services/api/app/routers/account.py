@@ -34,6 +34,7 @@ from app.schemas.account import (
 from app.schemas.participation import StudySummaryOut
 from app.schemas.pool import PoolMemberOut
 from app.security import codes
+from app.security.origin import client_address
 from app.services import account as service
 from app.services import participation as participation_service
 
@@ -93,7 +94,7 @@ OptionalAccountDep = Annotated[AccountAuth | None, Depends(optional_account)]
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return client_address(request) or "unknown"
 
 
 def _study_summary(session: Session, study: Study) -> StudySummaryOut:

@@ -51,3 +51,10 @@ def test_an_absent_header_uses_the_peer() -> None:
 
 def test_a_missing_peer_gives_no_address() -> None:
     assert origin._address(_request(client=None)) is None
+
+
+def test_public_client_address_matches_forwarded_or_peer() -> None:
+    assert origin.client_address(_request("192.0.2.55")) == "192.0.2.55"
+    assert origin.client_address(_request("203.0.113.1, 198.51.100.7")) == "198.51.100.7"
+    assert origin.client_address(_request()) == "10.0.0.1"
+    assert origin.client_address(_request(client=None)) is None

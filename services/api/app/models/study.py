@@ -55,6 +55,9 @@ class Study(Base):
     )
     device_salt: Mapped[bytes] = mapped_column(LargeBinary(32))
     consent_text: Mapped[str | None] = mapped_column(Text)
+    consent_version: Mapped[int] = mapped_column(
+        Integer, server_default=sa_text("1"), default=1
+    )
 
 
 class StudyMember(Base):

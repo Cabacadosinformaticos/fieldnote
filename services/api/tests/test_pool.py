@@ -358,6 +358,8 @@ def test_a_member_sees_the_invitation_and_accepts_it_as_a_new_participant(
     assert session.scalar(select(ParticipantIdentity)) is None
     consent = session.scalar(select(Consent).where(Consent.participant_id == participant.id))
     assert consent is not None
+    assert consent.version == "1.0"
+    assert consent.text == "Texto de consentimento do Diário de Lisboa."
 
     stored = session.get(PoolInvitation, uuid.UUID(invitation_id))
     assert stored is not None
@@ -703,3 +705,49 @@ def test_a_closed_study_cannot_send_invitations(
     assert response.json()["error"]["code"] == "study_closed"
     assert session.scalar(select(func.count()).select_from(PoolInvitation)) == 0
     assert isinstance(researcher, UserAccount)
+
+
+def test_pool_invitation_rejects_stale_consent_version_and_stores_updated_snapshot(
+    client: TestClient, session: Session, make_study, make_user, bearer_headers
+) -> None:
+    study = make_study(title="Pool consent")
+    study.consent_text = "Versão 1"
+    session.commit()
+    researcher = _add_researcher(session, study, make_user)
+    members = [_add_member(session) for _ in range(5)]
+    _, credential = members[0]
+
+    assert _send(client, study, {}, bearer_headers(researcher)).status_code == 201
+    invitation_id = client.get(f"{BASE}/invitations", headers=_pool(credential)).json()[0]["id"]
+
+    # Researcher edits consent text; study moves to version 2.0.
+    updated = client.patch(
+        f"/api/v1/studies/{study.id}",
+        headers=bearer_headers(researcher),
+        json={"consent_text": "Versão 2 revista"},
+    )
+    assert updated.status_code == 200
+
+    stale = client.post(
+        f"{BASE}/invitations/{invitation_id}/accept",
+        json={"consent_version": "1.0", "locale": "pt"},
+        headers=_pool(credential),
+    )
+    assert stale.status_code == 409
+    assert stale.json()["error"]["code"] == "consent_version_changed"
+    assert session.scalar(select(func.count()).select_from(Participant)) == 0
+
+    refetched = client.get(f"{BASE}/invitations/{invitation_id}", headers=_pool(credential))
+    assert refetched.status_code == 200
+    assert refetched.json()["consent_version"] == "2.0"
+
+    accepted = client.post(
+        f"{BASE}/invitations/{invitation_id}/accept",
+        json={"consent_version": "2.0", "locale": "pt"},
+        headers=_pool(credential),
+    )
+    assert accepted.status_code == 200, accepted.text
+    consent = session.scalar(select(Consent))
+    assert consent is not None
+    assert consent.version == "2.0"
+    assert consent.text == "Versão 2 revista"

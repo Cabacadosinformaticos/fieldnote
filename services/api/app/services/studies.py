@@ -39,7 +39,7 @@ from app.schemas.studies import (
     validate_question,
 )
 from app.security.audit import record
-from app.services.participation import CONSENT_VERSION
+from app.services.participation import consent_version_label
 
 STUDY_NOT_FOUND = "The study does not exist."
 STUDY_CLOSED = "A closed study cannot be changed."
@@ -279,14 +279,23 @@ def update_study(
     if validated.today_free_entry_display is None:
         raise ApiError(422, "validation_error", "Request validation failed.")
 
+    previous_consent = (study.consent_text or "").strip()
+    next_consent = (validated.consent_text or "").strip()
+    consent_changed = previous_consent != next_consent
+
     for field in merged:
         setattr(study, field, getattr(validated, field))
+    details: dict[str, object] = {"fields": sorted(changes)}
+    if consent_changed:
+        # Bump only on real text changes, ignoring whitespace-only edits.
+        study.consent_version = (study.consent_version or 1) + 1
+        details["consent_version"] = consent_version_label(study)
     record(
         session,
         user,
         "study_updated",
         target=str(study.id),
-        details={"fields": sorted(changes)},
+        details=details,
     )
     session.commit()
     return study
@@ -544,17 +553,18 @@ def reorder_questions(
 
 
 def consent_summary(session: Session, study_id: uuid.UUID) -> dict[str, object]:
-    get_study(session, study_id)
+    study = get_study(session, study_id)
+    version = consent_version_label(study)
     accepted = session.scalar(
         select(func.count(func.distinct(Consent.participant_id)))
         .join(Participant, Participant.id == Consent.participant_id)
         .where(
             Participant.study_id == study_id,
             Participant.status == ParticipantStatus.ACTIVE,
-            Consent.version == CONSENT_VERSION,
+            Consent.version == version,
         )
     )
-    return {"version": CONSENT_VERSION, "accepted": accepted or 0}
+    return {"version": version, "accepted": accepted or 0}
 
 
 def list_tags(session: Session, study_id: uuid.UUID) -> list[Tag]:

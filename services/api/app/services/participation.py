@@ -16,11 +16,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.errors import ApiError
 from app.models import (
+    AccountParticipation,
     Activity,
     Availability,
     Consent,
+    InviteAttempt,
     InviteCode,
     Participant,
     ParticipantAccount,
@@ -44,6 +47,7 @@ from app.security.audit import record
 from app.services import account as account_service
 from app.services.entries_upload import free_entries_used_today
 
+# Deprecated: kept for tests that still import it; use consent_version_label(study).
 CONSENT_VERSION = "1.0"
 ERASURE_DELAY = timedelta(days=7)
 # A phone clock can be off; a report outside this band is not believable and is clamped.
@@ -52,6 +56,8 @@ MAX_ANSWER_LENGTH = 300
 CONFIRMATION_WORDS = frozenset({"APAGAR", "ERASE"})
 
 GENERIC_CODE_MESSAGE = "The invite code is invalid or no longer available."
+_INVITE_ATTEMPT_IP_SALT = ":fieldnote-invite-attempt"
+_INVITE_ATTEMPT_PRUNE_AGE = timedelta(hours=1)
 
 _AVAILABILITY_STATUSES = frozenset(
     {ParticipantStatus.ACTIVE, ParticipantStatus.PENDING_APPROVAL, ParticipantStatus.WITHDRAWN}
@@ -104,6 +110,63 @@ class PreparedAnswer:
 
 def _invalid_code() -> ApiError:
     return ApiError(404, "invalid_code", GENERIC_CODE_MESSAGE)
+
+
+def consent_version_label(study: Study) -> str:
+    """Format the integer study consent version as the label shown to participants."""
+    version = study.consent_version if study.consent_version is not None else 1
+    return f"{version}.0"
+
+
+def check_consent_version(study: Study, presented_version: str) -> str:
+    """Refuse acceptance when the study consent text changed after the card was fetched."""
+    expected = consent_version_label(study)
+    if presented_version.strip() != expected:
+        raise ApiError(
+            409,
+            "consent_version_changed",
+            "The consent text changed; read it again.",
+        )
+    return expected
+
+
+def invite_attempt_ip_hash(client_ip: str) -> str:
+    """Hash the client IP with a fixed constant so the raw address is never stored."""
+    return hashlib.sha256((client_ip + _INVITE_ATTEMPT_IP_SALT).encode("utf-8")).hexdigest()
+
+
+def _check_invite_rate_limit(session: Session, client_ip: str | None, now: datetime) -> None:
+    if client_ip is None:
+        return
+    ip_hash = invite_attempt_ip_hash(client_ip)
+    cutoff = now - timedelta(seconds=settings.invite_attempt_window_seconds)
+    count = session.scalar(
+        select(func.count())
+        .select_from(InviteAttempt)
+        .where(
+            InviteAttempt.ip_hash == ip_hash,
+            InviteAttempt.created_at >= cutoff,
+        )
+    )
+    if (count or 0) >= settings.invite_attempt_limit:
+        raise ApiError(429, "too_many_attempts", "Too many attempts. Try again later.")
+
+
+def _record_failed_invite_attempt(
+    session: Session, client_ip: str | None, now: datetime
+) -> None:
+    if client_ip is None:
+        return
+    # Clear any pending changes and commit the failure row before raising 404, so the failed
+    # request does not roll the counter back.
+    session.rollback()
+    session.add(InviteAttempt(ip_hash=invite_attempt_ip_hash(client_ip), created_at=now))
+    prune_age = max(
+        _INVITE_ATTEMPT_PRUNE_AGE,
+        timedelta(seconds=settings.invite_attempt_window_seconds),
+    )
+    session.execute(delete(InviteAttempt).where(InviteAttempt.created_at < now - prune_age))
+    session.commit()
 
 
 def _aware(value: datetime) -> datetime:
@@ -222,6 +285,34 @@ def _match_device(session: Session, study_id: uuid.UUID, digest: str | None) -> 
     return participant if codes.same_hash(participant.device_hash, digest) else None
 
 
+def _match_account(
+    session: Session, study_id: uuid.UUID, account: ParticipantAccount | None
+) -> Participant | None:
+    if account is None:
+        return None
+    return session.scalar(
+        select(Participant)
+        .join(AccountParticipation, AccountParticipation.participant_id == Participant.id)
+        .where(
+            AccountParticipation.account_id == account.id,
+            AccountParticipation.study_id == study_id,
+        )
+    )
+
+
+def _match_existing(
+    session: Session,
+    study_id: uuid.UUID,
+    digest: str | None,
+    account: ParticipantAccount | None,
+) -> Participant | None:
+    """Match an existing participation by account first, then by device hash."""
+    matched = _match_account(session, study_id, account)
+    if matched is not None:
+        return matched
+    return _match_device(session, study_id, digest)
+
+
 def _next_alias(session: Session, study_id: uuid.UUID) -> str:
     """Aliases share the ``P-01`` form used when the team approves an entry."""
     aliases = {
@@ -329,8 +420,22 @@ def _store_answers(
             existing.answered_at = now
 
 
-def _add_consent(session: Session, participant: Participant, version: str, now: datetime) -> None:
-    session.add(Consent(participant_id=participant.id, version=version, accepted_at=now))
+def _add_consent(
+    session: Session,
+    participant: Participant,
+    study: Study,
+    presented_version: str,
+    now: datetime,
+) -> None:
+    version = check_consent_version(study, presented_version)
+    session.add(
+        Consent(
+            participant_id=participant.id,
+            version=version,
+            text=study.consent_text,
+            accepted_at=now,
+        )
+    )
 
 
 def _rotate_token(participant: Participant) -> str:
@@ -369,8 +474,11 @@ def _resume_participation(
         raise ApiError(409, "entry_declined", "The entry in this study was not accepted.")
 
     participant.locale = locale
-    if participant.device_hash is None and digest is not None:
-        participant.device_hash = digest
+    # Keep the device hash current when an account resumes on a new phone.
+    if digest is not None and participant.device_hash != digest:
+        other = _match_device(session, participant.study_id, digest)
+        if other is None or other.id == participant.id:
+            participant.device_hash = digest
 
     if participant.status == ParticipantStatus.WITHDRAWN:
         participant.status = ParticipantStatus.ACTIVE
@@ -388,14 +496,27 @@ def _resume_participation(
     return Acceptance("already_participating", raw, participant)
 
 
-def lookup_invitation(session: Session, raw_code: str, android_id: str | None) -> InvitationLookup:
-    code, study = _load_code(session, raw_code)
+def lookup_invitation(
+    session: Session,
+    raw_code: str,
+    android_id: str | None,
+    *,
+    account: ParticipantAccount | None = None,
+    client_ip: str | None = None,
+) -> InvitationLookup:
     now = datetime.now(UTC)
-    digest = compute_device_hash(study, android_id)
-    _check_code_available(session, code, study, now, check_limits=False)
-    existing = _match_device(session, study.id, digest)
-    if existing is None:
-        _check_code_available(session, code, study, now, check_limits=True)
+    _check_invite_rate_limit(session, client_ip, now)
+    try:
+        code, study = _load_code(session, raw_code)
+        digest = compute_device_hash(study, android_id)
+        _check_code_available(session, code, study, now, check_limits=False)
+        existing = _match_existing(session, study.id, digest, account)
+        if existing is None:
+            _check_code_available(session, code, study, now, check_limits=True)
+    except ApiError as exc:
+        if exc.code == "invalid_code":
+            _record_failed_invite_attempt(session, client_ip, now)
+        raise
     questions = list(
         session.scalars(
             select(StudyQuestion)
@@ -428,16 +549,17 @@ def _link_account(session: Session, account: ParticipantAccount | None, device_t
         account_service.link_in_session(session, account, [device_token])
 
 
-def accept_invitation(
+def _accept_invitation(
     session: Session,
     *,
+    now: datetime,
     raw_code: str,
     android_id: str | None,
     locale: Locale,
     consent_version: str,
     answers: list[tuple[uuid.UUID, str | list[str]]],
     presented_token: str | None,
-    account: ParticipantAccount | None = None,
+    account: ParticipantAccount | None,
 ) -> Acceptance:
     canonical = codes.normalize_code(raw_code)
     if canonical is None:
@@ -459,14 +581,13 @@ def accept_invitation(
     if code is None:
         raise _invalid_code()
 
-    now = datetime.now(UTC)
     digest = compute_device_hash(study, android_id)
 
     if code.kind == InviteCodeKind.PERSONAL:
         _check_code_available(session, code, study, now, check_limits=False)
 
-        # Any route answers a phone that is already in the study by the state of its row (FR-106).
-        matched = _match_device(session, study.id, digest)
+        # Any route answers an account or phone already in the study by the state of its row.
+        matched = _match_existing(session, study.id, digest, account)
         if matched is not None:
             return _resume_participation(session, matched, digest, presented_token, locale)
 
@@ -491,6 +612,7 @@ def accept_invitation(
             raise ApiError(409, "entry_declined", "The entry in this study was not accepted.")
 
         _require_confirmed_account(account)
+        check_consent_version(study, consent_version)
         prepared = _prepare_answers(session, study, answers)
         raw = _rotate_token(participant)
         participant.device_hash = digest
@@ -500,16 +622,16 @@ def accept_invitation(
         if participant.status == ParticipantStatus.WITHDRAWN:
             participant.status = ParticipantStatus.ACTIVE
         code.used_at = now
-        _add_consent(session, participant, consent_version, now)
+        _add_consent(session, participant, study, consent_version, now)
         _store_answers(session, participant, prepared, now)
         _link_account(session, account, raw)
         session.commit()
         return Acceptance("joined", raw, participant)
 
-    # Only a switched-off code is refused before the device check: a person already in the study
+    # Only a switched-off code is refused before the match check: a person already in the study
     # is not affected by the end date or the limits (FR-90).
     _check_code_available(session, code, study, now, check_limits=False)
-    matched = _match_device(session, study.id, digest)
+    matched = _match_existing(session, study.id, digest, account)
     if matched is not None:
         return _resume_participation(session, matched, digest, presented_token, locale)
 
@@ -521,6 +643,7 @@ def accept_invitation(
             "This study code requires a participant account.",
         )
     _require_confirmed_account(account)
+    check_consent_version(study, consent_version)
 
     prepared = _prepare_answers(session, study, answers)
     pending = bool(code.requires_approval)
@@ -539,7 +662,7 @@ def accept_invitation(
     session.add(participant)
     session.flush()
     code.uses = (code.uses or 0) + 1
-    _add_consent(session, participant, consent_version, now)
+    _add_consent(session, participant, study, consent_version, now)
     _store_answers(session, participant, prepared, now)
     record(
         session,
@@ -551,6 +674,38 @@ def accept_invitation(
     _link_account(session, account, raw)
     session.commit()
     return Acceptance("pending_approval" if pending else "joined", raw, participant)
+
+
+def accept_invitation(
+    session: Session,
+    *,
+    raw_code: str,
+    android_id: str | None,
+    locale: Locale,
+    consent_version: str,
+    answers: list[tuple[uuid.UUID, str | list[str]]],
+    presented_token: str | None,
+    account: ParticipantAccount | None = None,
+    client_ip: str | None = None,
+) -> Acceptance:
+    now = datetime.now(UTC)
+    _check_invite_rate_limit(session, client_ip, now)
+    try:
+        return _accept_invitation(
+            session,
+            now=now,
+            raw_code=raw_code,
+            android_id=android_id,
+            locale=locale,
+            consent_version=consent_version,
+            answers=answers,
+            presented_token=presented_token,
+            account=account,
+        )
+    except ApiError as exc:
+        if exc.code == "invalid_code":
+            _record_failed_invite_attempt(session, client_ip, now)
+        raise
 
 
 def get_study(session: Session, participant: Participant) -> Study:
@@ -565,6 +720,20 @@ def has_consent(session: Session, participant: Participant) -> bool:
         session.scalar(select(Consent.id).where(Consent.participant_id == participant.id).limit(1))
         is not None
     )
+
+
+def latest_consent(session: Session, participant: Participant) -> tuple[Study, Consent]:
+    """Return the participant's latest consent row along with its study."""
+    study = get_study(session, participant)
+    consent = session.scalar(
+        select(Consent)
+        .where(Consent.participant_id == participant.id)
+        .order_by(Consent.accepted_at.desc(), Consent.id.desc())
+        .limit(1)
+    )
+    if consent is None:
+        raise ApiError(404, "consent_not_found", "No accepted consent was recorded.")
+    return study, consent
 
 
 def _ensure_status(participant: Participant, allowed: frozenset[ParticipantStatus]) -> None:

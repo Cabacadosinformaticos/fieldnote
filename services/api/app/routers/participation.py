@@ -15,6 +15,7 @@ from app.models import Participant, Study
 from app.models.enums import ParticipantStatus
 from app.routers.account import AccountAuth, _resolve_account
 from app.schemas.participation import (
+    AcceptedConsentOut,
     ApprovalStatusOut,
     AvailabilityIntervalOut,
     AvailabilityOut,
@@ -36,6 +37,7 @@ from app.schemas.participation import (
     StudySummaryOut,
 )
 from app.security.deps import current_participant
+from app.security.origin import client_address
 from app.services import participation as service
 
 router = APIRouter(prefix="/participation", tags=["participation"])
@@ -112,19 +114,31 @@ def _existing_out(participant: Participant) -> ExistingParticipationOut:
     )
 
 
+def _client_ip(request: Request) -> str:
+    return client_address(request) or "unknown"
+
+
 @router.post("/invitations/lookup", response_model=InvitationLookupResponse)
 def lookup_invitation(
     payload: InvitationLookupRequest,
+    request: Request,
     session: SessionDep,
+    auth: OptionalAccount,
 ) -> InvitationLookupResponse:
-    result = service.lookup_invitation(session, payload.code, payload.android_id)
+    result = service.lookup_invitation(
+        session,
+        payload.code,
+        payload.android_id,
+        account=auth.account if auth is not None else None,
+        client_ip=_client_ip(request),
+    )
     card = service.study_card(session, result.study)
     return InvitationLookupResponse(
         code_kind=result.code_kind,
         study=StudyCardOut(**card),
         requires_approval=result.requires_approval,
         requires_account=result.requires_account,
-        consent_version=service.CONSENT_VERSION,
+        consent_version=service.consent_version_label(result.study),
         questions=[
             StudyQuestionOut(
                 id=question.id,
@@ -157,6 +171,7 @@ def accept_invitation(
         answers=[(answer.question_id, answer.answer) for answer in payload.answers],
         presented_token=_device_token(request),
         account=auth.account if auth is not None else None,
+        client_ip=_client_ip(request),
     )
     return InvitationAcceptResponse(
         outcome=result.outcome,
@@ -171,6 +186,23 @@ def get_my_participation(
     session: SessionDep,
 ) -> ParticipantMeOut:
     return _participant_out(session, participant)
+
+
+@router.get("/me/consent", response_model=AcceptedConsentOut)
+def get_my_consent(
+    participant: ParticipantDep,
+    session: SessionDep,
+) -> AcceptedConsentOut:
+    study, consent = service.latest_consent(session, participant)
+    is_snapshot = consent.text is not None
+    return AcceptedConsentOut(
+        study_id=study.id,
+        study_title=study.title,
+        version=consent.version,
+        accepted_at=consent.accepted_at,
+        text=consent.text if is_snapshot else study.consent_text,
+        is_snapshot=is_snapshot,
+    )
 
 
 @router.get("/me/approval", response_model=ApprovalStatusOut)

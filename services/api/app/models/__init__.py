@@ -12,6 +12,7 @@ from app.models.outbox import OutboxEvent
 from app.models.participant import (
     Availability,
     Consent,
+    InviteAttempt,
     InviteCode,
     Participant,
     ParticipantIdentity,
@@ -35,6 +36,7 @@ __all__ = [
     "EntryTag",
     "ErasureFileDeletion",
     "ErasureRequest",
+    "InviteAttempt",
     "InviteCode",
     "LeaderLease",
     "MediaObject",

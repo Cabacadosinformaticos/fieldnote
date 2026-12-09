@@ -1387,3 +1387,121 @@ def test_participant_routes_require_a_valid_device_token(client: TestClient) -> 
 
     assert client.post(LEAVE).status_code == 401
     assert client.post(ERASURE, json={"confirmation": "APAGAR"}).status_code == 401
+
+
+def test_account_joining_from_second_phone_resumes_without_creating_duplicate(
+    client: TestClient, session: Session, make_study
+) -> None:
+    study = make_study()
+    raw_code, code = _study_code(session, study, approval=False)
+    account_token = _confirmed_account(client)
+
+    first = _accept(client, raw_code, android_id="phone-1", account_token=account_token)
+    assert first.status_code == 200
+    assert first.json()["outcome"] == "joined"
+    first_token = first.json()["device_token"]
+    participant_id = first.json()["participant"]["id"]
+    session.refresh(code)
+    assert code.uses == 1
+
+    # Lookup on a second phone sees the existing participation via the account.
+    lookup = client.post(
+        LOOKUP,
+        json={"code": raw_code, "android_id": "phone-2"},
+        headers={"Authorization": f"Account {account_token}"},
+    )
+    assert lookup.status_code == 200
+    assert lookup.json()["existing_participation"]["status"] == "active"
+
+    # Accepting on the second phone rotates the device token and updates device_hash.
+    second = _accept(client, raw_code, android_id="phone-2", account_token=account_token)
+    assert second.status_code == 200
+    body = second.json()
+    assert body["outcome"] == "already_participating"
+    assert body["participant"]["id"] == participant_id
+    second_token = body["device_token"]
+    assert second_token and second_token != first_token
+    assert client.get(ME, headers=_device(first_token)).status_code == 401
+    assert client.get(ME, headers=_device(second_token)).status_code == 200
+
+    participants = list(session.scalars(select(Participant).where(Participant.study_id == study.id)))
+    assert len(participants) == 1
+    assert participants[0].device_hash == compute_device_hash(study, "phone-2")
+    session.refresh(code)
+    assert code.uses == 1
+
+
+def test_account_with_personal_code_on_second_phone_resumes_without_consuming_code(
+    client: TestClient, session: Session, make_study, make_participant
+) -> None:
+    study = make_study()
+    raw_study_code, _ = _study_code(session, study, approval=False)
+    account_token = _confirmed_account(client)
+
+    joined = _accept(client, raw_study_code, android_id="phone-1", account_token=account_token)
+    assert joined.status_code == 200
+    existing_id = joined.json()["participant"]["id"]
+
+    other_slot = make_participant(study, alias="P-02")
+    personal_raw, personal_code = _personal_code(session, other_slot)
+
+    lookup = client.post(
+        LOOKUP,
+        json={"code": personal_raw, "android_id": "phone-2"},
+        headers={"Authorization": f"Account {account_token}"},
+    )
+    assert lookup.status_code == 200
+    assert lookup.json()["existing_participation"]["status"] == "active"
+
+    resumed = _accept(client, personal_raw, android_id="phone-2", account_token=account_token)
+    assert resumed.status_code == 200
+    assert resumed.json()["outcome"] == "already_participating"
+    assert resumed.json()["participant"]["id"] == existing_id
+    session.refresh(personal_code)
+    assert personal_code.used_at is None
+    existing = session.get(Participant, uuid.UUID(existing_id))
+    assert existing is not None
+    assert existing.device_hash == compute_device_hash(study, "phone-2")
+
+
+def test_account_on_second_phone_respects_withdrawn_and_terminal_states(
+    client: TestClient, session: Session, make_study
+) -> None:
+    study = make_study()
+    raw_code, code = _study_code(session, study, approval=False)
+    account_token = _confirmed_account(client)
+
+    joined = _accept(client, raw_code, android_id="phone-1", account_token=account_token)
+    assert joined.status_code == 200
+    participant = session.get(Participant, uuid.UUID(joined.json()["participant"]["id"]))
+    assert participant is not None
+
+    # Withdrawn participant returns from a second phone and updates device_hash.
+    participant.status = ParticipantStatus.WITHDRAWN
+    session.commit()
+    returned = _accept(client, raw_code, android_id="phone-2", account_token=account_token)
+    assert returned.status_code == 200
+    assert returned.json()["outcome"] == "returned"
+    session.refresh(participant)
+    assert participant.status == ParticipantStatus.ACTIVE
+    assert participant.device_hash == compute_device_hash(study, "phone-2")
+    session.refresh(code)
+    assert code.uses == 1
+
+    # Removed, erasure_scheduled and declined are refused without creating a second row.
+    for status, expected_error in (
+        (ParticipantStatus.REMOVED, "participation_removed"),
+        (ParticipantStatus.ERASURE_SCHEDULED, "erasure_scheduled"),
+        (ParticipantStatus.DECLINED, "entry_declined"),
+    ):
+        participant.status = status
+        session.commit()
+        refused = _accept(client, raw_code, android_id="phone-3", account_token=account_token)
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == expected_error
+        session.refresh(code)
+        assert code.uses == 1
+        assert (
+            len(list(session.scalars(select(Participant).where(Participant.study_id == study.id))))
+            == 1
+        )

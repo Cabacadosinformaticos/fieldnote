@@ -288,6 +288,7 @@ def accept_invitation(
 
     # The question validation and the alias numbering are shared with joining by code so that the
     # two routes cannot drift.
+    consent_version = participation_service.check_consent_version(study, request.consent_version)
     prepared = participation_service._prepare_answers(
         session,
         study,
@@ -309,7 +310,8 @@ def accept_invitation(
         session.add(
             Consent(
                 participant_id=participant.id,
-                version=request.consent_version,
+                version=consent_version,
+                text=study.consent_text,
                 accepted_at=now,
             )
         )

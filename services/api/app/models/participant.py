@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Text,
     Time,
@@ -87,6 +88,7 @@ class Consent(Base):
         ForeignKey("participant.id", ondelete="CASCADE"), index=True
     )
     version: Mapped[str] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)
     accepted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -167,3 +169,14 @@ class InviteCode(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InviteAttempt(Base):
+    """Failed invite lookup or acceptance, stored by hashed client IP so replicas share the count."""
+
+    __tablename__ = "invite_attempt"
+    __table_args__ = (Index("ix_invite_attempt_ip_hash_created_at", "ip_hash", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    ip_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

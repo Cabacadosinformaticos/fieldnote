@@ -89,7 +89,7 @@ def _invitation_out(
         sent_at=invitation.sent_at,
         expires_at=invitation.expires_at,
         responded_at=invitation.responded_at,
-        consent_version=participation_service.CONSENT_VERSION,
+        consent_version=participation_service.consent_version_label(study),
         study=StudyCardOut(**card),
     )
 

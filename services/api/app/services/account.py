@@ -66,7 +66,9 @@ _EMAIL_TAG_BYTES = 16
 _EMAIL_KEY_BYTES = 32
 
 # Only used when FIELDNOTE_ENVIRONMENT is not production. Production refuses to start without
-# its own base64-encoded 32-byte key.
+# its own lookup keys and base64-encoded 32-byte email encryption key.
+_DEVELOPMENT_RECOVERY_LOOKUP_KEY = "fieldnote-development-recovery-lookup-key"
+_DEVELOPMENT_EMAIL_LOOKUP_KEY = "fieldnote-development-email-lookup-key"
 _DEVELOPMENT_EMAIL_ENCRYPTION_KEY = "ZmllbGRub3RlLWRldmVsb3BtZW50LWVtYWlsLWtleSE="
 
 _FAILURE_WINDOW_SECONDS = 15 * 60
@@ -87,15 +89,15 @@ def _decode_email_encryption_key(material: str) -> bytes:
 
 
 class AccountSettings(BaseSettings):
-    """Settings owned by this module because app/config.py belongs to another worker."""
+    """Settings for participant account hashing, encryption and sign-in limits."""
 
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
     environment: str = "development"
 
     # Keys are Compose secrets in a real deployment; the defaults are development values only.
-    account_recovery_lookup_key: str = "fieldnote-development-recovery-lookup-key"
-    account_email_lookup_key: str = "fieldnote-development-email-lookup-key"
+    account_recovery_lookup_key: str = _DEVELOPMENT_RECOVERY_LOOKUP_KEY
+    account_email_lookup_key: str = _DEVELOPMENT_EMAIL_LOOKUP_KEY
     account_email_encryption_key: str | None = None
 
     account_failure_delay_seconds: float = 0.2
@@ -108,14 +110,40 @@ class AccountSettings(BaseSettings):
     account_email_codes_per_hour: int = 5
 
     @model_validator(mode="after")
-    def _resolve_email_encryption_key(self) -> "AccountSettings":
+    def _validate_account_keys(self) -> "AccountSettings":
+        is_production = self.environment.strip().lower() == "production"
+        if is_production:
+            if (
+                not self.account_recovery_lookup_key.strip()
+                or self.account_recovery_lookup_key == _DEVELOPMENT_RECOVERY_LOOKUP_KEY
+            ):
+                raise ValueError(
+                    "FIELDNOTE_ACCOUNT_RECOVERY_LOOKUP_KEY is required and must not use the "
+                    "development default when FIELDNOTE_ENVIRONMENT is production."
+                )
+            if (
+                not self.account_email_lookup_key.strip()
+                or self.account_email_lookup_key == _DEVELOPMENT_EMAIL_LOOKUP_KEY
+            ):
+                raise ValueError(
+                    "FIELDNOTE_ACCOUNT_EMAIL_LOOKUP_KEY is required and must not use the "
+                    "development default when FIELDNOTE_ENVIRONMENT is production."
+                )
         if not self.account_email_encryption_key:
-            if self.environment.strip().lower() == "production":
+            if is_production:
                 raise ValueError(
                     "FIELDNOTE_ACCOUNT_EMAIL_ENCRYPTION_KEY is required when "
                     "FIELDNOTE_ENVIRONMENT is production."
                 )
             self.account_email_encryption_key = _DEVELOPMENT_EMAIL_ENCRYPTION_KEY
+        elif (
+            is_production
+            and self.account_email_encryption_key == _DEVELOPMENT_EMAIL_ENCRYPTION_KEY
+        ):
+            raise ValueError(
+                "FIELDNOTE_ACCOUNT_EMAIL_ENCRYPTION_KEY must not use the development default "
+                "when FIELDNOTE_ENVIRONMENT is production."
+            )
         _decode_email_encryption_key(self.account_email_encryption_key)
         return self
 
@@ -467,6 +495,15 @@ def _restore(
 ) -> SignInResult:
     now = datetime.now(UTC)
     _link(session, account, device_tokens, pool_credential)
+    # Revoke older device tokens so restoring on a new phone cuts off the old one.
+    session.execute(
+        update(AccountDeviceToken)
+        .where(
+            AccountDeviceToken.account_id == account.id,
+            AccountDeviceToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
     account_token = _issue_account_token(session, account, now)
 
     restored: list[RestoredParticipation] = []

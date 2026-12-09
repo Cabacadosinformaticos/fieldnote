@@ -335,8 +335,8 @@ export interface paths {
          * @description FR-44 and UC17: erase one participant from the live system, immediately.
          *
          *     The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in
-         *     account with the same helper as the sign-in. A wrong or missing code erases nothing and leaves
-         *     an ``erasure_failed`` row in the audit log.
+         *     account with the same helper as the sign-in. A wrong code erases nothing and leaves
+         *     an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
          */
         post: operations["erase_participant_api_v1_admin_participants__participant_id__erasure_post"];
         delete?: never;
@@ -717,6 +717,23 @@ export interface paths {
         get: operations["get_availability_api_v1_participation_me_availability_get"];
         /** Set Availability */
         put: operations["set_availability_api_v1_participation_me_availability_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/participation/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Consent */
+        get: operations["get_my_consent_api_v1_participation_me_consent_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1655,6 +1672,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcceptedConsentOut
+         * @description The consent text and version accepted by the participant.
+         */
+        AcceptedConsentOut: {
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Is Snapshot */
+            is_snapshot: boolean;
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /** Study Title */
+            study_title: string;
+            /** Text */
+            text: string | null;
+            /** Version */
+            version: string;
+        };
         /** AccountConfirmRequest */
         AccountConfirmRequest: {
             /** Device Tokens */
@@ -5388,6 +5429,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AvailabilityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_my_consent_api_v1_participation_me_consent_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedConsentOut"];
                 };
             };
             /** @description Validation Error */

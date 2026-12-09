@@ -1,6 +1,54 @@
 {
   "components": {
     "schemas": {
+      "AcceptedConsentOut": {
+        "description": "The consent text and version accepted by the participant.",
+        "properties": {
+          "accepted_at": {
+            "format": "date-time",
+            "title": "Accepted At",
+            "type": "string"
+          },
+          "is_snapshot": {
+            "title": "Is Snapshot",
+            "type": "boolean"
+          },
+          "study_id": {
+            "format": "uuid",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "study_title": {
+            "title": "Study Title",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "study_id",
+          "study_title",
+          "version",
+          "accepted_at",
+          "text",
+          "is_snapshot"
+        ],
+        "title": "AcceptedConsentOut",
+        "type": "object"
+      },
       "AccountConfirmRequest": {
         "properties": {
           "device_tokens": {
@@ -8416,7 +8464,7 @@
     },
     "/api/v1/admin/participants/{participant_id}/erasure": {
       "post": {
-        "description": "FR-44 and UC17: erase one participant from the live system, immediately.\n\nThe administrator confirms with a fresh TOTP code, verified against the secret of the signed-in\naccount with the same helper as the sign-in. A wrong or missing code erases nothing and leaves\nan ``erasure_failed`` row in the audit log.",
+        "description": "FR-44 and UC17: erase one participant from the live system, immediately.\n\nThe administrator confirms with a fresh TOTP code, verified against the secret of the signed-in\naccount with the same helper as the sign-in. A wrong code erases nothing and leaves\nan ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).",
         "operationId": "erase_participant_api_v1_admin_participants__participant_id__erasure_post",
         "parameters": [
           {
@@ -9323,6 +9371,55 @@
           }
         },
         "summary": "Set Availability",
+        "tags": [
+          "participation"
+        ]
+      }
+    },
+    "/api/v1/participation/me/consent": {
+      "get": {
+        "operationId": "get_my_consent_api_v1_participation_me_consent_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedConsentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get My Consent",
         "tags": [
           "participation"
         ]

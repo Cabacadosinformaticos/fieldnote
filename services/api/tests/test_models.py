@@ -92,6 +92,7 @@ DOCUMENT_TABLES = {
     "pool_member",
     "prompt",
     "prompt_request",
+    "invite_attempt",
     "refresh_token",
     "study",
     "study_answer",

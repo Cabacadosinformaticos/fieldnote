@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     login_failure_delay_seconds: float = 0.25
     login_failure_delay_max_failures: int = 5
 
+    # Per-IP limit on failed invite lookups/accepts, shared across API replicas via the DB.
+    invite_attempt_limit: int = 20
+    invite_attempt_window_seconds: int = 600
+
     totp_issuer: str = "Fieldnote"
     totp_digits: int = 6
     totp_period_seconds: int = 30
