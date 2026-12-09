@@ -12,6 +12,7 @@ FFMPEG_TIMEOUT_SECONDS = 120
 
 
 def run_ffmpeg(*arguments: str) -> None:
+    """Invoke ffmpeg in quiet non-interactive mode to build synthetic test inputs."""
     subprocess.run(
         ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", *arguments],
         check=True,
@@ -24,6 +25,7 @@ def run_ffmpeg(*arguments: str) -> None:
 
 
 def probe(path: Path) -> dict[str, Any]:
+    """Run ffprobe and return its parsed JSON format/streams payload."""
     result = subprocess.run(
         [
             "ffprobe",
@@ -46,10 +48,12 @@ def probe(path: Path) -> dict[str, Any]:
 
 
 def first_stream(payload: dict[str, Any], codec_type: str) -> dict[str, Any]:
+    """Return the first stream matching ``codec_type`` from an ffprobe payload."""
     return next(stream for stream in payload["streams"] if stream["codec_type"] == codec_type)
 
 
 def metadata_tags(path: Path) -> dict[str, str]:
+    """Collect container and per-stream metadata tags to check for leaked privacy fields."""
     payload = probe(path)
     tags = dict(payload.get("format", {}).get("tags") or {})
     for stream in payload.get("streams", []):
@@ -58,6 +62,7 @@ def metadata_tags(path: Path) -> dict[str, str]:
 
 
 def make_jpeg_with_gps(path: Path) -> None:
+    """Generate a 640x480 JPEG and inject a minimal EXIF APP1 block with GPS coordinates."""
     run_ffmpeg(
         "-f",
         "lavfi",
@@ -83,6 +88,7 @@ def make_video(
     with_audio: bool = True,
     with_metadata: bool = True,
 ) -> None:
+    """Generate a synthetic H.264 MP4 test clip with optional audio and sensitive tags."""
     arguments = [
         "-f",
         "lavfi",
@@ -111,6 +117,7 @@ def make_video(
 
 
 def make_audio(path: Path, *, duration: float = 2) -> None:
+    """Generate a synthetic AAC M4A audio clip tagged with location and title metadata."""
     run_ffmpeg(
         "-f",
         "lavfi",
@@ -127,12 +134,15 @@ def make_audio(path: Path, *, duration: float = 2) -> None:
 
 
 def _insert_exif(jpeg: bytes, exif_segment: bytes) -> bytes:
+    """Splice an APP1 EXIF segment right after the JPEG SOI (0xFFD8) marker."""
     if not jpeg.startswith(b"\xff\xd8"):
         raise ValueError("expected a JPEG")
     return jpeg[:2] + exif_segment + jpeg[2:]
 
 
 def _gps_exif() -> bytes:
+    """Hand-craft a little-endian TIFF/EXIF APP1 segment with 40N 8W GPS tags."""
+    # atenção aos offsets little-endian do bloco EXIF (header TIFF de 8B + 1 entrada IFD0 + GPS IFD)
     ifd0_offset = 8
     gps_ifd_offset = ifd0_offset + 2 + 12 + 4
     gps_ifd_size = 2 + 12 * 4 + 4
@@ -142,7 +152,7 @@ def _gps_exif() -> bytes:
     latitude = _rational(40) + _rational(0) + _rational(0)
     longitude = _rational(8) + _rational(0) + _rational(0)
     gps_ifd = (
-        struct.pack("<H", 4)
+        struct.pack("<H", 4)  # 4 GPS tags: LatRef, Lat, LonRef, Lon
         + struct.pack("<HHI", 1, 2, 2)
         + b"N\x00\x00\x00"
         + struct.pack("<HHII", 2, 5, 3, latitude_offset)
@@ -152,10 +162,10 @@ def _gps_exif() -> bytes:
         + struct.pack("<I", 0)
     )
     tiff = (
-        b"II"
+        b"II"  # little-endian byte order
         + struct.pack("<HI", 42, ifd0_offset)
         + struct.pack("<H", 1)
-        + struct.pack("<HHII", 0x8825, 4, 1, gps_ifd_offset)
+        + struct.pack("<HHII", 0x8825, 4, 1, gps_ifd_offset)  # 0x8825 = GPSInfo IFD pointer
         + struct.pack("<I", 0)
         + gps_ifd
         + latitude
@@ -166,4 +176,5 @@ def _gps_exif() -> bytes:
 
 
 def _rational(numerator: int, denominator: int = 1) -> bytes:
+    """Encode an unsigned EXIF RATIONAL (numerator/denominator pair)."""
     return struct.pack("<II", numerator, denominator)

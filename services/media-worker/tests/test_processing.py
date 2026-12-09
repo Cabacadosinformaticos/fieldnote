@@ -1,3 +1,5 @@
+"""Integration tests running real ffmpeg/ffprobe on generated samples."""
+
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ SENSITIVE_PARTS = ("gps", "location", "title", "comment", "secret")
 
 
 def assert_no_sensitive_metadata(path: Path) -> None:
+    """Fail if any container or stream tag contains GPS, location, title or secret values."""
     suspicious = {
         name: value
         for name, value in metadata_tags(path).items()
@@ -27,6 +30,7 @@ def assert_no_sensitive_metadata(path: Path) -> None:
 
 
 def test_probe_detects_the_real_media_type(samples: Samples) -> None:
+    """probe_media identifies photo, video and audio files from their container/streams."""
     photo = probe_media(samples.photo)
     video = probe_media(samples.video)
     audio = probe_media(samples.audio)
@@ -39,6 +43,7 @@ def test_probe_detects_the_real_media_type(samples: Samples) -> None:
 def test_photo_is_reencoded_without_exif_and_gets_a_thumbnail(
     samples: Samples, tmp_path: Path
 ) -> None:
+    """Photo transcoding strips EXIF GPS bytes and writes a <=480px JPEG thumbnail."""
     assert b"Exif" in samples.photo.read_bytes()
 
     output = tmp_path / "photo.jpg"
@@ -64,6 +69,7 @@ def test_photo_is_reencoded_without_exif_and_gets_a_thumbnail(
 
 
 def test_video_is_h264_mp4_with_aac_and_a_thumbnail(samples: Samples, tmp_path: Path) -> None:
+    """Video transcoding outputs faststart H.264/AAC MP4 without tags plus a thumbnail."""
     assert "location" in {name.lower() for name in metadata_tags(samples.video)}
 
     output = tmp_path / "video.mp4"
@@ -82,6 +88,7 @@ def test_video_is_h264_mp4_with_aac_and_a_thumbnail(samples: Samples, tmp_path: 
     assert_no_sensitive_metadata(output)
 
     data = output.read_bytes()
+    # o átomo moov tem de vir antes do mdat por causa do +faststart
     assert data.find(b"moov") < data.find(b"mdat")
 
     thumbnail_stream = first_stream(probe(thumbnail), "video")
@@ -90,6 +97,7 @@ def test_video_is_h264_mp4_with_aac_and_a_thumbnail(samples: Samples, tmp_path: 
 
 
 def test_hd_video_is_downscaled_to_720p(samples: Samples, tmp_path: Path) -> None:
+    """1080p inputs are scaled down to fit inside 1280x720."""
     output = tmp_path / "hd.mp4"
     thumbnail = tmp_path / "thumbnail.jpg"
     process_video(samples.hd_video, output, thumbnail)
@@ -101,6 +109,7 @@ def test_hd_video_is_downscaled_to_720p(samples: Samples, tmp_path: Path) -> Non
 
 
 def test_audio_is_aac_m4a_without_metadata(samples: Samples, tmp_path: Path) -> None:
+    """Audio transcoding produces stripped AAC M4A with no thumbnail."""
     assert "location" in {name.lower() for name in metadata_tags(samples.audio)}
 
     output = tmp_path / "audio.m4a"
@@ -115,6 +124,7 @@ def test_audio_is_aac_m4a_without_metadata(samples: Samples, tmp_path: Path) -> 
 
 
 def test_process_media_dispatches_photos(samples: Samples, tmp_path: Path) -> None:
+    """process_media routes probed files to the matching encoder and names outputs."""
     workdir = tmp_path / "work"
     result = process_media(samples.photo, workdir)
 
@@ -126,6 +136,7 @@ def test_process_media_dispatches_photos(samples: Samples, tmp_path: Path) -> No
 
 
 def test_non_media_input_is_rejected(tmp_path: Path) -> None:
+    """Plain text files are rejected by both probe_media and process_media."""
     source = tmp_path / "notes.txt"
     source.write_text("this is not a media file", encoding="utf-8")
 
@@ -136,6 +147,7 @@ def test_non_media_input_is_rejected(tmp_path: Path) -> None:
 
 
 def test_processing_functions_reject_the_wrong_kind(samples: Samples, tmp_path: Path) -> None:
+    """Each kind-specific encoder rejects inputs whose probed kind differs."""
     with pytest.raises(UnsupportedMediaError):
         process_photo(samples.video, tmp_path / "out.jpg", tmp_path / "thumb.jpg")
     with pytest.raises(UnsupportedMediaError):
@@ -145,6 +157,7 @@ def test_processing_functions_reject_the_wrong_kind(samples: Samples, tmp_path: 
 
 
 def test_missing_input_is_reported(tmp_path: Path) -> None:
+    """Missing paths raise MediaProcessingError before spawning ffprobe."""
     with pytest.raises(MediaProcessingError, match="does not exist"):
         probe_media(tmp_path / "missing.jpg")
 
@@ -152,6 +165,7 @@ def test_missing_input_is_reported(tmp_path: Path) -> None:
 def test_ffprobe_and_ffmpeg_commands_include_protocol_whitelist_and_nostdin(
     samples: Samples, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Every subprocess invocation must restrict protocols to file,pipe before -i."""
     from media_worker import processing
 
     recorded: list[list[str]] = []
@@ -182,6 +196,7 @@ def test_ffprobe_and_ffmpeg_commands_include_protocol_whitelist_and_nostdin(
 def test_probe_rejects_disallowed_demuxer_containers(
     format_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """HLS, concat and MPEG-TS containers are rejected even if ffprobe can parse them."""
     import json
     import subprocess
 

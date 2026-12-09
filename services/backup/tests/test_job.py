@@ -1,3 +1,5 @@
+"""Tests for backup/restore job orchestration, re-dumping on new erasures and pruning."""
+
 import io
 import uuid
 from contextlib import contextmanager
@@ -19,6 +21,8 @@ SECOND = uuid.UUID(int=2)
 
 
 class FakeStorage:
+    """In-memory stand-in for ObjectStorage that records call order and ETags."""
+
     def __init__(
         self,
         fail_key: str | None = None,
@@ -70,6 +74,7 @@ class FakeStorage:
 def test_erasure_requested_during_the_dump_is_dumped_again_and_skipped(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """If a new erasure appears mid-dump, dump_database re-runs and skips its S3 prefix."""
     initial = SourceCounts(pending_participants=(FIRST,), entries=10, media_objects=3)
     refreshed = SourceCounts(pending_participants=(FIRST, SECOND), entries=7, media_objects=2)
     dumps: list[tuple[uuid.UUID, ...]] = []
@@ -85,6 +90,7 @@ def test_erasure_requested_during_the_dump_is_dumped_again_and_skipped(
         return initial if pending is None else refreshed
 
     def fake_dump(settings, destination, pending):
+        # yes, this just writes 4 dummy bytes; we only care about the call sequence here
         dumps.append(tuple(pending))
         Path(destination).write_bytes(b"dump")
         return None
@@ -117,6 +123,7 @@ def test_erasure_requested_during_the_dump_is_dumped_again_and_skipped(
 
 
 def test_run_backup_prunes_even_when_dump_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pruning still runs in finally on backup failure so old archives don't outlive retention."""
     monkeypatch.setattr(job, "cleanup_stale_temporary_databases", lambda settings, now=None: 0)
     monkeypatch.setattr(
         job,
@@ -142,6 +149,7 @@ def test_run_backup_prunes_even_when_dump_raises(monkeypatch: pytest.MonkeyPatch
 def test_run_backup_passes_listed_etag_and_uses_filtered_dump_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Listed ETags flow through to open_media and filtered dump counts win over source_counts."""
     key_name = f"entries/{FIRST}/1/photo.jpg"
     storage = FakeStorage(
         media=[ObjectInfo(key=key_name, size=10, etag='"abc123"')],
@@ -175,6 +183,7 @@ def test_run_backup_passes_listed_etag_and_uses_filtered_dump_counts(
 
 
 def _restore_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Set up a fake extracted archive folder with one media file and a dump."""
     archive = tmp_path / "backup.fnb"
     archive.write_bytes(b"archive")
     contents = tmp_path / "contents"
@@ -199,6 +208,7 @@ def _restore_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 def test_restore_uploads_objects_before_restoring_the_database(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Media objects must be uploaded before pg_restore runs so retries remain idempotent."""
     archive, restored = _restore_fixture(monkeypatch, tmp_path)
     calls: list[object] = []
 
@@ -224,6 +234,7 @@ def test_restore_uploads_objects_before_restoring_the_database(
 def test_restore_leaves_the_database_alone_when_an_upload_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """A media upload failure aborts restore before touching PostgreSQL."""
     archive, restored = _restore_fixture(monkeypatch, tmp_path)
     calls: list[object] = []
     monkeypatch.setattr(job, "restore_database", lambda settings, path: calls.append("database"))

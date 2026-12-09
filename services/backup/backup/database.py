@@ -25,6 +25,7 @@ PARTICIPANT_OBJECT_PREFIX = "entries"
 PENDING_STATUS = "erasure_scheduled"
 TEMP_DB_PREFIX = "fieldnote_backup_"
 _TEMP_DB_PATTERN = re.compile(r"^fieldnote_backup_(\d{14})_[0-9a-f]+$")
+# Keep Windows system env keys alongside POSIX ones so subprocesses work on dev machines too.
 _MINIMAL_ENV_KEYS = frozenset(
     {
         "PATH",
@@ -44,11 +45,14 @@ _MINIMAL_ENV_KEYS = frozenset(
 
 @dataclass(frozen=True)
 class SourceCounts:
+    """Snapshot of active rows and pending-erasure participants before/after dumping."""
+
     pending_participants: tuple[uuid.UUID, ...]
     entries: int
     media_objects: int
 
     def skipped_object_prefixes(self) -> tuple[str, ...]:
+        """Return S3 key prefixes whose media objects belong to pending-erasure participants."""
         return tuple(
             f"{PARTICIPANT_OBJECT_PREFIX}/{participant_id}/"
             for participant_id in self.pending_participants
@@ -56,10 +60,12 @@ class SourceCounts:
 
 
 def libpq_url(database_url: str) -> str:
+    """Strip SQLAlchemy's ``+psycopg`` scheme suffix so libpq and pg_dump accept the URI."""
     return database_url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
 def _command_env(conninfo: str) -> tuple[list[str], dict[str, str]]:
+    """Build ``--dbname`` args and a stripped env, moving the password out of argv into PGPASSWORD."""
     params = conninfo_to_dict(conninfo)
     password = params.pop("password", None)
     dbname = params.pop("dbname", None)
@@ -77,6 +83,7 @@ def _command_env(conninfo: str) -> tuple[list[str], dict[str, str]]:
 
 
 def _run(command: list[str], env: dict[str, str], description: str, *, timeout: int) -> None:
+    """Execute a PostgreSQL CLI subprocess and wrap failures/timeouts as BackupError."""
     try:
         result = subprocess.run(
             command,
@@ -93,6 +100,7 @@ def _run(command: list[str], env: dict[str, str], description: str, *, timeout: 
 
 
 def _pg_dump(settings: Settings, conninfo: str, destination: Path) -> None:
+    """Run ``pg_dump --format=custom`` into ``destination``."""
     connection_args, env = _command_env(conninfo)
     _run(
         [
@@ -109,6 +117,7 @@ def _pg_dump(settings: Settings, conninfo: str, destination: Path) -> None:
 
 
 def _pg_restore(settings: Settings, conninfo: str, dump_path: Path) -> None:
+    """Restore a custom-format dump without restoring ownership or ACL grants."""
     connection_args, env = _command_env(conninfo)
     _run(
         [
@@ -126,6 +135,7 @@ def _pg_restore(settings: Settings, conninfo: str, dump_path: Path) -> None:
 
 
 def pending_participants(settings: Settings) -> tuple[uuid.UUID, ...]:
+    """Return sorted UUIDs of participants currently awaiting erasure."""
     with psycopg.connect(libpq_url(settings.database_url)) as connection:
         rows = connection.execute(
             "SELECT id FROM participant WHERE status::text = %s ORDER BY id",
@@ -137,6 +147,7 @@ def pending_participants(settings: Settings) -> tuple[uuid.UUID, ...]:
 def source_counts(
     settings: Settings, pending: tuple[uuid.UUID, ...] | None = None
 ) -> SourceCounts:
+    """Count entries and media objects excluding any participants in ``pending``."""
     pending = pending_participants(settings) if pending is None else pending
     with psycopg.connect(libpq_url(settings.database_url)) as connection:
         if pending:
@@ -144,6 +155,7 @@ def source_counts(
                 "SELECT count(*) FROM entry WHERE participant_id <> ALL(%s::uuid[])",
                 (list(pending),),
             ).fetchone()[0]
+            # LEFT JOIN keeps any media row without an entry rather than silently dropping it.
             media_objects = connection.execute(
                 "SELECT count(*) FROM media_object AS media "
                 "LEFT JOIN entry ON entry.id = media.entry_id "
@@ -162,6 +174,7 @@ def source_counts(
 
 
 def _maintenance_conninfo(settings: Settings) -> str:
+    """Connect to the ``postgres`` maintenance database to issue CREATE/DROP DATABASE."""
     params = conninfo_to_dict(libpq_url(settings.database_url))
     params["dbname"] = "postgres"
     return make_conninfo(**params)
@@ -170,6 +183,7 @@ def _maintenance_conninfo(settings: Settings) -> str:
 def _temporary_database_created_at(
     name: str, stats_reset: datetime | None
 ) -> datetime | None:
+    """Infer when a temporary DB was created from its name timestamp or pg_stat_database."""
     match = _TEMP_DB_PATTERN.match(name)
     if match:
         return datetime.strptime(match.group(1), "%Y%m%d%H%M%S").replace(tzinfo=UTC)
@@ -202,6 +216,7 @@ def cleanup_stale_temporary_databases(
                 continue
             logger.warning("dropping stale temporary backup database %s", datname)
             connection.execute(
+                # FORCE drops the temp DB even if a leftover connection is still attached.
                 sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
                     sql.Identifier(str(datname))
                 ),
@@ -213,8 +228,10 @@ def cleanup_stale_temporary_databases(
 def _create_temporary_database(
     settings: Settings, *, now: datetime | None = None
 ) -> tuple[str, str]:
+    """Create a uniquely named scratch database and return ``(name, conninfo)``."""
     moment = now or datetime.now(UTC)
     name = f"{TEMP_DB_PREFIX}{moment:%Y%m%d%H%M%S}_{uuid.uuid4().hex[:8]}"
+    # CREATE/DROP DATABASE cannot run inside a transaction block, hence autocommit=True.
     with psycopg.connect(_maintenance_conninfo(settings), autocommit=True) as connection:
         connection.execute(
             sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)),
@@ -225,6 +242,7 @@ def _create_temporary_database(
 
 
 def _drop_temporary_database(settings: Settings, name: str) -> None:
+    """Drop the scratch database created for filtered dumps."""
     with psycopg.connect(_maintenance_conninfo(settings), autocommit=True) as connection:
         connection.execute(
             sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)),
@@ -232,6 +250,7 @@ def _drop_temporary_database(settings: Settings, name: str) -> None:
 
 
 def _delete_pending_participants(conninfo: str, pending: tuple[uuid.UUID, ...]) -> None:
+    """Delete pending-erasure participants inside the scratch DB (FK cascades clean the rest)."""
     with psycopg.connect(conninfo) as connection:
         connection.execute(
             "DELETE FROM participant WHERE id = ANY(%s::uuid[])",
@@ -241,6 +260,7 @@ def _delete_pending_participants(conninfo: str, pending: tuple[uuid.UUID, ...]) 
 
 
 def _counts_for_conninfo(conninfo: str) -> tuple[int, int]:
+    """Return raw ``(entries, media_objects)`` row counts for any database conninfo."""
     with psycopg.connect(conninfo) as connection:
         entries = connection.execute("SELECT count(*) FROM entry").fetchone()[0]
         media_objects = connection.execute("SELECT count(*) FROM media_object").fetchone()[0]
@@ -266,6 +286,7 @@ def dump_database(
         _pg_dump(settings, source_conninfo, destination)
         return None
 
+    # yes, this is a dump -> restore -> delete -> dump dance, Postgres won't let us TEMPLATE a live DB
     with tempfile.TemporaryDirectory(prefix="fieldnote-backup-") as temporary:
         full_dump = Path(temporary) / "full.dump"
         _pg_dump(settings, source_conninfo, full_dump)
@@ -286,8 +307,10 @@ def dump_database(
 
 
 def restore_database(settings: Settings, dump_path: Path) -> None:
+    """Restore a backup dump into the configured target database."""
     _pg_restore(settings, libpq_url(settings.database_url), Path(dump_path))
 
 
 def restore_counts(settings: Settings) -> tuple[int, int]:
+    """Read post-restore ``(entries, media_objects)`` totals for reporting."""
     return _counts_for_conninfo(libpq_url(settings.database_url))

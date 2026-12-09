@@ -25,14 +25,15 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from backup.errors import ArchiveError
 
 MAGIC = b"FNBACKUP1\n"
-NONCE_BYTES = 12
-TAG_BYTES = 16
-LENGTH_BYTES = 4
-DEFAULT_CHUNK_BYTES = 1024 * 1024
-MAX_CHUNK_BYTES = 8 * 1024 * 1024
+NONCE_BYTES = 12  # 96-bit standard nonce for AES-GCM
+TAG_BYTES = 16  # 128-bit authentication tag appended by AESGCM.encrypt
+LENGTH_BYTES = 4  # uint32 plaintext length prefix per record
+DEFAULT_CHUNK_BYTES = 1024 * 1024  # 1 MiB keeps memory bounded while amortising GCM overhead
+MAX_CHUNK_BYTES = 8 * 1024 * 1024  # sanity cap so a corrupted header cannot trigger an 8 GiB read
 
 
 def _associated_data(index: int, length: int) -> bytes:
+    """Bind magic, chunk index and plaintext length into GCM AAD to stop chunk reordering."""
     return MAGIC + struct.pack(">QI", index, length)
 
 
@@ -46,6 +47,7 @@ class ChunkEncryptor:
         *,
         chunk_size: int = DEFAULT_CHUNK_BYTES,
     ) -> None:
+        """Initialise the cipher stream and write the archive magic header."""
         if len(key) != 32:
             raise ValueError("the AES-256-GCM key must be 32 bytes")
         if chunk_size <= 0 or chunk_size > MAX_CHUNK_BYTES:
@@ -61,6 +63,7 @@ class ChunkEncryptor:
         self._sink.write(MAGIC)
 
     def write(self, data: bytes) -> int:
+        """Buffer incoming bytes and flush full ``chunk_size`` encrypted records."""
         self._buffer.extend(data)
         while len(self._buffer) >= self._chunk_size:
             chunk = bytes(self._buffer[: self._chunk_size])
@@ -69,6 +72,7 @@ class ChunkEncryptor:
         return len(data)
 
     def finish(self, metadata: dict[str, Any]) -> dict[str, Any]:
+        """Flush any trailing bytes and append the authenticated manifest record."""
         if self._buffer:
             self._emit(bytes(self._buffer))
             self._buffer.clear()
@@ -79,10 +83,13 @@ class ChunkEncryptor:
             "sha256": self._digest.hexdigest(),
             **metadata,
         }
+        # data=False keeps the manifest itself out of the plaintext byte count and SHA-256.
         self._emit(json.dumps(manifest, sort_keys=True).encode("utf-8"), data=False)
         return manifest
 
     def _emit(self, plaintext: bytes, *, data: bool = True) -> None:
+        """Encrypt and write one record: [uint32 len][12B nonce][ciphertext + 16B tag]."""
+        # Fresh random nonce per chunk; reusing a nonce under AES-GCM breaks confidentiality.
         nonce = secrets.token_bytes(NONCE_BYTES)
         ciphertext = self._cipher.encrypt(
             nonce,
@@ -100,6 +107,7 @@ class ChunkEncryptor:
 
 
 def _read_exact(source: BinaryIO, length: int) -> bytes:
+    """Read ``length`` bytes or raise ArchiveError if the stream ended early."""
     data = source.read(length)
     if len(data) != length:
         raise ArchiveError("the archive is truncated")
@@ -107,6 +115,7 @@ def _read_exact(source: BinaryIO, length: int) -> bytes:
 
 
 def _iter_chunks(source: BinaryIO, key: bytes) -> Iterator[bytes]:
+    """Validate the header and yield each authenticated plaintext chunk in order."""
     if len(key) != 32:
         raise ValueError("the AES-256-GCM key must be 32 bytes")
     if _read_exact(source, len(MAGIC)) != MAGIC:
@@ -120,6 +129,7 @@ def _iter_chunks(source: BinaryIO, key: bytes) -> Iterator[bytes]:
         if len(header) != LENGTH_BYTES:
             raise ArchiveError("the archive is truncated")
         (length,) = struct.unpack(">I", header)
+        # Reject huge lengths before allocating the read buffer.
         if length > MAX_CHUNK_BYTES:
             raise ArchiveError("the archive declares an oversized chunk")
         nonce = _read_exact(source, NONCE_BYTES)
@@ -137,6 +147,8 @@ def _iter_chunks(source: BinaryIO, key: bytes) -> Iterator[bytes]:
 def decrypt_to_file(source: BinaryIO, key: bytes, destination: BinaryIO) -> dict[str, Any]:
     """Decrypt an archive stream into ``destination`` and return the checked manifest."""
     chunks = _iter_chunks(source, key)
+    # 1-chunk lookahead: hold back each chunk until the next arrives so the trailing manifest
+    # chunk never gets written into destination.
     pending: bytes | None = None
     count = 0
     size = 0
@@ -158,6 +170,8 @@ def decrypt_to_file(source: BinaryIO, key: bytes, destination: BinaryIO) -> dict
         raise ArchiveError("the archive has no valid manifest") from exc
     if not isinstance(manifest, dict):
         raise ArchiveError("the archive manifest is not an object")
+    # Even if every individual chunk passed GCM, check totals against the manifest to catch
+    # silent truncation (e.g. dropping the last data chunk + manifest).
     if manifest.get("chunks") != count:
         raise ArchiveError("the archive is truncated or has extra chunks")
     if manifest.get("bytes") != size:
@@ -168,6 +182,7 @@ def decrypt_to_file(source: BinaryIO, key: bytes, destination: BinaryIO) -> dict
 
 
 def decrypt_to_bytes(archive: bytes, key: bytes) -> tuple[bytes, dict[str, Any]]:
+    """In-memory convenience wrapper around ``decrypt_to_file`` for tests."""
     destination = io.BytesIO()
     manifest = decrypt_to_file(io.BytesIO(archive), key, destination)
     return destination.getvalue(), manifest

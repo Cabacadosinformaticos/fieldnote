@@ -32,6 +32,7 @@ INSERT INTO audit_log (actor_type, actor_id, action, target, details, origin_cli
 VALUES ('system'::audit_actor_type, NULL, 'media_failed', %s, %s, 'automatic_task')
 """
 
+# make_interval avoids concatenating integers into SQL strings.
 RECONCILE_STALE_UPLOADED_SQL = """
 UPDATE media_object
 SET status = 'failed'::media_status
@@ -42,6 +43,8 @@ RETURNING id
 
 
 class MediaObjectRepository:
+    """Synchronous psycopg repository for ``media_object`` status updates and failure audits."""
+
     def __init__(self, database_url: str, *, connect_timeout: int = 5) -> None:
         self._dsn = _to_libpq_dsn(database_url)
         self._connect_timeout = connect_timeout
@@ -54,6 +57,7 @@ class MediaObjectRepository:
         size_bytes: int,
         mime_type: str,
     ) -> bool:
+        """Transition a media row to ``processed`` with its final hash, size and MIME type."""
         return self._execute(
             MARK_PROCESSED_SQL,
             (sha256, size_bytes, mime_type, media_object_id),
@@ -123,6 +127,7 @@ class MediaObjectRepository:
         media_object_id: UUID,
         status: str,
     ) -> bool:
+        """Execute a single-row status update and return whether the row still existed."""
         with psycopg.connect(
             self._dsn,
             connect_timeout=self._connect_timeout,
@@ -135,6 +140,7 @@ class MediaObjectRepository:
 
 
 def _media_target(row: tuple[Any, ...] | None, media_object_id: UUID) -> str:
+    """Pick the pseudonymous audit target: participant alias, else entry ID, else media ID."""
     if row is None:
         return str(media_object_id)
     entry_id, alias = row
@@ -146,4 +152,5 @@ def _media_target(row: tuple[Any, ...] | None, media_object_id: UUID) -> str:
 
 
 def _to_libpq_dsn(database_url: str) -> str:
+    """Strip SQLAlchemy's ``+psycopg`` scheme suffix so psycopg accepts the DSN."""
     return database_url.replace("postgresql+psycopg://", "postgresql://", 1)

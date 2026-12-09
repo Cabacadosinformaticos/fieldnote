@@ -95,6 +95,7 @@ AUDIO_MIME_BY_FORMAT = (
 )
 
 THUMBNAIL_SCALE = "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease"
+# o yuv420p exige dimensões pares, senão o libx264 rebenta
 VIDEO_SCALE = (
     "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,"
     "pad=ceil(iw/2)*2:ceil(ih/2)*2"
@@ -115,6 +116,8 @@ class MediaToolMissingError(RuntimeError):
 
 @dataclass(frozen=True)
 class MediaInfo:
+    """Detected kind, normalised MIME type and optional dimensions/duration from ffprobe."""
+
     kind: MediaKind
     mime_type: str
     width: int | None = None
@@ -124,6 +127,8 @@ class MediaInfo:
 
 @dataclass(frozen=True)
 class ProcessedMedia:
+    """Output paths and MIME types produced by transcoding one uploaded file."""
+
     kind: MediaKind
     mime_type: str
     path: Path
@@ -132,6 +137,7 @@ class ProcessedMedia:
 
 
 def probe_media(path: Path, *, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> MediaInfo:
+    """Inspect ``path`` with ffprobe, enforcing the demuxer allow-list and classifying kind."""
     path = Path(path)
     if not path.is_file():
         raise MediaProcessingError(f"input file does not exist: {path}")
@@ -164,6 +170,8 @@ def probe_media(path: Path, *, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> MediaI
     streams = payload.get("streams") or []
     format_data = payload.get("format") or {}
     format_name = str(format_data.get("format_name") or "").lower()
+    # ffprobe lists container aliases comma-separated (e.g. "mov,mp4,m4a,3gp,3g2,mj2");
+    # require every reported alias to sit inside ALLOWED_DEMUXERS.
     demuxers = {part.strip() for part in format_name.split(",") if part.strip()}
     if not demuxers or not demuxers.issubset(ALLOWED_DEMUXERS):
         raise MediaProcessingError("unsupported container")
@@ -175,7 +183,7 @@ def probe_media(path: Path, *, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> MediaI
 
     if kind == "photo":
         mime_type = _photo_mime(format_name, str(stream.get("codec_name") or ""))
-        duration = None
+        duration = None  # single images sometimes report a dummy duration in ffprobe
     elif kind == "video":
         mime_type = _video_mime(format_name)
     else:
@@ -333,7 +341,7 @@ def process_video(
             "-map",
             "0:v:0",
             "-map",
-            "0:a:0?",
+            "0:a:0?",  # trailing '?' allows silent videos without failing
             "-vf",
             VIDEO_SCALE,
             "-c:v",
@@ -349,7 +357,7 @@ def process_video(
             "-b:a",
             "128k",
             "-movflags",
-            "+faststart",
+            "+faststart",  # puts moov atom at the start so browsers can stream before full download
             "-map_metadata",
             "-1",
             "-map_chapters",
@@ -400,7 +408,7 @@ def process_audio(
             str(input_path),
             "-map",
             "0:a:0",
-            "-vn",
+            "-vn",  # drop any embedded album-art video stream
             "-c:a",
             "aac",
             "-b:a",
@@ -423,6 +431,8 @@ def process_audio(
 def _classify(
     format_name: str, streams: list[dict[str, object]]
 ) -> tuple[MediaKind, dict[str, object]]:
+    """Classify streams into photo/video/audio and pick the primary stream."""
+    # found out the hard way that an MP3 with album art shows up as a video stream unless we filter attached_pic
     videos = [
         stream
         for stream in streams
@@ -440,11 +450,13 @@ def _classify(
 
 
 def _is_cover_art(stream: dict[str, object]) -> bool:
+    """Return True for embedded still-image cover art streams inside audio files."""
     disposition = stream.get("disposition")
     return isinstance(disposition, dict) and bool(disposition.get("attached_pic"))
 
 
 def _photo_mime(format_name: str, codec_name: str) -> str:
+    """Map ffprobe image container/codec names to an image/* MIME type."""
     if "heic" in format_name:
         return "image/heic"
     if "avif" in format_name:
@@ -453,6 +465,7 @@ def _photo_mime(format_name: str, codec_name: str) -> str:
 
 
 def _video_mime(format_name: str) -> str:
+    """Map ffprobe video format_name string to a video/* MIME type."""
     for hint, mime_type in VIDEO_MIME_BY_FORMAT:
         if hint in format_name:
             return mime_type
@@ -462,6 +475,7 @@ def _video_mime(format_name: str) -> str:
 
 
 def _audio_mime(format_name: str) -> str:
+    """Map ffprobe audio format_name string to an audio/* MIME type."""
     for hint, mime_type in AUDIO_MIME_BY_FORMAT:
         if hint in format_name:
             return mime_type
@@ -469,6 +483,7 @@ def _audio_mime(format_name: str) -> str:
 
 
 def _extract_photo_thumbnail(input_path: Path, thumbnail_path: Path, timeout: int) -> None:
+    """Scale a photo down to at most 480px on its longest side as a stripped JPEG."""
     _encode(
         [
             FFMPEG,
@@ -503,6 +518,7 @@ def _extract_photo_thumbnail(input_path: Path, thumbnail_path: Path, timeout: in
 
 
 def _extract_video_thumbnail(input_path: Path, thumbnail_path: Path, timeout: int) -> None:
+    """Grab one frame at 1s (skipping black fade-ins), falling back to 0s for short clips."""
     last_error: MediaProcessingError | None = None
     for position in ("1", "0"):
         try:
@@ -551,6 +567,7 @@ def _extract_video_thumbnail(input_path: Path, thumbnail_path: Path, timeout: in
 
 
 def _encode(command: list[str], output_path: Path, timeout: int) -> None:
+    """Run an ffmpeg command and remove any partial output file if it fails."""
     try:
         _run(command, timeout)
     except MediaProcessingError:
@@ -559,6 +576,7 @@ def _encode(command: list[str], output_path: Path, timeout: int) -> None:
 
 
 def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+    """Run ffmpeg/ffprobe with closed stdin and translate missing/timeout/exit errors."""
     try:
         return subprocess.run(
             command,
@@ -581,6 +599,7 @@ def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
 
 
 def _optional_int(value: object) -> int | None:
+    """Parse an optional ffprobe integer field without raising on missing/weird values."""
     try:
         return int(value) if value is not None else None
     except (TypeError, ValueError):
@@ -588,6 +607,7 @@ def _optional_int(value: object) -> int | None:
 
 
 def _optional_float(value: object) -> float | None:
+    """Parse an optional ffprobe float field without raising on ``N/A`` or missing values."""
     try:
         return float(value) if value is not None else None
     except (TypeError, ValueError):

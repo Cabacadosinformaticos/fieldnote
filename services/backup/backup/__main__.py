@@ -19,6 +19,7 @@ logger = logging.getLogger("backup")
 
 
 def _parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser for all backup subcommands."""
     parser = argparse.ArgumentParser(prog="python -m backup")
     subcommands = parser.add_subparsers(dest="command", required=True)
 
@@ -37,10 +38,12 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _handle_sigterm(signum: int, _frame: object) -> None:
+    # Turn SIGTERM into KeyboardInterrupt so finally blocks run on container stop.
     raise KeyboardInterrupt(f"received signal {signum}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """Run the requested backup subcommand and return a POSIX exit code."""
     logging.basicConfig(
         level=logging.INFO,
         stream=sys.stderr,
@@ -48,6 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     arguments = _parser().parse_args(argv)
 
+    # Map SIGTERM to our handler so Kubernetes/Docker stops clean up temp files cleanly.
     previous_sigterm = None
     installed_sigterm = False
     if hasattr(signal, "SIGTERM"):
@@ -98,17 +102,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"bucket_objects={result.bucket_objects}"
             )
         else:
+            # 'download' pulls an archive straight to disk without decrypting it.
             destination = Path(arguments.destination)
             destination.parent.mkdir(parents=True, exist_ok=True)
             storage.download_archive(arguments.archive, destination)
             print(f"downloaded: {destination}")
     except KeyboardInterrupt as exc:
         logger.warning("backup interrupted: %s", exc)
-        return 143
+        return 143  # 128 + 15 (SIGTERM) convention for interrupted jobs
     except (BackupError, ValueError, OSError) as exc:
         logger.error("backup command failed: %s", exc)
         return 1
     finally:
+        # Restore whatever handler the caller had (matters when main() is invoked in tests).
         if installed_sigterm and previous_sigterm is not None:
             signal.signal(signal.SIGTERM, previous_sigterm)
     return 0

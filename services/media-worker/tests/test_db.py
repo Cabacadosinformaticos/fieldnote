@@ -12,6 +12,8 @@ ENTRY_ID = UUID("8a5b6c7d-1e2f-4a3b-9c4d-5e6f7a8b9c0d")
 
 
 class FakeCursor:
+    """Minimal psycopg cursor double returning scripted rows and rowcounts."""
+
     def __init__(self, row=None, *, rows=None, rowcount: int = 1) -> None:
         self._row = row
         self._rows = [] if rows is None else list(rows)
@@ -25,6 +27,8 @@ class FakeCursor:
 
 
 class FakeConnection:
+    """Psycopg connection double capturing executed SQL statements and parameters."""
+
     def __init__(self, media_row, *, rowcount: int = 1, returned_ids=None) -> None:
         self.media_row = media_row
         self.rowcount = rowcount
@@ -47,6 +51,7 @@ class FakeConnection:
 
 
 def _repository(monkeypatch, connection: FakeConnection) -> db.MediaObjectRepository:
+    """Create a repository wired to ``connection`` via monkeypatched psycopg.connect."""
     monkeypatch.setattr(db.psycopg, "connect", lambda *args, **kwargs: connection)
     return db.MediaObjectRepository(
         "postgresql+psycopg://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
@@ -54,12 +59,14 @@ def _repository(monkeypatch, connection: FakeConnection) -> db.MediaObjectReposi
 
 
 def _audit_call(connection: FakeConnection) -> tuple[str, tuple]:
+    """Assert exactly one audit_log insert happened and return its SQL and params."""
     inserts = [call for call in connection.calls if "INSERT INTO audit_log" in call[0]]
     assert len(inserts) == 1
     return inserts[0]
 
 
 def test_mark_failed_targets_the_participant_alias_and_keeps_the_reason(monkeypatch) -> None:
+    """Audit row uses the pseudonymous participant alias and stores the failure reason JSON."""
     connection = FakeConnection((ENTRY_ID, "P-09"))
 
     _repository(monkeypatch, connection).mark_failed(MEDIA_OBJECT_ID, reason="unsupported codec")
@@ -75,6 +82,7 @@ def test_mark_failed_targets_the_participant_alias_and_keeps_the_reason(monkeypa
 
 
 def test_mark_failed_falls_back_to_the_entry_id(monkeypatch) -> None:
+    """When participant alias is NULL, fall back to entry_id in audit_log.target."""
     connection = FakeConnection((ENTRY_ID, None))
 
     _repository(monkeypatch, connection).mark_failed(MEDIA_OBJECT_ID, reason="missing")
@@ -84,6 +92,7 @@ def test_mark_failed_falls_back_to_the_entry_id(monkeypatch) -> None:
 
 
 def test_mark_failed_without_a_media_row_writes_no_audit_row(monkeypatch) -> None:
+    """If the media row was already deleted/erased, skip inserting an audit_log row."""
     connection = FakeConnection(None, rowcount=0)
 
     found = _repository(monkeypatch, connection).mark_failed(MEDIA_OBJECT_ID, reason="missing")
@@ -93,6 +102,7 @@ def test_mark_failed_without_a_media_row_writes_no_audit_row(monkeypatch) -> Non
 
 
 def test_reconcile_stale_uploaded_marks_only_old_uploaded_rows_and_audits(monkeypatch) -> None:
+    """Reconciliation updates stale 'uploaded' rows and writes one audit row per id."""
     connection = FakeConnection((ENTRY_ID, "P-09"), returned_ids=[MEDIA_OBJECT_ID])
 
     reconciled = _repository(monkeypatch, connection).reconcile_stale_uploaded(
@@ -111,6 +121,7 @@ def test_reconcile_stale_uploaded_marks_only_old_uploaded_rows_and_audits(monkey
 
 
 def test_reconcile_stale_uploaded_is_safe_to_repeat_when_nothing_is_stale(monkeypatch) -> None:
+    """No rows returned means zero audit rows and a clean 0 return value."""
     connection = FakeConnection((ENTRY_ID, "P-09"), returned_ids=[])
 
     reconciled = _repository(monkeypatch, connection).reconcile_stale_uploaded()

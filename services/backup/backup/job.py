@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class RunResult:
+    """Outcome of a completed ``run_backup`` execution."""
+
     archive: str
     manifest: dict[str, Any]
     pruned: int
@@ -37,6 +39,8 @@ class RunResult:
 
 @dataclass(frozen=True)
 class RestoreResult:
+    """Counts and manifest returned after restoring an archive."""
+
     entries: int
     media_objects: int
     bucket_objects: int
@@ -44,6 +48,7 @@ class RestoreResult:
 
 
 def archive_key(now: datetime) -> str:
+    """Generate a lexicographically sortable archive object key with a random suffix."""
     suffix = uuid.uuid4().hex[:8]
     return f"fieldnote-{now:%Y%m%dT%H%M%SZ}-{suffix}.fnb"
 
@@ -67,12 +72,14 @@ def run_backup(
     *,
     now: datetime | None = None,
 ) -> RunResult:
+    """Dump Postgres, stream media objects into one encrypted archive, upload, and prune."""
     moment = now or datetime.now(UTC)
     pruned = 0
     backup_failed = False
     interrupted = False
 
     try:
+        # Sweep any scratch DBs left behind by an earlier killed backup before starting.
         cleanup_stale_temporary_databases(settings, now=moment)
         initial_counts = source_counts(settings)
         storage.ensure_backups_bucket()
@@ -106,6 +113,7 @@ def run_backup(
                 media_objects=media_objects,
             ).skipped_object_prefixes()
 
+            # gerador para não carregar os ficheiros todos para RAM de uma vez
             objects = (
                 ArchiveObject(
                     key=item.key,
@@ -144,6 +152,7 @@ def run_backup(
             try:
                 pruned = prune_backups(settings, storage, now=now)
             except Exception as prune_exc:
+                # Don't mask the primary backup failure with a secondary prune error.
                 if backup_failed:
                     logger.error("prune after failed backup also failed: %s", prune_exc)
                 else:
@@ -158,11 +167,13 @@ def restore_backup(
     key: bytes,
     archive: str,
 ) -> RestoreResult:
+    """Restore media objects and database state from a local archive file or S3 key."""
     local = Path(archive)
     temporary: str | None = None
     if not local.is_file():
+        # Not a local file; treat ``archive`` as a key in the backups bucket and download it.
         descriptor, temporary = tempfile.mkstemp(prefix="fieldnote-archive-", suffix=".fnb")
-        os.close(descriptor)
+        os.close(descriptor)  # close fd right away so boto3/extract can open the path cleanly
         storage.download_archive(archive, Path(temporary))
         local = Path(temporary)
 
@@ -190,6 +201,7 @@ def restore_backup(
 
 
 def source_stats(settings: Settings, storage: ObjectStorage) -> dict[str, Any]:
+    """Return current DB and bucket counts used by ``python -m backup stats``."""
     counts = source_counts(settings)
     return {
         "entries": counts.entries,

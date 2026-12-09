@@ -1,3 +1,5 @@
+"""Tests for production credential validation in backup Settings."""
+
 from __future__ import annotations
 
 import logging
@@ -8,6 +10,7 @@ from backup.config import Settings
 
 
 def _production_kwargs(**overrides: str) -> dict[str, str]:
+    """Return a valid production config dict with optional field overrides."""
     values = {
         "environment": "production",
         "database_url": "postgresql+psycopg://prod:secret@pg1/fieldnote",
@@ -19,6 +22,7 @@ def _production_kwargs(**overrides: str) -> dict[str, str]:
 
 
 def test_production_accepts_non_default_credentials() -> None:
+    """Non-default credentials are accepted when environment is production."""
     cfg = Settings(**_production_kwargs())
     assert cfg.environment == "production"
 
@@ -32,6 +36,7 @@ def test_production_accepts_non_default_credentials() -> None:
     ],
 )
 def test_production_refuses_default_credentials(field: str, expected_var: str) -> None:
+    """Dropping any secret back to its dev default must fail Settings init in production."""
     kwargs = _production_kwargs()
     del kwargs[field]
 
@@ -42,6 +47,7 @@ def test_production_refuses_default_credentials(field: str, expected_var: str) -
 def test_development_logs_warning_when_using_default_credentials(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Development allows defaults so local docker/pytest works, but logs a warning."""
     with caplog.at_level(logging.WARNING, logger="backup.config"):
         Settings(environment="development")
 

@@ -1,3 +1,5 @@
+"""Tests for production credential enforcement in media-worker Settings."""
+
 from __future__ import annotations
 
 import logging
@@ -8,6 +10,7 @@ from media_worker.config import Settings
 
 
 def _production_kwargs(**overrides: str) -> dict[str, str]:
+    """Return a valid production Settings dict with optional overrides."""
     values = {
         "environment": "production",
         "database_url": "postgresql+psycopg://prod:secret@pg1/fieldnote",
@@ -19,6 +22,7 @@ def _production_kwargs(**overrides: str) -> dict[str, str]:
 
 
 def test_production_accepts_non_default_credentials() -> None:
+    """Explicit non-default secrets pass validation in production."""
     cfg = Settings(**_production_kwargs())
     assert cfg.environment == "production"
 
@@ -32,6 +36,7 @@ def test_production_accepts_non_default_credentials() -> None:
     ],
 )
 def test_production_refuses_default_credentials(field: str, expected_var: str) -> None:
+    """Leaving any credential at its public dev default must fail Settings init in production."""
     kwargs = _production_kwargs()
     del kwargs[field]
 
@@ -42,6 +47,7 @@ def test_production_refuses_default_credentials(field: str, expected_var: str) -
 def test_development_logs_warning_when_using_default_credentials(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Development mode warns about default credentials instead of failing."""
     with caplog.at_level(logging.WARNING, logger="media_worker.config"):
         Settings(environment="development")
 

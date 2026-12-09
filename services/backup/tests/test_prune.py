@@ -1,3 +1,5 @@
+"""Tests for retention limits, S3 archive pruning and CLI prune fallback behaviour."""
+
 from __future__ import annotations
 
 import logging
@@ -15,6 +17,8 @@ from backup.storage import ObjectStorage
 
 
 class FakePaginator:
+    """Single-page S3 list_objects_v2 paginator fake."""
+
     def __init__(self, contents: list[dict[str, Any]]) -> None:
         self._contents = contents
 
@@ -23,6 +27,8 @@ class FakePaginator:
 
 
 class FakeS3Client:
+    """Minimal S3 client recording deleted keys during prune tests."""
+
     def __init__(self, contents: list[dict[str, Any]]) -> None:
         self.contents = contents
         self.deleted: list[str] = []
@@ -36,6 +42,7 @@ class FakeS3Client:
 
 
 def test_default_retention_is_six_days_and_capped_at_seven() -> None:
+    """Retention defaults to 6 days and refuses anything above the 7-day erasure window."""
     assert Settings().retention_days == 6
     assert Settings(retention_days=7).retention_days == 7
     with pytest.raises(ValueError):
@@ -43,6 +50,7 @@ def test_default_retention_is_six_days_and_capped_at_seven() -> None:
 
 
 def test_prune_removes_only_expired_fieldnote_archives(caplog: pytest.LogCaptureFixture) -> None:
+    """Verify cutoff boundary, missing LastModified handling and foreign-key preservation."""
     now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     client = FakeS3Client(
         [
@@ -81,6 +89,7 @@ def test_prune_removes_only_expired_fieldnote_archives(caplog: pytest.LogCapture
 def test_cli_prune_subcommand_runs_without_backup_key_and_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
+    """Standalone ``prune`` must not require the encryption key file."""
     settings = Settings(backup_key_file=tmp_path / "does-not-exist.key")
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())
@@ -95,6 +104,7 @@ def test_cli_prune_subcommand_runs_without_backup_key_and_exits_zero(
 def test_cli_run_returns_nonzero_and_logs_error_after_failed_backup(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
+    """Failed ``run`` logs the BackupError and exits 1."""
     key_file = tmp_path / "backup.key"
     key_file.write_bytes(bytes(range(32)))
     settings = Settings(backup_key_file=key_file)
@@ -116,6 +126,7 @@ def test_cli_run_returns_nonzero_and_logs_error_after_failed_backup(
 def test_cli_run_still_prunes_when_backup_key_is_missing(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
+    """Even when the key file is missing, ``run`` still prunes expired archives before failing."""
     settings = Settings(backup_key_file=tmp_path / "missing.key")
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())

@@ -1,3 +1,5 @@
+"""Tests for S3 media streaming, ETag conditional reads and retry/error mapping."""
+
 from __future__ import annotations
 
 import io
@@ -12,6 +14,8 @@ from backup.storage import ObjectStorage
 
 
 class FakeS3Client:
+    """Scripted S3 client returning queued responses or ClientErrors per get_object call."""
+
     def __init__(self, responses: list[Any], listed: list[dict[str, Any]] | None = None) -> None:
         self._responses = list(responses)
         self._listed = list(listed or [])
@@ -35,6 +39,7 @@ class FakeS3Client:
 
 
 def _response(payload: bytes, content_type: str = "image/jpeg") -> dict[str, Any]:
+    """Build a fake boto3 get_object response dict."""
     return {
         "Body": io.BytesIO(payload),
         "ContentType": content_type,
@@ -43,10 +48,12 @@ def _response(payload: bytes, content_type: str = "image/jpeg") -> dict[str, Any
 
 
 def _client_error(code: str) -> ClientError:
+    """Construct a botocore ClientError with the given S3 error code."""
     return ClientError({"Error": {"Code": code, "Message": code}}, "GetObject")
 
 
 def test_media_objects_records_etag_and_open_media_uses_if_match() -> None:
+    """Listing captures each object's ETag and passes it as IfMatch on open_media."""
     client = FakeS3Client(
         [_response(b"hello-world", "video/mp4")],
         listed=[{"Key": "entries/1/clip.mp4", "Size": 11, "ETag": '"etag-1"'}],
@@ -68,6 +75,7 @@ def test_media_objects_records_etag_and_open_media_uses_if_match() -> None:
 
 
 def test_open_media_rereads_once_without_if_match_on_precondition_failed() -> None:
+    """A 412 PreconditionFailed drops IfMatch and retries once for the transcoded object."""
     client = FakeS3Client(
         [
             _client_error("PreconditionFailed"),
@@ -88,6 +96,7 @@ def test_open_media_rereads_once_without_if_match_on_precondition_failed() -> No
 
 
 def test_open_media_raises_object_missing_on_nosuchkey() -> None:
+    """NoSuchKey maps immediately to ObjectMissingError without retrying."""
     client = FakeS3Client([_client_error("NoSuchKey")])
     storage = ObjectStorage(Settings(), client=client)
 
@@ -101,6 +110,7 @@ def test_open_media_raises_object_missing_on_nosuchkey() -> None:
 
 
 def test_open_media_retries_once_on_transient_error_then_fails() -> None:
+    """Transient 503s get one retry; a second consecutive failure raises BackupError."""
     client = FakeS3Client([_client_error("503"), _response(b"recovered")])
     storage = ObjectStorage(Settings(), client=client)
 

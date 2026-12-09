@@ -1,3 +1,5 @@
+"""Environment-backed configuration and key loader for the backup service."""
+
 from __future__ import annotations
 
 import logging
@@ -8,14 +10,17 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-KEY_BYTES = 32
+KEY_BYTES = 32  # AES-256 requires a 256-bit key
 
+# Shared local-dev defaults; rejected when FIELDNOTE_ENVIRONMENT=production.
 _DEFAULT_DATABASE_URL = "postgresql+psycopg://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
 _DEFAULT_S3_ACCESS_KEY = "GK0123456789abcdef01234567"
 _DEFAULT_S3_SECRET_KEY = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
 
 
 class Settings(BaseSettings):
+    """Runtime settings loaded from FIELDNOTE_* environment variables."""
+
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
     database_url: str = _DEFAULT_DATABASE_URL
@@ -43,6 +48,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_credentials(self) -> Settings:
+        """Fail fast in production if any credential is still set to its dev default."""
         # Public development defaults are fine locally, never in production.
         checks = (
             ("FIELDNOTE_DATABASE_URL", self.database_url, _DEFAULT_DATABASE_URL),
@@ -64,6 +70,7 @@ class Settings(BaseSettings):
 
 
 def load_key(path: Path) -> bytes:
+    """Read and validate the raw 32-byte AES-256 backup key from disk."""
     try:
         key = Path(path).read_bytes()
     except OSError as exc:

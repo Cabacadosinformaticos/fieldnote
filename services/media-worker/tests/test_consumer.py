@@ -1,3 +1,5 @@
+"""Tests for MediaJob parsing, idempotent processing, retry tiers and heartbeat safety."""
+
 from __future__ import annotations
 
 import hashlib
@@ -41,6 +43,7 @@ PROCESSED_SHA256 = hashlib.sha256(PROCESSED_BYTES).hexdigest()
 
 
 def payload(**overrides: Any) -> bytes:
+    """Serialise a valid media job JSON message with optional field overrides."""
     data = {
         "media_object_id": str(MEDIA_OBJECT_ID),
         "object_key": OBJECT_KEY,
@@ -51,6 +54,7 @@ def payload(**overrides: Any) -> bytes:
 
 
 def fake_process(input_path: Path, workdir: Path) -> ProcessedMedia:
+    """Write dummy processed and thumbnail files without invoking ffmpeg."""
     output = Path(workdir) / "processed.jpg"
     output.write_bytes(PROCESSED_BYTES)
     thumbnail = Path(workdir) / "thumbnail.jpg"
@@ -65,11 +69,14 @@ def fake_process(input_path: Path, workdir: Path) -> ProcessedMedia:
 
 
 def fake_thumbnail(input_path: Path, thumbnail_path: Path) -> Path:
+    """Write dummy thumbnail bytes for redelivery tests."""
     thumbnail_path.write_bytes(b"regenerated-thumb")
     return thumbnail_path
 
 
 class FakeStorage:
+    """In-memory S3 double supporting metadata, upload failures and deletions."""
+
     def __init__(
         self,
         source: Path,
@@ -140,6 +147,8 @@ class FakeStorage:
 
 
 class FakeRepository:
+    """In-memory repository double tracking processed/failed calls and erasure simulation."""
+
     def __init__(self, *, row_exists: bool = True) -> None:
         self.row_exists = row_exists
         self.processed: list[tuple[UUID, str, int, str]] = []
@@ -176,12 +185,14 @@ def make_processor(
     process: Any = fake_process,
     thumbnail: Any = fake_thumbnail,
 ) -> MediaJobProcessor:
+    """Build a ``MediaJobProcessor`` wired to our test fakes."""
     return MediaJobProcessor(storage, repository, process=process, thumbnail=thumbnail)
 
 
 def test_handle_uploads_thumbnail_before_processed_object_with_metadata(
     samples: Samples,
 ) -> None:
+    """Happy path uploads thumbnail first, then processed object with ``processed=1``."""
     storage = FakeStorage(samples.photo)
     repository = FakeRepository()
     job = MediaJob.from_payload(payload())
@@ -203,6 +214,7 @@ def test_handle_uploads_thumbnail_before_processed_object_with_metadata(
 
 
 def test_failed_thumbnail_upload_keeps_original_intact(samples: Samples) -> None:
+    """If thumbnail upload throws, the original S3 object must not be overwritten."""
     original_bytes = samples.photo.read_bytes()
     storage = FakeStorage(
         samples.photo,
@@ -222,6 +234,7 @@ def test_failed_thumbnail_upload_keeps_original_intact(samples: Samples) -> None
 
 
 def test_handle_records_the_processed_file_metadata(samples: Samples) -> None:
+    """Repository receives SHA-256, size and MIME type of the transcoded output."""
     storage = FakeStorage(samples.photo)
     repository = FakeRepository()
     job = MediaJob.from_payload(payload())
@@ -247,6 +260,7 @@ def test_handle_records_the_processed_file_metadata(samples: Samples) -> None:
 def test_already_processed_object_skips_reencoding_and_regenerates_only_missing_thumbnail(
     samples: Samples,
 ) -> None:
+    """When ``processed=1`` is set but thumbnail is missing, skip transcode and build thumb."""
     photo_bytes = samples.photo.read_bytes()
     storage = FakeStorage(
         samples.photo,
@@ -274,6 +288,7 @@ def test_already_processed_object_skips_reencoding_and_regenerates_only_missing_
 def test_already_processed_object_with_existing_thumbnail_does_not_upload_again(
     samples: Samples,
 ) -> None:
+    """Redelivery when both ``processed=1`` and thumbnail exist performs zero S3 uploads."""
     photo_bytes = samples.photo.read_bytes()
     storage = FakeStorage(
         samples.photo,
@@ -308,6 +323,7 @@ def test_already_processed_object_with_existing_thumbnail_does_not_upload_again(
 
 
 def test_erased_participant_deletes_written_objects_and_succeeds(samples: Samples) -> None:
+    """If the DB row vanished mid-job, delete any newly written S3 keys and ack cleanly."""
     storage = FakeStorage(samples.photo)
     repository = FakeRepository(row_exists=False)
     job = MediaJob.from_payload(payload())
@@ -320,6 +336,7 @@ def test_erased_participant_deletes_written_objects_and_succeeds(samples: Sample
 
 
 def test_erased_participant_on_permanent_error_finishes_as_success(samples: Samples) -> None:
+    """If the row was erased before a permanent error is recorded, don't dead-letter it."""
     storage = FakeStorage(samples.photo, download_error=ObjectNotFoundError("already erased"))
     repository = FakeRepository(row_exists=False)
     job = MediaJob.from_payload(payload())
@@ -332,6 +349,7 @@ def test_erased_participant_on_permanent_error_finishes_as_success(samples: Samp
 
 
 def test_permanent_processing_error_marks_failed(samples: Samples) -> None:
+    """Corrupt media marks the DB row failed and re-raises for DLQ rejection."""
     storage = FakeStorage(samples.photo)
     repository = FakeRepository()
     job = MediaJob.from_payload(payload())
@@ -348,6 +366,7 @@ def test_permanent_processing_error_marks_failed(samples: Samples) -> None:
 
 
 def test_missing_object_marks_failed(samples: Samples) -> None:
+    """Missing S3 source object marks the DB row failed and propagates ObjectNotFoundError."""
     storage = FakeStorage(samples.photo, download_error=ObjectNotFoundError("missing"))
     repository = FakeRepository()
     job = MediaJob.from_payload(payload())
@@ -360,6 +379,7 @@ def test_missing_object_marks_failed(samples: Samples) -> None:
 
 
 def test_transient_storage_error_leaves_the_status_alone(samples: Samples) -> None:
+    """Transient S3 errors must not mark the DB row failed so retries can succeed."""
     storage = FakeStorage(samples.photo, download_error=StorageError("S3 is down"))
     repository = FakeRepository()
     job = MediaJob.from_payload(payload())
@@ -372,6 +392,7 @@ def test_transient_storage_error_leaves_the_status_alone(samples: Samples) -> No
 
 
 def test_declared_and_detected_types_must_match(samples: Samples) -> None:
+    """A payload claiming video/mp4 for a JPEG must fail before transcoding starts."""
     storage = FakeStorage(samples.photo)
     repository = FakeRepository()
     job = MediaJob.from_payload(payload(mime_type="video/mp4"))
@@ -403,11 +424,13 @@ def test_declared_and_detected_types_must_match(samples: Samples) -> None:
     ],
 )
 def test_invalid_messages_are_permanent(body: bytes) -> None:
+    """Malformed JSON, bad UUIDs, unsafe keys and non-media MIMEs raise PermanentJobError."""
     with pytest.raises(PermanentJobError):
         MediaJob.from_payload(body)
 
 
 def test_valid_message_is_parsed() -> None:
+    """Valid payloads are decoded and their MIME type is normalised to lowercase."""
     job = MediaJob.from_payload(payload(mime_type="IMAGE/JPEG"))
 
     assert job.media_object_id == MEDIA_OBJECT_ID
@@ -416,6 +439,8 @@ def test_valid_message_is_parsed() -> None:
 
 
 class FakeChannel:
+    """Fake pika channel recording queue declarations, acks, rejects and publishes."""
+
     def __init__(self) -> None:
         self.events: list[tuple[Any, ...]] = []
         self.published: list[tuple[str, bytes, Any]] = []
@@ -453,6 +478,8 @@ class FakeChannel:
 
 
 class StubProcessor:
+    """Stub processor for testing MediaConsumer routing and threaded delivery."""
+
     def __init__(self, error: Exception | None = None, *, sleep_seconds: float = 0.0) -> None:
         self.error = error
         self.sleep_seconds = sleep_seconds
@@ -483,6 +510,7 @@ def consume(
     delivery_count: int | None = None,
     attempt: int | None = None,
 ) -> FakeChannel:
+    """Drive ``MediaConsumer._on_message`` with synthetic AMQP headers."""
     channel = FakeChannel()
     headers: dict[str, Any] = {}
     if delivery_count is not None:
@@ -500,6 +528,7 @@ def consume(
 
 
 def test_declare_queues_sets_up_retry_tiers_and_dlq() -> None:
+    """Verify main queue, DLQ and all three TTL retry queues are declared with DLX links."""
     channel = FakeChannel()
     MediaConsumer(Settings(), StubProcessor())._declare_queues(channel)
 
@@ -515,6 +544,7 @@ def test_declare_queues_sets_up_retry_tiers_and_dlq() -> None:
 
 
 def test_message_is_acked_after_success() -> None:
+    """Successful job handling acks the delivery."""
     processor = StubProcessor()
 
     channel = consume(processor, payload())
@@ -524,6 +554,7 @@ def test_message_is_acked_after_success() -> None:
 
 
 def test_permanent_error_is_rejected_without_requeue() -> None:
+    """MediaProcessingError rejects with requeue=False so it lands on the DLQ."""
     processor = StubProcessor(MediaProcessingError("bad codec"))
 
     channel = consume(processor, payload())
@@ -533,6 +564,7 @@ def test_permanent_error_is_rejected_without_requeue() -> None:
 
 
 def test_missing_object_is_rejected_without_requeue() -> None:
+    """ObjectNotFoundError rejects with requeue=False without publishing a retry."""
     processor = StubProcessor(ObjectNotFoundError("gone"))
 
     channel = consume(processor, payload())
@@ -542,6 +574,7 @@ def test_missing_object_is_rejected_without_requeue() -> None:
 
 
 def test_transient_error_routes_through_retry_tiers_then_marks_failed() -> None:
+    """Transient errors step through retry.1 -> retry.2 -> retry.3 before failing on attempt 4."""
     body = payload()
     processor = StubProcessor(StorageError("Garage unreachable"))
 
@@ -572,6 +605,7 @@ def test_transient_error_routes_through_retry_tiers_then_marks_failed() -> None:
 
 
 def test_last_delivery_count_attempt_marks_failed_and_rejects() -> None:
+    """When x-delivery-count alone reaches 4 (attempt 5), give up and reject."""
     processor = StubProcessor(StorageError("temporary"))
 
     channel = consume(processor, payload(), delivery_count=4)
@@ -581,6 +615,7 @@ def test_last_delivery_count_attempt_marks_failed_and_rejects() -> None:
 
 
 def test_invalid_message_is_rejected_without_reaching_the_processor() -> None:
+    """Corrupt payloads are rejected in _evaluate_message before calling processor.handle."""
     processor = StubProcessor()
 
     channel = consume(processor, b"not json")
@@ -684,7 +719,9 @@ class _HeartbeatChannel:
 
 
 def test_slow_job_keeps_heartbeat_alive_and_acks_once_without_redelivery() -> None:
+    """A job longer than the heartbeat interval must still pump heartbeats and ack on owner thread."""
     stop_event = threading.Event()
+    # yes, 2.2s sleep on a 1s heartbeat; if the worker thread blocks pika, this blows up
     processor = StubProcessor(sleep_seconds=2.2)
     created: list[HeartbeatCheckedConnection] = []
 

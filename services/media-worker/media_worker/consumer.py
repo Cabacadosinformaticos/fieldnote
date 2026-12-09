@@ -62,6 +62,7 @@ ALLOWED_MIME_PREFIXES = ("image/", "audio/", "video/")
 MIME_PREFIX_BY_KIND = {"photo": "image/", "audio": "audio/", "video": "video/"}
 DELIVERY_COUNT_HEADER = "x-delivery-count"
 ATTEMPT_HEADER = "x-attempt"
+# Backoff schedule between transient failures: 5s -> 30s -> 2m, then give up.
 RETRY_TIERS: tuple[tuple[int, int], ...] = (
     (1, 5_000),
     (2, 30_000),
@@ -69,7 +70,7 @@ RETRY_TIERS: tuple[tuple[int, int], ...] = (
 )
 BROKER_HEADER_PREFIXES = ("x-death", "x-delivery-count", "x-first-death")
 RECONNECT_MAX_SECONDS = 30.0
-HASH_CHUNK_SIZE = 1024 * 1024
+HASH_CHUNK_SIZE = 1024 * 1024  # 1 MiB reads keep sha256 streaming flat in memory
 
 
 class PermanentJobError(RuntimeError):
@@ -77,6 +78,8 @@ class PermanentJobError(RuntimeError):
 
 
 class Storage(Protocol):
+    """Minimal S3 interface needed by ``MediaJobProcessor``."""
+
     def head_metadata(self, object_key: str) -> dict[str, str]: ...
 
     def exists(self, object_key: str) -> bool: ...
@@ -96,6 +99,8 @@ class Storage(Protocol):
 
 
 class Repository(Protocol):
+    """Database persistence contract for updating ``media_object`` status."""
+
     def mark_processed(
         self,
         media_object_id: UUID,
@@ -114,12 +119,15 @@ ThumbnailFunction = Callable[[Path, Path], Path | None]
 
 @dataclass(frozen=True)
 class MediaJob:
+    """Validated payload decoded from a ``media.process`` queue message."""
+
     media_object_id: UUID
     object_key: str
     mime_type: str
 
     @classmethod
     def from_payload(cls, payload: bytes | str) -> MediaJob:
+        """Parse and validate a queue message, raising PermanentJobError on malformed input."""
         if isinstance(payload, bytes):
             try:
                 payload = payload.decode("utf-8")
@@ -160,6 +168,7 @@ class MediaJob:
 
 
 def _is_safe_object_key(object_key: str) -> bool:
+    """Reject traversal segments, backslashes, leading slashes and NULs in S3 keys."""
     if not object_key or object_key.startswith("/") or "\\" in object_key:
         return False
     if "\x00" in object_key:
@@ -168,6 +177,8 @@ def _is_safe_object_key(object_key: str) -> bool:
 
 
 class MediaJobProcessor:
+    """Downloads, probes, transcodes and records one media object at a time."""
+
     def __init__(
         self,
         storage: Storage,
@@ -186,6 +197,7 @@ class MediaJobProcessor:
         )
 
     def handle(self, job: MediaJob) -> None:
+        """Process ``job`` idempotently and update its database row."""
         written_keys: list[str] = []
         try:
             metadata = self._storage.head_metadata(job.object_key)
@@ -194,6 +206,7 @@ class MediaJobProcessor:
             with tempfile.TemporaryDirectory(prefix="fieldnote-media-") as temporary_directory:
                 workdir = Path(temporary_directory)
                 source = self._storage.download(job.object_key, workdir)
+                # yes, we still probe even when processed=1 so a lie in the payload never slips past
                 info = probe_media(source, timeout=self._timeout)
                 expected_prefix = MIME_PREFIX_BY_KIND[info.kind]
                 if not job.mime_type.startswith(expected_prefix):
@@ -254,6 +267,7 @@ class MediaJobProcessor:
             mime_type=mime_type,
         )
         if not found:
+            # Erased between S3 upload and DB update; remove orphaned objects so nothing lingers.
             self._cleanup_written(written_keys)
             logger.info(
                 "media object %s gone while marking processed (erased); cleaned up %d object(s)",
@@ -262,22 +276,28 @@ class MediaJobProcessor:
             )
 
     def fail(self, job: MediaJob, *, reason: str) -> bool:
+        """Mark the job failed in Postgres; return False only when the row no longer exists."""
         result = self._repository.mark_failed(job.media_object_id, reason=reason)
+        # Treat None (from minimal test stubs) as True so callers don't think the row was erased.
         return True if result is None else bool(result)
 
     def reconcile_stale(self, *, older_than_seconds: int = 3600) -> int:
+        """Fail ``uploaded`` rows left stranded longer than ``older_than_seconds``."""
         reconcile = getattr(self._repository, "reconcile_stale_uploaded", None)
         if reconcile is None:
             return 0
         return int(reconcile(older_than_seconds=older_than_seconds))
 
     def _cleanup_written(self, keys: list[str]) -> None:
+        """Best-effort delete of keys uploaded during a run whose DB row was erased."""
         for key in keys:
             self._storage.delete(key)
 
 
 @dataclass(frozen=True)
 class _Settlement:
+    """Decision computed by the worker thread and applied on the pika I/O thread."""
+
     kind: Literal["ack", "reject", "retry"]
     retry_queue: str | None = None
     body: bytes | None = None
@@ -285,6 +305,8 @@ class _Settlement:
 
 
 class MediaConsumer:
+    """Blocking RabbitMQ consumer with heartbeat-safe worker dispatch and TTL retry queues."""
+
     def __init__(
         self,
         settings: Settings,
@@ -302,6 +324,7 @@ class MediaConsumer:
         self._active_worker: threading.Thread | None = None
 
     def run(self) -> None:
+        """Consume forever, backing off exponentially when RabbitMQ is unreachable."""
         delay = 1.0
         while True:
             try:
@@ -320,6 +343,7 @@ class MediaConsumer:
                 delay = 1.0
 
     def _consume(self, *, stop_event: threading.Event | None = None) -> None:
+        """Open one AMQP connection, declare queues, reconcile stale rows and pump events."""
         parameters = pika.URLParameters(self._settings.rabbitmq_url)
         parameters.heartbeat = self._heartbeat
         parameters.blocked_connection_timeout = 30
@@ -335,11 +359,13 @@ class MediaConsumer:
                 on_message_callback=partial(self._on_delivery, connection),
                 auto_ack=False,
             )
+            # Wake at least 4x per heartbeat interval (and <= 0.5s) to flush heartbeats/callbacks.
             poll = min(0.5, max(0.05, self._heartbeat / 4.0))
             while connection.is_open:
                 if stop_event is not None and stop_event.is_set() and self._active_worker is None:
                     break
                 connection.process_data_events(time_limit=poll)
+                # Only reconcile when idle so we don't contend with an active job's DB work.
                 if self._active_worker is None and time.monotonic() >= next_reconcile:
                     self._reconcile()
                     next_reconcile = time.monotonic() + self._settings.reconcile_interval_seconds
@@ -348,6 +374,7 @@ class MediaConsumer:
                 connection.close()
 
     def _declare_queues(self, channel: pika.channel.Channel) -> None:
+        """Declare the quorum main queue, 3 TTL retry tiers and the dead-letter queue."""
         dead_letter_queue = self._settings.media_dead_letter_queue
         channel.queue_declare(
             queue=dead_letter_queue,
@@ -360,6 +387,7 @@ class MediaConsumer:
             arguments={
                 "x-queue-type": "quorum",
                 "x-delivery-limit": self._settings.media_max_delivery_attempts,
+                # Empty exchange = AMQP default exchange, routing straight by queue name.
                 "x-dead-letter-exchange": "",
                 "x-dead-letter-routing-key": dead_letter_queue,
             },
@@ -377,9 +405,11 @@ class MediaConsumer:
             )
 
     def _retry_queue_name(self, tier: int) -> str:
+        """Build the retry queue name for ``tier`` (e.g. ``media.process.retry.1``)."""
         return f"{self._settings.media_queue}.retry.{tier}"
 
     def _reconcile(self) -> int:
+        """Run stale-upload cleanup without letting a transient DB hiccup crash the consumer."""
         try:
             return self._processor.reconcile_stale(
                 older_than_seconds=self._settings.stale_uploaded_seconds
@@ -396,6 +426,7 @@ class MediaConsumer:
         properties: pika.spec.BasicProperties,
         body: bytes,
     ) -> None:
+        """Hand the delivery off to a daemon thread so the I/O loop stays responsive for heartbeats."""
         worker = threading.Thread(
             target=self._run_delivery,
             args=(connection, channel, method, properties, body),
@@ -413,6 +444,7 @@ class MediaConsumer:
         properties: pika.spec.BasicProperties,
         body: bytes,
     ) -> None:
+        """Process the job off-thread, then schedule ack/reject/retry back on the pika thread."""
         settlement = self._evaluate_message(properties, body)
 
         def finish() -> None:
@@ -421,6 +453,7 @@ class MediaConsumer:
                 self._apply_settlement(channel, method.delivery_tag, settlement)
 
         try:
+            # pika channels are not thread-safe, so settlements must run via add_callback_threadsafe.
             connection.add_callback_threadsafe(finish)
         except (pika.exceptions.AMQPError, RuntimeError) as exc:
             logger.warning(
@@ -436,6 +469,7 @@ class MediaConsumer:
         properties: pika.spec.BasicProperties,
         body: bytes,
     ) -> None:
+        """Synchronous delivery handler used directly by unit tests."""
         settlement = self._evaluate_message(properties, body)
         self._apply_settlement(channel, method.delivery_tag, settlement)
 
@@ -444,6 +478,7 @@ class MediaConsumer:
         properties: pika.spec.BasicProperties,
         body: bytes,
     ) -> _Settlement:
+        """Run one job and decide whether to ack, permanently reject, or route to a retry tier."""
         try:
             job = MediaJob.from_payload(body)
         except PermanentJobError as exc:
@@ -472,7 +507,7 @@ class MediaConsumer:
                 )
                 headers = _retry_headers(properties, next_attempt=attempt + 1)
                 retry_properties = pika.BasicProperties(
-                    delivery_mode=2,
+                    delivery_mode=2,  # persistent on disk across broker restarts
                     content_type=getattr(properties, "content_type", None) or "application/json",
                     headers=headers,
                 )
@@ -507,6 +542,7 @@ class MediaConsumer:
         delivery_tag: int,
         settlement: _Settlement,
     ) -> None:
+        """Apply the ack, non-requeue reject or retry publish on the consumer channel."""
         if settlement.kind == "ack":
             channel.basic_ack(delivery_tag)
         elif settlement.kind == "reject":
@@ -524,6 +560,7 @@ class MediaConsumer:
 
 
 def _file_sha256(path: Path) -> str:
+    """Stream-hash a processed file on disk in 1 MiB chunks."""
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         while chunk := stream.read(HASH_CHUNK_SIZE):
@@ -532,7 +569,9 @@ def _file_sha256(path: Path) -> str:
 
 
 def _delivery_attempt(properties: pika.spec.BasicProperties) -> int:
+    """Return the 1-based attempt number from our ``x-attempt`` header or quorum delivery count."""
     headers = getattr(properties, "headers", None) or {}
+    # atenção: o x-delivery-count volta a zero quando a mensagem passa pela fila de retry
     if ATTEMPT_HEADER in headers:
         try:
             attempt = int(headers[ATTEMPT_HEADER])
@@ -548,6 +587,7 @@ def _delivery_attempt(properties: pika.spec.BasicProperties) -> int:
 
 
 def _retry_headers(properties: pika.spec.BasicProperties, *, next_attempt: int) -> dict[str, Any]:
+    """Strip RabbitMQ routing/death headers before republishing so they don't pile up."""
     raw = getattr(properties, "headers", None) or {}
     cleaned = {
         key: value

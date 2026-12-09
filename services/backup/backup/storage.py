@@ -26,18 +26,22 @@ ADMIN_TIMEOUT_SECONDS = 10
 LIST_PAGE_SIZE = 1000
 ARCHIVE_PREFIX = "fieldnote-"
 ARCHIVE_SUFFIX = ".fnb"
+# Garage and boto3 disagree on whether 404 comes back as "404" or "NoSuchKey".
 NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 PRECONDITION_FAILED_CODES = frozenset({"412", "PreconditionFailed"})
 
 
 @dataclass(frozen=True)
 class ObjectInfo:
+    """Summary of one S3 object returned while walking the media bucket."""
+
     key: str
     size: int
     etag: str | None = None
 
 
 def is_archive_key(key: str) -> bool:
+    """Match only top-level ``fieldnote-*.fnb`` objects so unrelated bucket keys are untouched."""
     return (
         key.startswith(ARCHIVE_PREFIX)
         and key.endswith(ARCHIVE_SUFFIX)
@@ -47,6 +51,7 @@ def is_archive_key(key: str) -> bool:
 
 
 def _client_config() -> Config:
+    # Garage expects path-style addressing rather than virtual-hosted bucket subdomains.
     return Config(
         signature_version="s3v4",
         s3={"addressing_style": "path"},
@@ -57,6 +62,8 @@ def _client_config() -> Config:
 
 
 class ObjectStorage:
+    """S3 and Garage admin wrapper for media streaming, archive uploads and pruning."""
+
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
         self._settings = settings
         self._client = client or boto3.client(
@@ -69,12 +76,15 @@ class ObjectStorage:
         )
 
     def ensure_backups_bucket(self) -> None:
+        """Ensure the configured backups bucket exists and is writable."""
         self.ensure_bucket(self._settings.backups_bucket)
 
     def ensure_bucket(self, bucket: str) -> None:
+        """Create ``bucket`` via Garage admin API when configured, or fall back to S3 API."""
         admin_endpoint = self._settings.garage_admin_endpoint
         admin_token = self._settings.garage_admin_token
         if admin_endpoint and admin_token:
+            # Garage does not allow S3 CreateBucket without admin privileges, so use v2 admin.
             bucket_id = self._admin_find_or_create(bucket, admin_endpoint, admin_token)
             self._admin_allow_key(bucket_id, admin_endpoint, admin_token)
             return
@@ -92,6 +102,7 @@ class ObjectStorage:
                 ) from create_exc
 
     def media_objects(self, skip_prefixes: Iterable[str]) -> Iterator[ObjectInfo]:
+        """Yield media objects except those under any erased/pending prefix."""
         prefixes = tuple(skip_prefixes)
         paginator = self._client.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=self._settings.s3_bucket):
@@ -107,6 +118,7 @@ class ObjectStorage:
                 )
 
     def count_media(self, skip_prefixes: Iterable[str]) -> int:
+        """Count non-skipped objects in the media bucket."""
         return sum(1 for _ in self.media_objects(skip_prefixes))
 
     @contextmanager
@@ -116,6 +128,7 @@ class ObjectStorage:
         *,
         etag: str | None = None,
     ) -> Iterator[tuple[BinaryIO, str, int]]:
+        """Stream a media object as ``(body, content_type, size)`` and close the socket after."""
         response = self._get_media_object(key, etag=etag)
         body = response["Body"]
         content_type = str(response.get("ContentType") or "application/octet-stream")
@@ -126,6 +139,7 @@ class ObjectStorage:
             body.close()
 
     def _get_media_object(self, key: str, *, etag: str | None = None) -> dict[str, Any]:
+        """Fetch an object from S3, pinning ``IfMatch`` to the listed ETag on the first try."""
         params: dict[str, Any] = {"Bucket": self._settings.s3_bucket, "Key": key}
         if etag:
             params["IfMatch"] = etag
@@ -169,18 +183,21 @@ class ObjectStorage:
         raise BackupError(f"cannot read media object {key!r}")
 
     def upload_archive(self, path: Path, key: str) -> None:
+        """Upload an encrypted ``.fnb`` archive to the backups bucket."""
         try:
             self._client.upload_file(str(path), self._settings.backups_bucket, key)
         except (BotoCoreError, ClientError) as exc:
             raise BackupError(f"cannot upload archive {key!r}: {exc}") from exc
 
     def download_archive(self, key: str, path: Path) -> None:
+        """Download an archive from the backups bucket to ``path``."""
         try:
             self._client.download_file(self._settings.backups_bucket, key, str(path))
         except (BotoCoreError, ClientError) as exc:
             raise BackupError(f"cannot download archive {key!r}: {exc}") from exc
 
     def prune_archives(self, cutoff: datetime) -> int:
+        """Delete backup archives strictly older than ``cutoff``."""
         deleted = 0
         paginator = self._client.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=self._settings.backups_bucket):
@@ -192,6 +209,7 @@ class ObjectStorage:
                 if modified is None:
                     logger.warning("keeping archive %r during prune: missing LastModified", key)
                     continue
+                # Strict '<' so an archive sitting right on the boundary stays until next run.
                 if not (modified < cutoff):
                     continue
                 try:
@@ -202,6 +220,7 @@ class ObjectStorage:
         return deleted
 
     def upload_restored(self, path: Path, key: str, content_type: str) -> None:
+        """Upload one extracted media file back to the media bucket."""
         try:
             self._client.upload_file(
                 str(path),
@@ -213,6 +232,7 @@ class ObjectStorage:
             raise BackupError(f"cannot restore media object {key!r}: {exc}") from exc
 
     def _admin_find_or_create(self, bucket: str, endpoint: str, token: str) -> str:
+        """Look up a bucket ID by global alias or create it via Garage's admin API."""
         for item in self._admin_request("GET", endpoint, token, "/v2/ListBuckets"):
             if bucket in item.get("globalAliases", []):
                 return str(item["id"])
@@ -234,6 +254,7 @@ class ObjectStorage:
             raise exc
 
     def _admin_allow_key(self, bucket_id: str, endpoint: str, token: str) -> None:
+        """Grant our S3 access key read/write/owner permissions on ``bucket_id``."""
         if not self._settings.s3_access_key:
             raise BackupError("FIELDNOTE_S3_ACCESS_KEY is required for the backups bucket")
         self._admin_request(
@@ -256,6 +277,7 @@ class ObjectStorage:
         path: str,
         payload: dict[str, Any] | None = None,
     ) -> Any:
+        """Send a JSON request to Garage's v2 admin API using a bearer token."""
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         request = urllib.request.Request(
             endpoint.rstrip("/") + path,
@@ -277,4 +299,5 @@ class ObjectStorage:
 
 
 def _error_code(exc: ClientError) -> str:
+    """Extract S3 error code string safely from botocore's response dict."""
     return str(exc.response.get("Error", {}).get("Code", ""))

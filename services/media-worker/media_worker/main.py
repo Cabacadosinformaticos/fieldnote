@@ -1,3 +1,5 @@
+"""Process entrypoint for the Fieldnote media worker."""
+
 import logging
 
 from media_worker.config import settings
@@ -9,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
+    """Wire storage, Postgres repository and consumer, then block consuming jobs."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",

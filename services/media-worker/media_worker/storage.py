@@ -33,10 +33,13 @@ class ObjectNotFoundError(StorageError):
 
 
 def thumbnail_key(object_key: str) -> str:
+    """Derive the companion thumbnail S3 key from a media object key."""
     return f"{object_key}{THUMBNAIL_SUFFIX}"
 
 
 class ObjectStorage:
+    """Boto3 S3 client wrapper mapping Garage/S3 errors into transient vs missing exceptions."""
+
     def __init__(self, settings: Settings, client: Any | None = None) -> None:
         self._bucket = settings.s3_bucket
         self._client = client or boto3.client(
@@ -47,6 +50,7 @@ class ObjectStorage:
             region_name=settings.s3_region,
             config=Config(
                 signature_version="s3v4",
+                # Path-style addressing is required by Garage in local/staging stacks.
                 s3={"addressing_style": "path"},
                 retries={"max_attempts": 3, "mode": "standard"},
                 connect_timeout=5,
@@ -55,6 +59,7 @@ class ObjectStorage:
         )
 
     def head_metadata(self, object_key: str) -> dict[str, str]:
+        """Return lowercased S3 user metadata for ``object_key``, or raise ObjectNotFoundError."""
         try:
             response = self._client.head_object(Bucket=self._bucket, Key=object_key)
         except ClientError as exc:
@@ -69,6 +74,7 @@ class ObjectStorage:
         return {str(key).lower(): str(value) for key, value in raw.items()}
 
     def exists(self, object_key: str) -> bool:
+        """Check whether ``object_key`` exists in the media bucket."""
         try:
             self._client.head_object(Bucket=self._bucket, Key=object_key)
         except ClientError as exc:
@@ -82,6 +88,7 @@ class ObjectStorage:
         return True
 
     def download(self, object_key: str, directory: Path) -> Path:
+        """Download ``object_key`` to ``directory/source`` and return its local path."""
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         target = directory / SOURCE_FILE_NAME
@@ -104,6 +111,7 @@ class ObjectStorage:
         *,
         metadata: dict[str, str] | None = None,
     ) -> None:
+        """Upload ``path`` to ``object_key`` with ContentType and optional user metadata."""
         extra_args: dict[str, Any] = {"ContentType": content_type}
         if metadata:
             extra_args["Metadata"] = dict(metadata)
@@ -121,6 +129,7 @@ class ObjectStorage:
             raise StorageError(f"could not upload {object_key!r}: {exc}") from exc
 
     def delete(self, object_key: str) -> None:
+        """Delete ``object_key``, treating an already-missing object as success."""
         try:
             self._client.delete_object(Bucket=self._bucket, Key=object_key)
         except ClientError as exc:
@@ -133,4 +142,5 @@ class ObjectStorage:
 
 
 def _error_code(exc: ClientError) -> str:
+    """Extract S3 error code string safely from botocore's response dict."""
     return str(exc.response.get("Error", {}).get("Code", ""))

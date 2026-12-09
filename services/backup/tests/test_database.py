@@ -1,3 +1,5 @@
+"""Tests for Postgres helper functions, stale temp DB cleanup and CLI signal handling."""
+
 from __future__ import annotations
 
 import subprocess
@@ -15,6 +17,8 @@ from backup.errors import BackupError
 
 
 class FakeMaintenanceConnection:
+    """Minimal psycopg connection double for ``cleanup_stale_temporary_databases``."""
+
     def __init__(self, rows: list[tuple[str, datetime | None]]) -> None:
         self._rows = rows
         self.executed: list[tuple[Any, Any]] = []
@@ -41,6 +45,7 @@ class FakeMaintenanceConnection:
 def test_cleanup_stale_temporary_databases_drops_only_old_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Only scratch DBs past the 1-hour cutoff (by name timestamp or stats_reset) are dropped."""
     now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC)
     old_ts = (now - timedelta(hours=2)).strftime("%Y%m%d%H%M%S")
     fresh_ts = (now - timedelta(minutes=15)).strftime("%Y%m%d%H%M%S")
@@ -63,6 +68,7 @@ def test_cleanup_stale_temporary_databases_drops_only_old_ones(
 
 
 def test_command_env_passes_only_minimal_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S3 and Garage secrets must never leak into pg_dump/pg_restore child environments."""
     monkeypatch.setenv("PATH", "/usr/bin")
     monkeypatch.setenv("LANG", "C.UTF-8")
     monkeypatch.setenv("PGSSLMODE", "require")
@@ -80,6 +86,7 @@ def test_command_env_passes_only_minimal_variables(monkeypatch: pytest.MonkeyPat
 
 
 def test_run_passes_timeout_and_wraps_timeout_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Subprocess timeouts are forwarded and surfaced as BackupError."""
     seen: list[dict[str, Any]] = []
 
     def fake_subprocess_run(command, **kwargs):
@@ -97,6 +104,7 @@ def test_run_passes_timeout_and_wraps_timeout_expired(monkeypatch: pytest.Monkey
 def test_dump_database_deletes_full_dump_immediately_after_restore(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """The unfiltered clear-text dump must be unlinked before pending rows are even deleted."""
     observed_full_dump_exists_at_delete: list[bool] = []
     dropped_dbs: list[str] = []
     full_dump_paths: list[Path] = []
@@ -140,6 +148,7 @@ def test_dump_database_deletes_full_dump_immediately_after_restore(
 def test_sigterm_handler_triggers_keyboard_interrupt_cleanup(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """SIGTERM converts to KeyboardInterrupt and returns exit code 143 from the CLI."""
     with pytest.raises(KeyboardInterrupt, match="received signal 15"):
         cli._handle_sigterm(15, None)
 

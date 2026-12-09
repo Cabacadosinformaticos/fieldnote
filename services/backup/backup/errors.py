@@ -1,3 +1,6 @@
+"""Backup and archive exception hierarchy."""
+
+
 class BackupError(RuntimeError):
     """A backup or restore step failed; the message is safe to log."""
 

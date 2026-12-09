@@ -1,3 +1,5 @@
+"""Tests for tar packing, safe key checks and archive extraction."""
+
 import io
 import logging
 from contextlib import contextmanager
@@ -19,10 +21,12 @@ KEY = bytes(range(32))
 
 @contextmanager
 def stream(payload: bytes, content_type: str):
+    """Yield an in-memory object stream matching ``ObjectStorage.open_media``."""
     yield io.BytesIO(payload), content_type, len(payload)
 
 
 def object_for(key: str, payload: bytes, content_type: str = "image/jpeg") -> ArchiveObject:
+    """Build an ``ArchiveObject`` backed by an in-memory byte buffer."""
     return ArchiveObject(
         key=key,
         open=lambda: stream(payload, content_type),
@@ -30,6 +34,7 @@ def object_for(key: str, payload: bytes, content_type: str = "image/jpeg") -> Ar
 
 
 def test_archive_round_trip(tmp_path: Path):
+    """Packing and extracting keeps dump bytes, media payloads, content types and manifest."""
     dump = tmp_path / "database.dump"
     dump.write_bytes(b"custom-format-dump")
     first = "entries/11111111-1111-1111-1111-111111111111/2222/3333"
@@ -60,6 +65,7 @@ def test_archive_round_trip(tmp_path: Path):
 def test_archive_uses_streamed_size_and_skips_missing_objects(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
+    """Missing objects are logged and skipped instead of aborting the whole backup."""
     dump = tmp_path / "database.dump"
     dump.write_bytes(b"dump")
     archive = tmp_path / "backup.fnb"
@@ -69,6 +75,7 @@ def test_archive_uses_streamed_size_and_skips_missing_objects(
 
     @contextmanager
     def missing_stream():
+        # Simulate an object deleted between S3 listing and streaming.
         raise ObjectMissingError("gone")
         yield  # pragma: no cover
 
@@ -95,6 +102,7 @@ def test_archive_uses_streamed_size_and_skips_missing_objects(
 
 
 def test_unsafe_object_key_is_refused(tmp_path: Path):
+    """Path-traversal object keys must fail before touching the tar archive."""
     dump = tmp_path / "database.dump"
     dump.write_bytes(b"dump")
     archive = tmp_path / "backup.fnb"
@@ -104,6 +112,7 @@ def test_unsafe_object_key_is_refused(tmp_path: Path):
 
 
 def test_safe_object_key():
+    """Verify key validation blocks absolute paths, dot segments, backslashes and empty keys."""
     assert safe_object_key("entries/id/entry/media")
     assert not safe_object_key("/absolute")
     assert not safe_object_key("entries/../escape")
