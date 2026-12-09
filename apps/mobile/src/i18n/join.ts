@@ -4,8 +4,6 @@ const join = {
   'consent.step': 'Passo 2 de 4 · Consentimento',
   'consent.title': 'Consentimento informado',
   'consent.subtitle': '{title} · versão {version} · Português',
-  'consent.subtitleEmpty': 'Consentimento informado · Português',
-  'consent.readFull': 'Ler o texto completo',
   'consent.scrollLabel': 'Texto do consentimento, deslize para ler tudo',
   'consent.footerNote': 'Guardamos a versão do texto e o momento em que aceitou.',
   'consent.accept': 'Aceito participar',
@@ -20,12 +18,23 @@ const join = {
   'consent.requests.title': 'O que lhe vamos pedir',
   'consent.location.title': 'Localização',
   'consent.contact.title': 'Contacto',
+  'consent.fallback.provisional':
+    'Texto provisório da aplicação: a equipa ainda não escreveu o consentimento completo.',
   'consent.fallback.aboutBody': 'Consentimento informado do estudo «{title}».',
   'consent.fallback.period': 'Duração do estudo: {period}.',
   'consent.fallback.recorded': 'O que regista: {types}.',
   'consent.fallback.locationYes':
     'A localização é recolhida apenas nas atividades que a pedem.',
   'consent.fallback.locationNo': 'A localização não é recolhida neste estudo.',
+  'consent.fallback.recordingTitle': 'Cuidados ao registar',
+  'consent.fallback.recordingBody':
+    'Evite fotografar, filmar ou gravar pessoas que não tenham aceitado participar, documentos ou números de porta.',
+  'consent.fallback.approvalTitle': 'Aprovação pela equipa',
+  'consent.fallback.approvalBody':
+    'Quando a entrada é feita por um código de estudo com aprovação, a equipa confirma cada entrada antes de enviar pedidos. Se a entrada não for aprovada, o consentimento e as respostas são apagados de imediato.',
+  'consent.fallback.deviceAccountTitle':
+    'Identificador do telemóvel e conta opcional',
+  'consent.fallback.eraseTitle': 'Sair e apagar os seus dados',
   'consent.fallback.team': 'Equipa: {team}.',
   'consent.closing':
     'Ao tocar em «Aceito participar», confirma que leu e compreendeu este texto e que aceita participar.',

@@ -42,7 +42,9 @@ import { colors, fonts, radii, spacing } from '@/theme';
 export default function SettingsScreen() {
   const [confirmation, setConfirmation] = useState('');
   const [count, setCount] = useState(0);
-  const [consentStudyId, setConsentStudyId] = useState<string | null>(null);
+  const [singleConsentStudyId, setSingleConsentStudyId] = useState<string | null>(
+    null,
+  );
   const [account, setAccount] = useState<AccountOut | null>(null);
   const [hasPool, setHasPool] = useState(false);
   const [poolSince, setPoolSince] = useState<string | null>(null);
@@ -55,7 +57,8 @@ export default function SettingsScreen() {
   const load = useCallback(async () => {
     const rows = await listParticipations().catch(() => []);
     setCount(rows.length);
-    setConsentStudyId(rows[0]?.studyId ?? null);
+    const accepted = rows.filter((row) => row.status !== 'declined');
+    setSingleConsentStudyId(accepted.length === 1 ? accepted[0].studyId : null);
 
     const accountToken = await getAccountToken().catch(() => null);
     if (accountToken) {
@@ -231,22 +234,28 @@ export default function SettingsScreen() {
         <SettingsRow
           divider
           icon="notifications-outline"
-          onPress={() => router.push(moreHref('/notifications'))}
+          onPress={() => router.push(moreHref('/notification-settings'))}
           subtitle={tm('settings.notificationsBody')}
           title={tm('settings.notifications')}
         />
         <SettingsRow
-          icon="shield-outline"
+          divider
+          icon="document-text-outline"
           onPress={() =>
             router.push(
-              consentStudyId
-                ? {
-                    pathname: '/join/consent-text',
-                    params: { studyId: consentStudyId },
-                  }
-                : '/join/consent-text',
+              singleConsentStudyId
+                ? moreHref(
+                    `/study/consent?studyId=${encodeURIComponent(singleConsentStudyId)}`,
+                  )
+                : moreHref('/consents'),
             )
           }
+          subtitle={tm('settings.consentsBody')}
+          title={tm('settings.consents')}
+        />
+        <SettingsRow
+          icon="shield-outline"
+          onPress={() => router.push(moreHref('/privacy'))}
           title={tm('settings.privacy')}
         />
       </View>

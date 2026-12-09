@@ -37,7 +37,7 @@ const more = {
   'study.back': 'Estudos',
   'study.title': 'Detalhes do estudo',
   'study.team': 'Equipa',
-  'study.rereadConsent': 'Reler o consentimento',
+  'study.rereadConsent': 'Ver o consentimento que aceitou',
   'study.leaveOrErase': 'Sair ou apagar',
   'study.leave': 'Sair do estudo',
   'study.leaveBody': 'Deixa de receber pedidos. Os registos enviados ficam.',
@@ -93,6 +93,8 @@ const more = {
   'settings.poolPaused': 'convites em pausa',
   'settings.notifications': 'Avisos',
   'settings.notificationsBody': 'Pedidos e lembretes dos seus estudos',
+  'settings.consents': 'Consentimentos',
+  'settings.consentsBody': 'Textos de consentimento que aceitou',
   'settings.privacy': 'Política de privacidade',
   'settings.myData': 'Apagar todos os meus dados',
   'settings.eraseB1One':
@@ -165,6 +167,16 @@ const more = {
 
   'ended.title': 'Obrigado por participar',
   'ended.body': 'O estudo {study} terminou a {date}.',
+  'ended.bodyNoDate': 'O estudo {study} terminou.',
+  'ended.bodyGenericDate': 'O estudo terminou a {date}.',
+  'ended.bodyGeneric': 'O estudo terminou.',
+  'ended.notStartedTitle': 'O estudo ainda não começou',
+  'ended.notStartedStudy': 'O estudo {study} ainda não começou. Começa a {date}.',
+  'ended.notStartedGeneric': 'O estudo ainda não começou. Começa a {date}.',
+  'ended.notStartedRequests': 'Os pedidos ainda não começaram',
+  'ended.notStartedRequestsBody':
+    'Os pedidos de atividades só chegam a partir da data de início do estudo.',
+  'ended.backStudies': 'Voltar aos estudos',
   'ended.whatTitle': 'O que acontece agora',
   'ended.noRequests': 'Já não recebe pedidos',
   'ended.noRequestsBody': 'A app deixou de lhe pedir novas atividades.',
@@ -207,8 +219,90 @@ const more = {
     'A seguir, o Android pede-lhe autorização para mostrar avisos.',
   'notifications.allow': 'Permitir avisos',
   'notifications.notNow': 'Agora não',
+  // Kept until app/notifications/[id].tsx is deleted by the orchestrator.
   'notifications.lockTime': '14:15',
   'notifications.lockLabel': 'Aviso de nova atividade',
+
+  'consents.title': 'Consentimentos',
+  'consents.subtitle': 'Escolha um estudo para ver o consentimento que aceitou.',
+  'consents.emptyTitle': 'Ainda não aceitou nenhum consentimento',
+  'consents.emptyBody':
+    'Quando entrar num estudo e aceitar o consentimento, o texto fica disponível aqui.',
+
+  'consentView.title': 'Consentimento que aceitou',
+  'consentView.versionAccepted': 'Versão {version}, aceite a {date}',
+  'consentView.versionOnly': 'Versão {version}',
+  'consentView.offlineNotice':
+    'Texto guardado neste telemóvel. Ligue-se à internet para ver a versão que aceitou.',
+  'consentView.retry': 'Tentar outra vez',
+  'consentView.notFoundTitle': 'Sem consentimento guardado',
+  'consentView.notFoundBody':
+    'Não existe nenhum consentimento guardado para este estudo. Se a sua entrada não foi aprovada, o consentimento foi apagado.',
+  'consentView.loadError':
+    'Não foi possível carregar o consentimento. Verifique a ligação e tente outra vez.',
+
+  'privacy.title': 'Política de privacidade',
+  'privacy.version': 'Versão 1.0 · dezembro de 2026',
+  'privacy.intro':
+    'Esta política explica como a aplicação Fieldnote trata os seus dados. Cada estudo tem ainda o seu consentimento informado, escrito pela equipa de investigação.',
+  'privacy.collectTitle': 'O que a aplicação recolhe e porquê',
+  'privacy.collectP1':
+    'Recolhemos os registos que faz nos estudos (texto, escalas, escolhas, fotos, áudio ou vídeo), as respostas opcionais às perguntas iniciais do estudo e as horas em que aceita receber pedidos.',
+  'privacy.collectP2':
+    'A localização é recolhida apenas nas atividades que a pedem. Nas restantes, os metadados de localização de fotos, vídeos e áudio são removidos no servidor antes de os ficheiros ficarem disponíveis.',
+  'privacy.collectP3':
+    'Para evitar que o mesmo telemóvel entre duas vezes no mesmo estudo, guardamos apenas um código derivado de um identificador do telemóvel, diferente para cada estudo. O identificador original nunca é guardado. Se ativar os avisos, guardamos também o token de notificações do telemóvel.',
+  'privacy.whoTitle': 'Quem vê os seus dados',
+  'privacy.whoP1':
+    'Os seus registos são vistos apenas pela equipa do estudo em que participa, sob um pseudónimo. Outros participantes nunca veem os seus dados.',
+  'privacy.whoP2':
+    'Se a equipa tiver o seu nome ou email, esses dados ficam guardados à parte e só o investigador principal e os administradores lhes podem aceder, com registo em auditoria.',
+  'privacy.whereTitle': 'Onde ficam guardados e por quanto tempo',
+  'privacy.whereP1':
+    'Os registos e os ficheiros ficam nos servidores da plataforma em três cópias, com cópias de segurança diárias encriptadas guardadas até 7 dias.',
+  'privacy.whereP2':
+    'Encerrar um estudo não apaga os registos: estes ficam sob pseudónimo para análise. O prazo de conservação após o estudo é definido pela equipa no consentimento de cada estudo.',
+  'privacy.phoneTitle': 'O que fica no telemóvel',
+  'privacy.phoneP1':
+    'As chaves de acesso de cada estudo, da conta e da bolsa de voluntários ficam no armazenamento seguro do telemóvel. Os registos por enviar por falta de rede e o resumo dos estudos ficam na base de dados privada da aplicação.',
+  'privacy.eraseTitle': 'Sair e apagar os seus dados',
+  'privacy.eraseP1':
+    'Pode sair de um estudo em qualquer altura: deixa de receber pedidos e os registos já enviados mantêm-se sob o seu pseudónimo.',
+  'privacy.eraseP2':
+    'Pode pedir o apagamento definitivo de um estudo ou de todos os dados nas Definições. Após confirmar, os pedidos param de imediato, a equipa deixa de ver os dados, os registos por enviar são apagados do telemóvel e os dados deixam de entrar nas cópias de segurança diárias.',
+  'privacy.eraseP3':
+    'Tem 7 dias para cancelar o apagamento na aplicação. Passados 7 dias, tudo é apagado de forma definitiva e as cópias de segurança anteriores ao pedido já expiraram. Num pedido feito diretamente à equipa, os dados saem das cópias de segurança anteriores em até 7 dias. Exportações já feitas pela equipa não podem ser recolhidas.',
+  'privacy.notificationsTitle': 'Avisos',
+  'privacy.notificationsP1':
+    'Os avisos informam apenas de que existe uma nova atividade ou convite, sem nome do estudo nem dados seus. O token de notificações é partilhado pelos estudos deste telemóvel mas nunca é mostrado às equipas. Sem avisos, continua a ver os pedidos quando abre a aplicação.',
+  'privacy.accountTitle': 'Conta opcional e código de recuperação',
+  'privacy.accountP1':
+    'Não precisa de conta para participar, salvo num código de estudo que a exija. A conta opcional não guarda o seu nome: usa um código de recuperação mostrado uma única vez (ou um email encriptado com código temporário) para recuperar os estudos num telemóvel novo. A equipa nunca vê a conta, mas a plataforma pode associar as participações da mesma conta.',
+  'privacy.poolTitle': 'Bolsa de voluntários',
+  'privacy.poolP1':
+    'A adesão é opcional e não pede nome, email nem telefone: pede apenas o concelho e dados opcionais. As equipas veem só o total de pessoas que cumprem os critérios (nunca menos de 5) e nunca veem perfis. Ao sair, o perfil é apagado de imediato e sai das cópias de segurança em até 7 dias.',
+  'privacy.contactTitle': 'Contacto',
+  'privacy.contactP1':
+    'Para dúvidas sobre um estudo, o consentimento ou os seus dados, contacte a equipa indicada nos Detalhes do estudo.',
+
+  'notifSettings.title': 'Avisos',
+  'notifSettings.stateEnabled': 'Avisos ligados',
+  'notifSettings.stateDisabled': 'Avisos desligados',
+  'notifSettings.stateBlocked': 'Bloqueados no Android',
+  'notifSettings.descEnabled':
+    'Receberá avisos quando houver novas atividades ou convites. Para os desligar, use as definições do Android.',
+  'notifSettings.descDisabled':
+    'Os avisos estão desligados neste telemóvel. Pode ligá-los agora para saber quando chegam novas atividades.',
+  'notifSettings.descBlocked':
+    'O Android bloqueou os avisos do Fieldnote. Para os voltar a ligar, abra as definições do Android.',
+  'notifSettings.enableCta': 'Ligar avisos',
+  'notifSettings.openSettingsCta': 'Abrir as definições do Android',
+  'notifSettings.withoutTitle': 'Mesmo sem avisos',
+  'notifSettings.withoutBody':
+    'Sempre que abre o Fieldnote, a aplicação procura os pedidos em aberto. Sem avisos, os pedidos continuam a aparecer quando abre a aplicação.',
+  'notifSettings.privacyTitle': 'Privacidade no ecrã',
+  'notifSettings.privacyBody':
+    'Os avisos dizem apenas que há uma nova atividade. Nunca mostram o nome do estudo, perguntas nem dados seus.',
 } as const;
 
 export type MoreKey = keyof typeof more;

@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
@@ -46,20 +46,11 @@ export default function ConsentScreen() {
         <View style={styles.intro}>
           <Text style={typography.title}>{tj('consent.title')}</Text>
           <Text style={styles.subtitle}>
-            {lookup
-              ? tj('consent.subtitle', {
-                  title: lookup.study.title,
-                  version: lookup.consent_version,
-                })
-              : tj('consent.subtitleEmpty')}
+            {tj('consent.subtitle', {
+              title: lookup.study.title,
+              version: lookup.consent_version,
+            })}
           </Text>
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => router.push('/join/consent-text')}
-            style={styles.readFull}
-          >
-            <Text style={styles.link}>{tj('consent.readFull')}</Text>
-          </Pressable>
         </View>
 
         <View style={styles.card}>
@@ -68,7 +59,8 @@ export default function ConsentScreen() {
             contentContainerStyle={styles.cardContent}
             showsVerticalScrollIndicator
           >
-            <ConsentText study={lookup?.study} />
+            <ConsentText study={lookup.study} />
+            <Text style={styles.closing}>{tj('consent.closing')}</Text>
           </ScrollView>
         </View>
       </View>
@@ -120,17 +112,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     color: colors.textMuted,
   },
-  readFull: {
-    alignSelf: 'flex-start',
-    marginTop: spacing.xs,
-  },
-  link: {
-    fontFamily: fonts.semibold,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.primaryDark,
-    textDecorationLine: 'underline',
-  },
   card: {
     flex: 1,
     overflow: 'hidden',
@@ -140,8 +121,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   cardContent: {
+    gap: 18,
     paddingVertical: spacing.xl,
     paddingHorizontal: spacing.xl,
+  },
+  closing: {
+    fontFamily: fonts.semibold,
+    fontSize: 16,
+    lineHeight: 24,
+    color: colors.text,
   },
   footer: {
     gap: 10,

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
@@ -10,20 +10,20 @@ import { LogoMark } from '@/components/LogoMark';
 import { Screen } from '@/components/Screen';
 import { InfoRow } from '@/components/more/InfoRow';
 import { StepProgress } from '@/components/join/StepProgress';
-import { moreHref } from '@/components/more/navigation';
 import { tm } from '@/i18n/tm';
 import { enableNotifications } from '@/notifications';
 import { colors, fonts, radii, spacing } from '@/theme';
-
-const SAMPLE_NOTIFICATION_ID = 'sample';
 
 export default function NotificationsScreen() {
   const [busy, setBusy] = useState(false);
   const { next, studyId } = useLocalSearchParams<{ next?: string; studyId?: string }>();
 
   // A person waiting for the team's approval continues to the waiting screen.
+  // Without `next` (opened outside the join flow), return to the caller instead of jumping to Today.
   const goOn = () => {
-    if (next === 'waiting' && studyId) {
+    if (!next) {
+      router.back();
+    } else if (next === 'waiting' && studyId) {
       router.replace({ pathname: '/join/waiting', params: { studyId } });
     } else {
       router.replace('/(tabs)');
@@ -56,18 +56,10 @@ export default function NotificationsScreen() {
       <Text style={styles.title}>{tm('notifications.title')}</Text>
 
       <View style={styles.preview}>
-        <Pressable
+        <View
           accessibilityLabel={tm('notifications.sampleBody')}
-          accessibilityRole="button"
-          onPress={() =>
-            router.push(
-              moreHref(`/notifications/${SAMPLE_NOTIFICATION_ID}`),
-            )
-          }
-          style={({ pressed }) => [
-            styles.notification,
-            pressed && styles.pressed,
-          ]}
+          accessible
+          style={styles.notification}
         >
           <View style={styles.notificationIcon}>
             <LogoMark scale={0.5} />
@@ -80,7 +72,7 @@ export default function NotificationsScreen() {
               {tm('notifications.sampleBody')}
             </Text>
           </View>
-        </Pressable>
+        </View>
         <Text style={styles.caption}>{tm('notifications.sampleCaption')}</Text>
       </View>
 
@@ -161,9 +153,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 3,
-  },
-  pressed: {
-    opacity: 0.8,
   },
   notificationIcon: {
     width: 32,

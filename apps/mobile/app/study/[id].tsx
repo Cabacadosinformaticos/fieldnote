@@ -276,12 +276,12 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
       </View>
 
       <Pressable
+        accessibilityLabel={tm('study.rereadConsent')}
         accessibilityRole="button"
         onPress={() =>
-          router.push({
-            pathname: '/join/consent-text',
-            params: { studyId: me.study.id },
-          })
+          router.push(
+            moreHref(`/study/consent?studyId=${encodeURIComponent(me.study.id)}`),
+          )
         }
         style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
       >

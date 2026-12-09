@@ -2,7 +2,8 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { components } from '@/api/schema';
 import { tj } from '@/i18n/tj';
-import { colors, fonts } from '@/theme';
+import { tm } from '@/i18n/tm';
+import { colors, fonts, radii, spacing } from '@/theme';
 
 import {
   formatEntryTypes,
@@ -15,10 +16,10 @@ import {
 type Study = components['schemas']['StudyCardOut'];
 
 /**
- * The join flow has the whole study card; a cached participation only keeps the text and the
- * facts stored on the phone, so the sections without data are left out.
+ * The join flow has the whole study card; the read-only consent view and offline cache only keep
+ * what is stored locally, so optional card fields are omitted when missing.
  */
-type ConsentStudy = Pick<Study, 'title' | 'description' | 'consent_text'> & {
+export type ConsentStudy = Pick<Study, 'title' | 'description' | 'consent_text'> & {
   team: TeamMemberLike[];
 } & Partial<
     Pick<
@@ -32,20 +33,85 @@ type ConsentStudy = Pick<Study, 'title' | 'description' | 'consent_text'> & {
     >
   >;
 
+export type ConsentBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'bullets'; items: string[] };
+
 type ConsentTextProps = {
   study: ConsentStudy | null | undefined;
 };
 
-function paragraphs(text: string): string[] {
-  return text
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
+/**
+ * Splits team-written consent text into headings, bullet lists and paragraphs without pulling in
+ * a markdown parser. Only `# `, `## ` and `- ` at line start are special; everything else stays
+ * plain text.
+ *
+ * // Examples:
+ * // parseConsentBlocks('# Objetivo\n\nTexto.') -> [{ kind: 'heading', text: 'Objetivo' }, { kind: 'paragraph', text: 'Texto.' }]
+ * // parseConsentBlocks('## Dados\n- Fotos\n- Texto') -> [{ kind: 'heading', text: 'Dados' }, { kind: 'bullets', items: ['Fotos', 'Texto'] }]
+ * // parseConsentBlocks('Linha 1\nLinha 2\n\nLinha 3') -> [{ kind: 'paragraph', text: 'Linha 1\nLinha 2' }, { kind: 'paragraph', text: 'Linha 3' }]
+ */
+export function parseConsentBlocks(text: string): ConsentBlock[] {
+  const blocks: ConsentBlock[] = [];
+  let paragraphLines: string[] = [];
+  let bulletItems: string[] = [];
+
+  const flushParagraph = () => {
+    if (paragraphLines.length > 0) {
+      blocks.push({ kind: 'paragraph', text: paragraphLines.join('\n') });
+      paragraphLines = [];
+    }
+  };
+
+  const flushBullets = () => {
+    if (bulletItems.length > 0) {
+      blocks.push({ kind: 'bullets', items: bulletItems });
+      bulletItems = [];
+    }
+  };
+
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+
+    if (!line) {
+      flushParagraph();
+      flushBullets();
+      continue;
+    }
+
+    if (line.startsWith('## ') || line.startsWith('# ')) {
+      flushParagraph();
+      flushBullets();
+      const heading = line.replace(/^##?\s+/, '').trim();
+      if (heading) {
+        blocks.push({ kind: 'heading', text: heading });
+      }
+      continue;
+    }
+
+    if (line.startsWith('- ')) {
+      flushParagraph();
+      const item = line.slice(2).trim();
+      if (item) {
+        bulletItems.push(item);
+      }
+      continue;
+    }
+
+    flushBullets();
+    paragraphLines.push(line);
+  }
+
+  flushParagraph();
+  flushBullets();
+
+  return blocks;
 }
 
 /**
- * The consent text of the study being joined (FR-03). When the study has none, the mockup's
- * sections are kept but show only facts from the API response: no sample study or team.
+ * Consent body shared by the join step and the read-only accepted-consent screen (FR-03).
+ * Join screens add the acceptance sentence themselves so read-only views never show it.
  */
 export function ConsentText({ study }: ConsentTextProps) {
   if (!study) {
@@ -55,14 +121,37 @@ export function ConsentText({ study }: ConsentTextProps) {
   const stored = study.consent_text?.trim();
 
   if (stored) {
+    const blocks = parseConsentBlocks(stored);
     return (
       <View style={styles.container}>
-        {paragraphs(stored).map((paragraph, index) => (
-          <Text key={index} style={styles.paragraph}>
-            {paragraph}
-          </Text>
-        ))}
-        <Text style={styles.closing}>{tj('consent.closing')}</Text>
+        {blocks.map((block, index) => {
+          if (block.kind === 'heading') {
+            return (
+              <Text key={index} style={styles.heading}>
+                {block.text}
+              </Text>
+            );
+          }
+
+          if (block.kind === 'bullets') {
+            return (
+              <View key={index} style={styles.bulletList}>
+                {block.items.map((item, itemIndex) => (
+                  <View key={itemIndex} style={styles.bulletRow}>
+                    <Text style={styles.bulletMark}>•</Text>
+                    <Text style={styles.bulletText}>{item}</Text>
+                  </View>
+                ))}
+              </View>
+            );
+          }
+
+          return (
+            <Text key={index} style={styles.paragraph}>
+              {block.text}
+            </Text>
+          );
+        })}
       </View>
     );
   }
@@ -76,6 +165,12 @@ export function ConsentText({ study }: ConsentTextProps) {
 
   return (
     <View style={styles.container}>
+      <View style={styles.provisional}>
+        <Text style={styles.provisionalText}>
+          {tj('consent.fallback.provisional')}
+        </Text>
+      </View>
+
       <View style={styles.section}>
         <Text style={styles.heading}>{tj('consent.objective.title')}</Text>
         <Text style={styles.paragraph}>
@@ -118,20 +213,65 @@ export function ConsentText({ study }: ConsentTextProps) {
       ) : null}
 
       <View style={styles.section}>
+        <Text style={styles.heading}>
+          {tj('consent.fallback.recordingTitle')}
+        </Text>
+        <Text style={styles.paragraph}>
+          {tj('consent.fallback.recordingBody')}
+        </Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.heading}>
+          {tj('consent.fallback.approvalTitle')}
+        </Text>
+        <Text style={styles.paragraph}>
+          {tj('consent.fallback.approvalBody')}
+        </Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.heading}>
+          {tj('consent.fallback.deviceAccountTitle')}
+        </Text>
+        <Text style={styles.paragraph}>{tm('privacy.collectP3')}</Text>
+        <Text style={styles.paragraph}>{tm('privacy.accountP1')}</Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.heading}>{tj('consent.fallback.eraseTitle')}</Text>
+        <Text style={styles.paragraph}>{tm('privacy.eraseP1')}</Text>
+        <Text style={styles.paragraph}>{tm('privacy.eraseP2')}</Text>
+        <Text style={styles.paragraph}>{tm('privacy.eraseP3')}</Text>
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.heading}>{tj('consent.contact.title')}</Text>
         <Text style={styles.paragraph}>
           {tj('consent.fallback.team', { team: formatTeam(study.team) })}
         </Text>
       </View>
-
-      <Text style={styles.closing}>{tj('consent.closing')}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    gap: 22,
+    gap: 18,
+  },
+  provisional: {
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.primarySoft,
+  },
+  provisionalText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.primaryDark,
   },
   section: {
     gap: 10,
@@ -149,8 +289,25 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text,
   },
-  closing: {
-    fontFamily: fonts.semibold,
+  bulletList: {
+    gap: 8,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingLeft: 2,
+  },
+  bulletMark: {
+    fontFamily: fonts.bold,
+    fontSize: 16,
+    lineHeight: 24,
+    color: colors.text,
+  },
+  bulletText: {
+    minWidth: 0,
+    flex: 1,
+    fontFamily: fonts.regular,
     fontSize: 16,
     lineHeight: 24,
     color: colors.text,
