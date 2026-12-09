@@ -32,6 +32,12 @@ class EntryOut(BaseModel):
     activity_id: uuid.UUID | None
     activity_title: str | None
     prompt_id: uuid.UUID | None
+    prompt_plan_date: date | None = None
+    prompt_occurrence: int | None = None
+    prompt_scheduled_at: datetime | None = None
+    prompt_sent_at: datetime | None = None
+    prompt_shown_at: datetime | None = None
+    prompt_opened_at: datetime | None = None
     entry_type: EntryType
     body: str | None
     value: int | None
@@ -50,6 +56,10 @@ class EntryListResponse(BaseModel):
     next_cursor: str | None = None
     total: int
     type_totals: dict[EntryType, int]
+    tag_totals: dict[uuid.UUID, int] = Field(default_factory=dict)
+    tagged_total: int = 0
+    free_total: int = 0
+    late_total: int = 0
 
 
 class EntryTagsUpdate(BaseModel):

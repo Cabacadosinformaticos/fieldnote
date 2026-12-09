@@ -2,8 +2,10 @@ import { useMemo, useState, type ComponentType } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   downloadStudyExport,
+  entriesErrorMessage,
   useActivities,
   useEntries,
+  useExportColumns,
   useExportHistory,
   useParticipants,
   useStudy,
@@ -25,7 +27,6 @@ import {
   type IconProps,
 } from '../../components/entries/EntryIcons'
 import {
-  entriesErrorMessage,
   EntryErrorState,
   EntryLoadingState,
 } from '../../components/entries/EntryStates'
@@ -37,6 +38,9 @@ import {
   formatShortDate,
   formatStamp,
   isFree,
+  scaleAnswer,
+  scaleMiddleLabel,
+  scaleTypeKey,
   shortId,
   zonedParts,
 } from '../../components/entries/entryMeta'
@@ -100,16 +104,87 @@ const optionDefinitions: OptionDefinition[] = [
   },
 ]
 
-const previewColumns: { key: EntriesKey }[] = [
-  { key: 'export.column.participant' },
-  { key: 'export.column.activity' },
-  { key: 'export.column.prompt' },
-  { key: 'export.column.type' },
-  { key: 'export.column.content' },
-  { key: 'export.column.recorded' },
-  { key: 'export.column.received' },
-  { key: 'export.column.tags' },
-]
+const columnMetaKeys: Record<string, { labelKey: EntriesKey; descKey: EntriesKey }> = {
+  entry_id: { labelKey: 'export.column.entry_id.label', descKey: 'export.column.entry_id.desc' },
+  participant_alias: {
+    labelKey: 'export.column.participant_alias.label',
+    descKey: 'export.column.participant_alias.desc',
+  },
+  activity_id: {
+    labelKey: 'export.column.activity_id.label',
+    descKey: 'export.column.activity_id.desc',
+  },
+  activity: { labelKey: 'export.column.activity.label', descKey: 'export.column.activity.desc' },
+  prompt_id: { labelKey: 'export.column.prompt_id.label', descKey: 'export.column.prompt_id.desc' },
+  prompt_plan_date: {
+    labelKey: 'export.column.prompt_plan_date.label',
+    descKey: 'export.column.prompt_plan_date.desc',
+  },
+  prompt_occurrence: {
+    labelKey: 'export.column.prompt_occurrence.label',
+    descKey: 'export.column.prompt_occurrence.desc',
+  },
+  prompt_scheduled_at: {
+    labelKey: 'export.column.prompt_scheduled_at.label',
+    descKey: 'export.column.prompt_scheduled_at.desc',
+  },
+  entry_type: {
+    labelKey: 'export.column.entry_type.label',
+    descKey: 'export.column.entry_type.desc',
+  },
+  content: { labelKey: 'export.column.content.label', descKey: 'export.column.content.desc' },
+  recorded_at: {
+    labelKey: 'export.column.recorded_at.label',
+    descKey: 'export.column.recorded_at.desc',
+  },
+  received_at: {
+    labelKey: 'export.column.received_at.label',
+    descKey: 'export.column.received_at.desc',
+  },
+  scale_type: {
+    labelKey: 'export.column.scale_type.label',
+    descKey: 'export.column.scale_type.desc',
+  },
+  scale_points: {
+    labelKey: 'export.column.scale_points.label',
+    descKey: 'export.column.scale_points.desc',
+  },
+  scale_label_start: {
+    labelKey: 'export.column.scale_label_start.label',
+    descKey: 'export.column.scale_label_start.desc',
+  },
+  scale_label_middle: {
+    labelKey: 'export.column.scale_label_middle.label',
+    descKey: 'export.column.scale_label_middle.desc',
+  },
+  scale_label_end: {
+    labelKey: 'export.column.scale_label_end.label',
+    descKey: 'export.column.scale_label_end.desc',
+  },
+  scale_labels: {
+    labelKey: 'export.column.scale_labels.label',
+    descKey: 'export.column.scale_labels.desc',
+  },
+  scale_value: {
+    labelKey: 'export.column.scale_value.label',
+    descKey: 'export.column.scale_value.desc',
+  },
+  tags: { labelKey: 'export.column.tags.label', descKey: 'export.column.tags.desc' },
+  media_file: {
+    labelKey: 'export.column.media_file.label',
+    descKey: 'export.column.media_file.desc',
+  },
+  latitude: { labelKey: 'export.column.latitude.label', descKey: 'export.column.latitude.desc' },
+  longitude: { labelKey: 'export.column.longitude.label', descKey: 'export.column.longitude.desc' },
+  participant_name: {
+    labelKey: 'export.column.participant_name.label',
+    descKey: 'export.column.participant_name.desc',
+  },
+  participant_email: {
+    labelKey: 'export.column.participant_email.label',
+    descKey: 'export.column.participant_email.desc',
+  },
+}
 
 function readFilter(searchParams: URLSearchParams): EntryFilters {
   const entryType = searchParams.get('entry_type')
@@ -155,12 +230,67 @@ function previewContent(entry: EntryOut): string {
   return t('export.preview.noFile')
 }
 
-function previewPrompt(entry: EntryOut): string {
-  if (isFree(entry)) {
-    return t('list.free')
+function previewCell(entry: EntryOut, column: string, timeZone: string): string {
+  const scale = scaleAnswer(entry)
+  switch (column) {
+    case 'entry_id':
+      return shortId(entry.id)
+    case 'participant_alias':
+      return entry.participant_alias ?? shortId(entry.participant_id)
+    case 'activity_id':
+      return entry.activity_id ? shortId(entry.activity_id) : '–'
+    case 'activity':
+      return entry.activity_title ?? t('activity.unknown')
+    case 'prompt_id':
+      return isFree(entry) ? '–' : (entry.prompt_id ?? '–')
+    case 'prompt_plan_date':
+      return entry.prompt_plan_date ?? '–'
+    case 'prompt_occurrence':
+      return entry.prompt_occurrence === null || entry.prompt_occurrence === undefined
+        ? '–'
+        : String(entry.prompt_occurrence)
+    case 'prompt_scheduled_at':
+      return entry.prompt_scheduled_at
+        ? formatStamp(entry.prompt_scheduled_at, timeZone)
+        : '–'
+    case 'entry_type':
+      return t(entryKindMeta[entry.entry_type].labelKey)
+    case 'content':
+      return previewContent(entry)
+    case 'recorded_at':
+      return formatStamp(entry.recorded_at, timeZone)
+    case 'received_at':
+      return formatReceived(entry, timeZone)
+    case 'scale_type':
+      return scale ? t(scaleTypeKey(scale.type)) : '–'
+    case 'scale_points':
+      return scale && scale.points > 0 ? String(scale.points) : '–'
+    case 'scale_label_start':
+      return scale?.lowLabel || '–'
+    case 'scale_label_middle':
+      return scale ? scaleMiddleLabel(entry.scale_shown) || '–' : '–'
+    case 'scale_label_end':
+      return scale?.highLabel || '–'
+    case 'scale_labels':
+      return scale && scale.labels.length > 0 ? scale.labels.join(' | ') : '–'
+    case 'scale_value':
+      return entry.entry_type === 'scale' && entry.value !== null ? String(entry.value) : '–'
+    case 'tags':
+      return (entry.tags ?? []).length
+        ? (entry.tags ?? []).map((tag) => tag.name).join(';')
+        : '–'
+    case 'media_file':
+      return (entry.media ?? []).length > 0 ? `media/${entry.entry_type}/…` : '–'
+    case 'latitude':
+      return entry.latitude !== null ? entry.latitude.toFixed(6) : '–'
+    case 'longitude':
+      return entry.longitude !== null ? entry.longitude.toFixed(6) : '–'
+    case 'participant_name':
+    case 'participant_email':
+      return t('export.column.hiddenPreview')
+    default:
+      return '–'
   }
-  // The entry carries no planned prompt time, only an internal id; leave the cell empty.
-  return '–'
 }
 
 function historyOptions(record: ExportHistoryItem): { key: string; label: string; tone: string }[] {
@@ -325,13 +455,17 @@ export default function ExportPage() {
     : includeCsv
       ? t('export.format.csvMedia')
       : t('export.format.media')
-  const columnCount =
-    mediaOn && !includeCsv
-      ? null
-      : 8 +
-        (mediaOn ? 1 : 0) +
-        (locationSelected ? 2 : 0) +
-        (identitySelected ? 2 : 0)
+  const columnsQuery = useExportColumns(
+    studyId,
+    {
+      includeLocation: locationSelected,
+      includeIdentity: identitySelected,
+      includeMedia: mediaOn,
+    },
+    !csvOff,
+  )
+  const columns = columnsQuery.data?.columns ?? []
+  const columnCount = csvOff ? null : columnsQuery.data ? columns.length : null
 
   function changeScope(next: ExportScope) {
     setScope(next)
@@ -370,8 +504,8 @@ export default function ExportPage() {
       })
       setSuccess(filename)
       void historyQuery.refetch()
-    } catch (error) {
-      setExportError(error)
+    } catch {
+      setExportError(t('export.prepareError'))
     } finally {
       setBusy(false)
     }
@@ -401,6 +535,8 @@ export default function ExportPage() {
                 <input
                   className="en-visually-hidden"
                   type="radio"
+                  role="radio"
+                  aria-checked={scope === 'all'}
                   name="export-scope"
                   checked={scope === 'all'}
                   onChange={() => changeScope('all')}
@@ -424,6 +560,8 @@ export default function ExportPage() {
                 <input
                   className="en-visually-hidden"
                   type="radio"
+                  role="radio"
+                  aria-checked={scope === 'filtered'}
                   name="export-scope"
                   checked={scope === 'filtered'}
                   onChange={() => changeScope('filtered')}
@@ -471,56 +609,69 @@ export default function ExportPage() {
                     : t('export.format.noteMedia')}
               </span>
             </div>
-            <div className="en-export-table-wrap">
-              <table className="en-export-table">
-                <colgroup>
-                  <col style={{ width: '13%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '7%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '13%' }} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    {previewColumns.map((column) => (
-                      <th key={column.key} className="en-th">
-                        {t(column.key)}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {preview.map((entry) => (
-                    <tr key={entry.id}>
-                      <td className="en-td mono">
-                        {entry.participant_alias ?? shortId(entry.participant_id)}
-                      </td>
-                      <td className="en-td">
-                        {entry.activity_title ?? t('activity.unknown')}
-                      </td>
-                      <td className="en-td">{previewPrompt(entry)}</td>
-                      <td className="en-td">{t(entryKindMeta[entry.entry_type].labelKey)}</td>
-                      <td className="en-td en-export-content">{previewContent(entry)}</td>
-                      <td className="en-td mono">{formatStamp(entry.recorded_at, timeZone)}</td>
-                      <td className="en-td mono">{formatReceived(entry, timeZone)}</td>
-                      <td className="en-td">
-                        {(entry.tags ?? []).length
-                          ? (entry.tags ?? []).map((tag) => tag.name).join('; ')
-                          : '–'}
-                      </td>
+            {!csvOff ? (
+              <div className="en-export-table-wrap">
+                <table className="en-export-table">
+                  <thead>
+                    <tr>
+                      {columns.map((column) => {
+                        const meta = columnMetaKeys[column]
+                        const label = meta ? t(meta.labelKey) : column
+                        const description = meta ? t(meta.descKey) : ''
+                        return (
+                          <th key={column} className="en-th" title={description || undefined}>
+                            <span className="en-th-label">{label}</span>
+                            <span className="en-th-raw mono">{column}</span>
+                            {description ? (
+                              <span className="en-th-desc">{description}</span>
+                            ) : null}
+                          </th>
+                        )
+                      })}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {entriesQuery.isLoading ? <EntryLoadingState /> : null}
+                  </thead>
+                  <tbody>
+                    {preview.map((entry) => (
+                      <tr key={entry.id}>
+                        {columns.map((column) => (
+                          <td
+                            key={column}
+                            className={`en-td${
+                              column === 'content'
+                                ? ' en-export-content'
+                                : column === 'entry_id' ||
+                                    column === 'participant_alias' ||
+                                    column === 'activity_id' ||
+                                    column === 'prompt_id' ||
+                                    column === 'recorded_at' ||
+                                    column === 'received_at' ||
+                                    column === 'latitude' ||
+                                    column === 'longitude'
+                                  ? ' mono'
+                                  : ''
+                            }`}
+                          >
+                            {previewCell(entry, column, timeZone)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            {entriesQuery.isLoading || (!csvOff && columnsQuery.isLoading) ? (
+              <EntryLoadingState />
+            ) : null}
             {entriesQuery.isError ? (
               <EntryErrorState
                 error={entriesQuery.error}
                 onRetry={() => void entriesQuery.refetch()}
+              />
+            ) : !csvOff && columnsQuery.isError ? (
+              <EntryErrorState
+                error={columnsQuery.error}
+                onRetry={() => void columnsQuery.refetch()}
               />
             ) : null}
             <p className="sub">
@@ -751,7 +902,9 @@ export default function ExportPage() {
           ) : null}
           {exportError ? (
             <p className="en-export-error" role="alert">
-              {entriesErrorMessage(exportError)}
+              {typeof exportError === 'string'
+                ? exportError
+                : entriesErrorMessage(exportError, t('export.prepareError'))}
             </p>
           ) : null}
           <button

@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react'
-import { useRetryEntryMedia } from '../../api/entries'
+import { entriesErrorMessage, useRetryEntryMedia } from '../../api/entries'
 import { t } from '../../i18n/entries'
 import {
   entryAlias,
@@ -37,9 +37,7 @@ export default function EntryCard({
 }: EntryCardProps) {
   const retryMedia = useRetryEntryMedia(studyId)
   const retrying = retryMedia.isPending
-  const retryError = retryMedia.error
-    ? t('list.retryError', { message: retryMedia.error.message })
-    : null
+  const retryError = retryMedia.error ? entriesErrorMessage(retryMedia.error) : null
   const kind = entryKindMeta[entry.entry_type]
   const status = retrying ? 'processing' : entryStatusOf(entry)
   const failed = status === 'failed'

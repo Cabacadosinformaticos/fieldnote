@@ -202,6 +202,18 @@ export function scaleAnswer(entry: EntryOut): ScaleAnswer | null {
   }
 }
 
+export function scaleMiddleLabel(shown: Record<string, unknown> | null | undefined): string {
+  if (!shown) {
+    return ''
+  }
+  const labels = shown.labels
+  if (Array.isArray(labels)) {
+    return labels.length > 2 ? String(labels[1] ?? '').trim() : ''
+  }
+  const middle = shown.label_middle ?? shown.middle_label
+  return middle !== undefined && middle !== null ? String(middle).trim() : ''
+}
+
 export function scaleTypeKey(type: string): EntriesKey {
   switch (type) {
     case 'faces':
@@ -376,4 +388,18 @@ export function formatRange(fromDate: string, toDate: string): string {
 
 export function tagNames(tags: TagOut[]): string[] {
   return tags.map((tag) => tag.name)
+}
+
+export function formatPromptDuration(startIso: string, endIso: string): string {
+  const seconds = Math.max(0, Math.round((Date.parse(endIso) - Date.parse(startIso)) / 1000))
+  if (seconds < 60) {
+    return `${seconds} s`
+  }
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) {
+    return `${minutes} min`
+  }
+  const hours = Math.floor(minutes / 60)
+  const rem = minutes % 60
+  return rem > 0 ? `${hours} h ${rem} min` : `${hours} h`
 }

@@ -7,11 +7,16 @@ import {
 } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../auth/useAuth'
+import { t } from '../i18n/entries'
 import { client, refreshSession } from './client'
 import type { components } from './schema'
 import { getAccessToken } from './tokens'
 
-export type EntryOut = components['schemas']['EntryOut']
+export type EntryOut = components['schemas']['EntryOut'] & {
+  prompt_plan_date?: string | null
+  prompt_occurrence?: number | null
+  prompt_scheduled_at?: string | null
+}
 export type EntryType = components['schemas']['EntryType']
 export type MediaOut = components['schemas']['MediaOut']
 export type TagOut = components['schemas']['TagOut']
@@ -21,6 +26,9 @@ export type TimelineResponse = components['schemas']['TimelineResponse']
 export type TimelineLane = components['schemas']['TimelineLane']
 export type TimelineEntry = components['schemas']['TimelineEntry']
 export type TimelineMarker = components['schemas']['TimelineMarker']
+export type ExportColumnsResponse = components['schemas']['ExportColumnsResponse']
+export type ExportTicketRequest = components['schemas']['ExportTicketRequest']
+export type ExportTicketResponse = components['schemas']['ExportTicketResponse']
 export type ActivityOut = components['schemas']['ActivityOut']
 export type ParticipantOut = components['schemas']['ParticipantOut']
 export type StudyOut = components['schemas']['StudyOut']
@@ -49,6 +57,62 @@ function toApiError(error: unknown, response: Response): EntriesApiError {
     response.status,
     body?.error?.message ?? response.statusText,
   )
+}
+
+/** Map API error codes from the entries, timeline, studies and export routers to pt-PT. */
+export function entriesErrorMessage(error: unknown, fallback?: string): string {
+  const candidate = error as { code?: unknown; status?: unknown } | null | undefined
+  const code = typeof candidate?.code === 'string' ? candidate.code : null
+  const status = typeof candidate?.status === 'number' ? candidate.status : null
+
+  switch (code) {
+    case 'not_found':
+    case 'study_not_found':
+    case 'study_missing':
+    case 'entry_missing':
+      return t('error.notFound')
+    case 'activity_not_found':
+      return t('error.activityNotFound')
+    case 'participant_not_found':
+      return t('error.participantNotFound')
+    case 'tag_not_found':
+      return t('error.tagNotFound')
+    case 'forbidden':
+      return t('error.forbidden')
+    case 'not_authenticated':
+    case 'token_expired':
+    case 'invalid_token':
+    case 'unauthorized':
+      return t('error.session')
+    case 'invalid_cursor':
+      return t('list.invalidCursor')
+    case 'invalid_range':
+      return t('error.invalidRange')
+    case 'study_closed':
+      return t('error.studyClosed')
+    case 'validation_error':
+      return t('error.validation')
+    case 'service_unavailable':
+    case 'bad_gateway':
+    case 'gateway_timeout':
+      return t('error.unavailable')
+    default:
+      break
+  }
+
+  if (status === 401) {
+    return t('error.session')
+  }
+  if (status === 403) {
+    return t('error.forbidden')
+  }
+  if (status === 404) {
+    return t('error.notFound')
+  }
+  if (status !== null && status >= 500) {
+    return t('error.unavailable')
+  }
+  return fallback ?? t('error.generic')
 }
 
 export type EntryFilters = {
@@ -117,6 +181,10 @@ export const entryKeys = {
   members: (studyId: string) => [ROOT, studyId, 'members'] as const,
   timeline: (studyId: string, params: TimelineParams) =>
     [ROOT, studyId, 'timeline', params] as const,
+  exportColumns: (
+    studyId: string,
+    flags: { includeLocation: boolean; includeIdentity: boolean; includeMedia: boolean },
+  ) => [ROOT, studyId, 'export-columns', flags] as const,
   exports: (studyId: string) => [ROOT, studyId, 'exports'] as const,
 }
 
@@ -453,7 +521,11 @@ export function useStudyEvents(studyId: string | undefined, onEvent?: () => void
       }
       invalidateTimer = setTimeout(() => {
         invalidateTimer = undefined
-        void queryClient.invalidateQueries({ queryKey: entryKeys.all(studyId) })
+        // Leave open entry details alone so live events do not re-audit media or location reads.
+        void queryClient.invalidateQueries({
+          queryKey: entryKeys.all(studyId),
+          predicate: (query) => query.queryKey[2] !== 'detail',
+        })
         onEventRef.current?.()
       }, 250)
     }
@@ -614,83 +686,84 @@ async function exportResponse(url: string): Promise<Response> {
   return response
 }
 
+export function useExportColumns(
+  studyId: string | undefined,
+  flags: { includeLocation: boolean; includeIdentity: boolean; includeMedia: boolean },
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: entryKeys.exportColumns(studyId ?? '', flags),
+    enabled: Boolean(studyId && enabled),
+    placeholderData: keepPreviousData,
+    queryFn: async (): Promise<ExportColumnsResponse> => {
+      if (!studyId) {
+        throw new EntriesApiError('study_missing', 0, 'The study is missing.')
+      }
+      const { data, error, response } = await client.GET(
+        '/studies/{study_id}/export/columns',
+        {
+          params: {
+            path: { study_id: studyId },
+            query: {
+              include_location: flags.includeLocation,
+              include_identity: flags.includeIdentity,
+              include_media: flags.includeMedia,
+            },
+          },
+        },
+      )
+      if (data) {
+        return data
+      }
+      throw toApiError(error, response)
+    },
+  })
+}
+
 export async function downloadStudyExport(
   studyId: string,
   options: ExportOptions,
 ): Promise<string> {
-  const query = new URLSearchParams()
-  if (options.includeLocation) {
-    query.set('include_location', 'true')
-  }
-  if (options.includeIdentity) {
-    query.set('include_identity', 'true')
-  }
-  if (options.includeMedia) {
-    query.set('include_media', 'true')
-    for (const type of options.mediaTypes) {
-      query.append('media_type', type)
-    }
-    if (!options.includeCsv) {
-      query.set('include_csv', 'false')
-    }
-  }
-  if (options.scope === 'filtered') {
-    query.set('scope', 'filtered')
-    const filter = options.filter ?? {}
-    if (filter.participantId) {
-      query.set('participant_id', filter.participantId)
-    }
-    if (filter.activityId) {
-      query.set('activity_id', filter.activityId)
-    }
-    if (filter.entryType) {
-      query.set('entry_type', filter.entryType)
-    }
-    if (filter.tagId) {
-      query.set('tag_id', filter.tagId)
-    }
-    if (filter.dateFrom) {
-      query.set('date_from', filter.dateFrom)
-    }
-    if (filter.dateTo) {
-      query.set('date_to', filter.dateTo)
-    }
-    if (filter.q) {
-      query.set('q', filter.q)
-    }
-    if (filter.freeOnly) {
-      query.set('free_only', 'true')
-    }
-    if (filter.lateOnly) {
-      query.set('late_only', 'true')
-    }
-  }
-  const suffix = query.size > 0 ? `?${query.toString()}` : ''
-  const response = await exportResponse(`/api/v1/studies/${studyId}/export${suffix}`)
-  if (!response.ok) {
-    let code: string | null = null
-    try {
-      const body = (await response.json()) as ErrorEnvelope
-      code = body.error?.code ?? null
-    } catch {
-      code = null
-    }
-    throw new EntriesApiError(code ?? `http_${response.status}`, response.status, 'Export failed.')
+  const filter = options.filter ?? {}
+  const body: ExportTicketRequest = {
+    include_location: options.includeLocation,
+    include_identity: options.includeIdentity,
+    include_media: options.includeMedia,
+    media_types: options.includeMedia ? options.mediaTypes : [],
+    include_csv: options.includeMedia ? options.includeCsv : true,
+    scope: options.scope,
+    free_only: filter.freeOnly ?? false,
+    late_only: filter.lateOnly ?? false,
+    ...(options.scope === 'filtered'
+      ? {
+          participant_id: filter.participantId ?? null,
+          activity_id: filter.activityId ?? null,
+          entry_type: filter.entryType ?? null,
+          tag_id: filter.tagId ?? null,
+          date_from: filter.dateFrom ?? null,
+          date_to: filter.dateTo ?? null,
+          q: filter.q ?? null,
+        }
+      : {}),
   }
 
-  const disposition = response.headers.get('Content-Disposition') ?? ''
-  const match = /filename="?([^"]+)"?/.exec(disposition)
-  const filename = match?.[1] ?? `fieldnote-export-${studyId}.zip`
-  const blob = await response.blob()
-  const href = URL.createObjectURL(blob)
+  const { data, error, response } = await client.POST('/studies/{study_id}/export/ticket', {
+    params: { path: { study_id: studyId } },
+    body,
+  })
+  if (!data) {
+    throw toApiError(error, response)
+  }
+
+  // Hand the signed ticket URL to the browser so it streams straight to disk instead of RAM.
+  const filename = `fieldnote-export-${studyId}.zip`
   const anchor = document.createElement('a')
-  anchor.href = href
+  anchor.href = data.url
   anchor.download = filename
+  anchor.style.display = 'none'
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
-  // Revoking at once can cancel the download while the browser is still reading the blob.
-  setTimeout(() => URL.revokeObjectURL(href), 60_000)
   return filename
 }
 

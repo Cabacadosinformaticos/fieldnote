@@ -432,11 +432,12 @@ def test_entry_detail_signs_only_processed_media_and_audits_the_issue(
     assert media[str(failed.id)]["url"] is None
     assert media[str(failed.id)]["thumbnail_url"] is None
 
-    audits = session.scalars(select(AuditLog).where(AuditLog.action == "media_url_issued")).all()
+    audits = session.scalars(select(AuditLog).where(AuditLog.action == "media_urls_issued")).all()
     assert len(audits) == 1
-    assert audits[0].target == str(processed.id)
+    assert audits[0].target == str(entry.id)
     assert audits[0].actor_id == user.id
-    assert audits[0].details["object_key"] == processed.object_key
+    assert audits[0].details == {"study_id": str(study.id), "count": 1}
+    assert session.scalars(select(AuditLog).where(AuditLog.action == "media_url_issued")).all() == []
 
 
 def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
@@ -882,3 +883,173 @@ def test_put_entry_tags_rejects_unknown_tags_and_entries_of_other_studies(
         headers=bearer_headers(user),
     )
     assert wrong_study.status_code == 404
+
+
+def test_list_entries_counts_tags_free_late_and_choice_across_pages(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+    prompt = _make_prompt(
+        session,
+        participant,
+        activity,
+        plan_date=date(2026, 1, 5),
+        occurrence=0,
+        status=PromptStatus.ANSWERED,
+    )
+    morning = Tag(study_id=study.id, name="morning")
+    evening = Tag(study_id=study.id, name="evening")
+    session.add_all([morning, evening])
+    session.commit()
+
+    # 3 entries across multiple pages (limit=1 later): 2 tagged, 2 free, 1 late, 1 choice.
+    free_tagged = _make_entry(
+        session,
+        participant,
+        activity,
+        EntryType.CHOICE,
+        recorded_at=BASE,
+        body=None,
+        choice="Café",
+    )
+    prompted_tagged = _make_entry(
+        session, participant, activity, recorded_at=BASE + timedelta(hours=1), body="Prompted"
+    )
+    prompted_tagged.prompt_id = prompt.id
+    late_free = _make_entry(
+        session, participant, activity, recorded_at=BASE + timedelta(hours=2), body="Late"
+    )
+    late_free.received_at = late_free.recorded_at + timedelta(minutes=25)
+    session.add_all(
+        [
+            EntryTag(entry_id=free_tagged.id, tag_id=morning.id),
+            EntryTag(entry_id=free_tagged.id, tag_id=evening.id),
+            EntryTag(entry_id=prompted_tagged.id, tag_id=morning.id),
+        ]
+    )
+    session.commit()
+
+    url = f"/api/v1/studies/{study.id}/entries"
+    headers = bearer_headers(user)
+
+    page = client.get(url, params={"limit": 1}, headers=headers)
+    assert page.status_code == 200
+    body = page.json()
+    assert len(body["items"]) == 1
+    assert body["total"] == 3
+    assert body["tagged_total"] == 2
+    assert body["tag_totals"] == {str(morning.id): 2, str(evening.id): 1}
+    assert body["free_total"] == 2
+    assert body["late_total"] == 1
+    assert body["type_totals"]["choice"] == 1
+
+    # Filtering by free_only still keeps late_total scoped to free entries, and vice versa.
+    only_free = client.get(url, params={"free_only": True, "limit": 1}, headers=headers)
+    assert only_free.status_code == 200
+    assert only_free.json()["free_total"] == 2
+    assert only_free.json()["late_total"] == 1
+    assert only_free.json()["tagged_total"] == 1
+
+    only_late = client.get(url, params={"late_only": True}, headers=headers)
+    assert only_late.status_code == 200
+    assert only_late.json()["free_total"] == 1
+    assert only_late.json()["late_total"] == 1
+
+    choice_only = client.get(url, params={"entry_type": "choice"}, headers=headers)
+    assert choice_only.status_code == 200
+    assert choice_only.json()["items"][0]["choice"] == "Café"
+    assert choice_only.json()["items"][0]["entry_type"] == "choice"
+
+
+def test_entry_detail_audits_media_count_location_and_exposes_prompt_times(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study)
+    activity = _make_activity(session, study, "Check-in")
+    prompt = Prompt(
+        participant_id=participant.id,
+        activity_id=activity.id,
+        plan_date=date(2026, 1, 5),
+        occurrence=0,
+        scheduled_at=BASE,
+        sent_at=BASE + timedelta(minutes=1),
+        shown_at=BASE + timedelta(minutes=2),
+        opened_at=BASE + timedelta(minutes=3),
+        status=PromptStatus.ANSWERED,
+    )
+    session.add(prompt)
+    session.flush()
+
+    with_media_and_loc = _make_entry(
+        session,
+        participant,
+        activity,
+        EntryType.PHOTO,
+        recorded_at=BASE + timedelta(minutes=4),
+        body=None,
+        latitude=38.71667,
+        longitude=-9.13333,
+    )
+    with_media_and_loc.prompt_id = prompt.id
+    session.flush()
+    for index in range(2):
+        session.add(
+            MediaObject(
+                entry_id=with_media_and_loc.id,
+                object_key=f"studies/{study.id}/img-{index}.jpg",
+                mime_type="image/jpeg",
+                size_bytes=512,
+                sha256=str(index) * 64,
+                status=MediaStatus.PROCESSED,
+            )
+        )
+    plain = _make_entry(session, participant, activity, recorded_at=BASE + timedelta(hours=1))
+    session.commit()
+
+    headers = bearer_headers(user)
+    detail = client.get(f"/api/v1/studies/{study.id}/entries/{with_media_and_loc.id}", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["activity_title"] == "Check-in"
+    assert body["recorded_at"] is not None
+    assert body["prompt_sent_at"] == prompt.sent_at.isoformat().replace("+00:00", "Z")
+    assert body["prompt_shown_at"] == prompt.shown_at.isoformat().replace("+00:00", "Z")
+    assert body["prompt_opened_at"] == prompt.opened_at.isoformat().replace("+00:00", "Z")
+    assert body["prompt_plan_date"] == prompt.plan_date.isoformat()
+    assert body["prompt_occurrence"] == prompt.occurrence
+    assert body["prompt_scheduled_at"] == prompt.scheduled_at.isoformat().replace("+00:00", "Z")
+
+    listed = client.get(
+        f"/api/v1/studies/{study.id}/entries", headers=headers
+    ).json()["items"]
+    listed_entry = next(item for item in listed if item["id"] == str(with_media_and_loc.id))
+    assert listed_entry["prompt_plan_date"] == prompt.plan_date.isoformat()
+    assert listed_entry["prompt_occurrence"] == prompt.occurrence
+    assert listed_entry["prompt_scheduled_at"] == prompt.scheduled_at.isoformat().replace(
+        "+00:00", "Z"
+    )
+
+    plain_detail = client.get(f"/api/v1/studies/{study.id}/entries/{plain.id}", headers=headers)
+    assert plain_detail.status_code == 200
+    assert plain_detail.json()["prompt_sent_at"] is None
+
+    media_audits = session.scalars(
+        select(AuditLog).where(AuditLog.action == "media_urls_issued")
+    ).all()
+    assert len(media_audits) == 1
+    assert media_audits[0].target == str(with_media_and_loc.id)
+    assert media_audits[0].details == {"study_id": str(study.id), "count": 2}
+
+    location_audits = session.scalars(
+        select(AuditLog).where(AuditLog.action == "entry_location_read")
+    ).all()
+    assert len(location_audits) == 1
+    assert location_audits[0].target == str(with_media_and_loc.id)
+    assert location_audits[0].details == {"study_id": str(study.id)}

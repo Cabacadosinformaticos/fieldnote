@@ -137,6 +137,7 @@ def _entry_dict(
     tags: list[dict[str, object]],
     media: list[MediaObject],
     *,
+    prompt: Prompt | None = None,
     urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
     thumbnail_urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
 ) -> dict[str, object]:
@@ -149,6 +150,12 @@ def _entry_dict(
         "activity_id": entry.activity_id,
         "activity_title": activity_title,
         "prompt_id": entry.prompt_id,
+        "prompt_plan_date": prompt.plan_date if prompt is not None else None,
+        "prompt_occurrence": prompt.occurrence if prompt is not None else None,
+        "prompt_scheduled_at": prompt.scheduled_at if prompt is not None else None,
+        "prompt_sent_at": prompt.sent_at if prompt is not None else None,
+        "prompt_shown_at": prompt.shown_at if prompt is not None else None,
+        "prompt_opened_at": prompt.opened_at if prompt is not None else None,
         "entry_type": entry.entry_type,
         "body": entry.body,
         "value": entry.value,
@@ -297,6 +304,54 @@ def list_entries(
     ):
         type_totals[kind] = count
 
+    # Free and late badges keep counting against all other active filters so toggling one does not
+    # zero the other out.
+    flag_base_conditions = entry_conditions(
+        study_id,
+        participant_id=participant_id,
+        activity_id=activity_id,
+        entry_type=entry_type,
+        tag_id=tag_id,
+        date_from=date_from,
+        date_to=date_to,
+        q=q,
+    )
+    is_free = Entry.prompt_id.is_(None)
+    is_late = Entry.received_at > Entry.recorded_at + LATE_THRESHOLD
+    free_filter = [is_free, is_late] if late_only else [is_free]
+    late_filter = [is_late, is_free] if free_only else [is_late]
+    free_total, late_total = session.execute(
+        select(
+            func.count().filter(*free_filter),
+            func.count().filter(*late_filter),
+        )
+        .select_from(Entry)
+        .join(Participant, Participant.id == Entry.participant_id)
+        .where(*flag_base_conditions)
+    ).one()
+
+    tagged_total = (
+        session.scalar(
+            select(func.count(func.distinct(Entry.id)))
+            .select_from(Entry)
+            .join(Participant, Participant.id == Entry.participant_id)
+            .join(EntryTag, EntryTag.entry_id == Entry.id)
+            .where(*conditions)
+        )
+        or 0
+    )
+
+    tag_totals: dict[uuid.UUID, int] = {}
+    for key, count in session.execute(
+        select(EntryTag.tag_id, func.count(func.distinct(Entry.id)))
+        .select_from(Entry)
+        .join(Participant, Participant.id == Entry.participant_id)
+        .join(EntryTag, EntryTag.entry_id == Entry.id)
+        .where(*conditions)
+        .group_by(EntryTag.tag_id)
+    ):
+        tag_totals[key] = count
+
     statement = _entry_statement(study_id).where(*conditions)
     if cursor is not None:
         cursor_at, cursor_id = decode_cursor(cursor)
@@ -315,6 +370,15 @@ def list_entries(
     entry_ids = [row[0].id for row in rows]
     tags = _tags_by_entry(session, entry_ids)
     media = _media_by_entry(session, entry_ids)
+    prompt_ids = [row[0].prompt_id for row in rows if row[0].prompt_id is not None]
+    prompts = (
+        {
+            prompt.id: prompt
+            for prompt in session.scalars(select(Prompt).where(Prompt.id.in_(prompt_ids)))
+        }
+        if prompt_ids
+        else {}
+    )
     thumbnail_urls = _list_thumbnail_urls(media)
 
     items = [
@@ -324,6 +388,7 @@ def list_entries(
             activity_title,
             tags.get(entry.id, []),
             media.get(entry.id, []),
+            prompt=prompts.get(entry.prompt_id),
             thumbnail_urls=thumbnail_urls,
         )
         for entry, alias, activity_title in rows
@@ -346,6 +411,10 @@ def list_entries(
         "next_cursor": next_cursor,
         "total": total,
         "type_totals": type_totals,
+        "tag_totals": tag_totals,
+        "tagged_total": tagged_total,
+        "free_total": free_total or 0,
+        "late_total": late_total or 0,
     }
 
 
@@ -360,6 +429,7 @@ def get_entry(
         raise ApiError(404, "not_found", "The entry was not found.")
 
     entry, alias, activity_title = row
+    prompt = session.get(Prompt, entry.prompt_id) if entry.prompt_id is not None else None
     tags = _tags_by_entry(session, [entry.id])
     media = _media_by_entry(session, [entry.id])
 
@@ -373,20 +443,30 @@ def get_entry(
         url, expires_at = storage.presign_get(item.object_key)
         urls[item.id] = (url, expires_at)
         thumbnail_key = f"{item.object_key}{storage.THUMBNAIL_SUFFIX}"
-        if storage.object_exists(thumbnail_key):
-            thumbnail_urls[item.id] = storage.presign_get(thumbnail_key)
+        # Presigning is local; processed thumbnails are written alongside the original.
+        thumbnail_urls[item.id] = storage.presign_get(thumbnail_key)
+
+    audited = False
+    if urls:
+        # One audit row per detail request instead of spamming one row per file.
         record(
             session,
             user,
-            "media_url_issued",
-            target=str(item.id),
-            details={
-                "study_id": str(study_id),
-                "entry_id": str(entry.id),
-                "object_key": item.object_key,
-            },
+            "media_urls_issued",
+            target=str(entry.id),
+            details={"study_id": str(study_id), "count": len(urls)},
         )
-    if urls:
+        audited = True
+    if entry.latitude is not None and entry.longitude is not None:
+        record(
+            session,
+            user,
+            "entry_location_read",
+            target=str(entry.id),
+            details={"study_id": str(study_id)},
+        )
+        audited = True
+    if audited:
         session.commit()
 
     return _entry_dict(
@@ -395,6 +475,7 @@ def get_entry(
         activity_title,
         tags.get(entry.id, []),
         media.get(entry.id, []),
+        prompt=prompt,
         urls=urls,
         thumbnail_urls=thumbnail_urls,
     )

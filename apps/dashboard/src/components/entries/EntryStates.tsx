@@ -1,26 +1,8 @@
-import { EntriesApiError } from '../../api/entries'
+import { entriesErrorMessage } from '../../api/entries'
 import { t } from '../../i18n/entries'
 import { AlertTriangleIcon, RefreshIcon } from './EntryIcons'
 
-export function entriesErrorMessage(error: unknown): string {
-  if (error instanceof EntriesApiError) {
-    switch (error.code) {
-      case 'not_found':
-        return t('error.notFound')
-      case 'forbidden':
-        return t('error.forbidden')
-      case 'invalid_cursor':
-        return t('list.invalidCursor')
-      case 'unauthorized':
-      case 'token_expired':
-      case 'token_invalid':
-        return t('error.session')
-      default:
-        return t('error.generic', { code: error.code })
-    }
-  }
-  return t('error.generic', { code: 'network' })
-}
+export { entriesErrorMessage }
 
 export function EntryErrorState({
   error,

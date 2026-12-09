@@ -1,18 +1,20 @@
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n/entries'
 import { CheckIcon } from '../icons'
+import { EntryErrorState } from './EntryStates'
 import {
   entryAlias,
   entryKindMeta,
   entryStatusMeta,
   entryStatusOf,
+  formatPromptDuration,
   formatReceived,
   formatStamp,
   isFree,
   scaleAnswer,
   scaleTypeKey,
   paletteFor,
-  shortId,
+  zonedParts,
   type EntryOut,
   type TagOut,
 } from './entryMeta'
@@ -35,7 +37,11 @@ type EntryDetailPanelProps = {
   knownTags: TagOut[]
   timeZone: string
   busy?: boolean
+  detailLoaded?: boolean
+  detailError?: unknown
   tagError?: boolean
+  onLoadDetail?: () => void
+  onRefreshDetail?: () => void
   onAddTag: (name: string) => void
   onRemoveTag: (tagId: string) => void
 }
@@ -46,14 +52,23 @@ export default function EntryDetailPanel({
   knownTags,
   timeZone,
   busy,
+  detailLoaded = true,
+  detailError,
   tagError,
+  onLoadDetail,
+  onRefreshDetail,
   onAddTag,
   onRemoveTag,
 }: EntryDetailPanelProps) {
   const [playing, setPlaying] = useState(false)
   const [tagMenuOpen, setTagMenuOpen] = useState(false)
+  const [copiedCoords, setCopiedCoords] = useState(false)
+  const [copyCoordsFailed, setCopyCoordsFailed] = useState(false)
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
   const audioRef = useRef<HTMLAudioElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const lastRefreshedExpiryRef = useRef<string | null>(null)
+  const retriedUrlRef = useRef<string | null>(null)
   const [newTag, setNewTag] = useState('')
   const kind = entryKindMeta[entry.entry_type]
   const status = entryStatusOf(entry)
@@ -76,6 +91,47 @@ export default function EntryDetailPanel({
   )
   const activity = entry.activity_title ?? t('activity.unknown')
   const alias = entryAlias(entry)
+  const mediaExpiresAt = media?.url_expires_at ?? null
+
+  useEffect(() => {
+    if (!detailLoaded || !mediaExpiresAt || !onRefreshDetail) {
+      return
+    }
+    const expiresMs = Date.parse(mediaExpiresAt)
+    if (!Number.isFinite(expiresMs)) {
+      return
+    }
+    const delay = Math.max(0, expiresMs - 60_000 - Date.now())
+    if (delay === 0 && lastRefreshedExpiryRef.current === mediaExpiresAt) {
+      return
+    }
+    const timer = setTimeout(() => {
+      lastRefreshedExpiryRef.current = mediaExpiresAt
+      onRefreshDetail()
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [detailLoaded, mediaExpiresAt, onRefreshDetail])
+
+  function handleMediaError(url: string) {
+    if (onRefreshDetail && retriedUrlRef.current !== url) {
+      retriedUrlRef.current = url
+      onRefreshDetail()
+      return
+    }
+    setBrokenUrl(url)
+  }
+
+  async function copyCoordinates(lat: number, lon: number) {
+    const text = `${lat.toFixed(6)}, ${lon.toFixed(6)}`
+    setCopyCoordsFailed(false)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedCoords(true)
+      setTimeout(() => setCopiedCoords(false), 2000)
+    } catch {
+      setCopyCoordsFailed(true)
+    }
+  }
 
   function toggleAudio() {
     const audio = audioRef.current
@@ -181,7 +237,33 @@ export default function EntryDetailPanel({
       )
     }
 
-    if (!media || !media.url) {
+    if (!detailLoaded && onLoadDetail) {
+      return (
+        <div className="en-detail-media en-detail-load">
+          {media?.thumbnail_url ? (
+            <img
+              src={media.thumbnail_url}
+              alt={
+                entry.entry_type === 'video'
+                  ? t('detail.videoAlt', { alias })
+                  : t('detail.photoAlt', { alias })
+              }
+              className="en-detail-media-file"
+            />
+          ) : (
+            <ScenicFrame palette={paletteFor(entry.id)} className="en-detail-scenic" />
+          )}
+          <div className="en-detail-load-overlay">
+            <button type="button" className="btn btn-dk" onClick={onLoadDetail}>
+              <PlayIcon width={16} height={16} />
+              {t('list.loadFiles')}
+            </button>
+          </div>
+        </div>
+      )
+    }
+
+    if (!media || !media.url || brokenUrl === media.url) {
       return (
         <div className="en-detail-media en-detail-state">
           <ScenicFrame palette={paletteFor(entry.id)} className="en-detail-scenic" />
@@ -189,6 +271,8 @@ export default function EntryDetailPanel({
         </div>
       )
     }
+
+    const mediaUrl = media.url
 
     if (entry.entry_type === 'audio') {
       return (
@@ -205,10 +289,11 @@ export default function EntryDetailPanel({
           <audio
             ref={audioRef}
             controls
-            src={media.url}
+            src={mediaUrl}
             className="en-detail-media-file"
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
+            onError={() => handleMediaError(mediaUrl)}
           />
         </div>
       )
@@ -222,8 +307,9 @@ export default function EntryDetailPanel({
             controls
             playsInline
             preload="metadata"
-            src={media.url}
+            src={mediaUrl}
             className="en-detail-media-file"
+            onError={() => handleMediaError(mediaUrl)}
           />
           <div className="en-video-controls">
             <button
@@ -241,9 +327,10 @@ export default function EntryDetailPanel({
     return (
       <div className="en-detail-media">
         <img
-          src={media.url}
+          src={mediaUrl}
           alt={t('detail.photoAlt', { alias })}
           className="en-detail-media-file"
+          onError={() => handleMediaError(mediaUrl)}
         />
       </div>
     )
@@ -251,6 +338,30 @@ export default function EntryDetailPanel({
 
   const latitude = entry.latitude
   const longitude = entry.longitude
+  const promptParts = (() => {
+    if (isFree(entry)) {
+      return []
+    }
+    const parts: string[] = []
+    if (entry.prompt_sent_at) {
+      parts.push(
+        t('detail.requestSentAt', { time: zonedParts(entry.prompt_sent_at, timeZone).time }),
+      )
+    }
+    if (entry.prompt_opened_at) {
+      parts.push(
+        t('detail.requestOpenedAt', { time: zonedParts(entry.prompt_opened_at, timeZone).time }),
+      )
+    }
+    parts.push(
+      t('detail.requestAnsweredAt', { time: zonedParts(entry.recorded_at, timeZone).time }),
+    )
+    const durationStart = entry.prompt_opened_at ?? entry.prompt_shown_at ?? entry.prompt_sent_at
+    if (durationStart) {
+      parts.push(formatPromptDuration(durationStart, entry.recorded_at))
+    }
+    return parts
+  })()
 
   return (
     <aside className="card en-detail" aria-label={t('detail.selected')}>
@@ -268,7 +379,9 @@ export default function EntryDetailPanel({
         </span>
       </div>
 
-      {busy ? (
+      {detailError ? (
+        <EntryErrorState error={detailError} onRetry={onRefreshDetail} />
+      ) : busy ? (
         <div className="en-detail-media en-detail-state" aria-busy="true">
           <RefreshIcon width={28} height={28} />
           <span>{t('list.loading')}</span>
@@ -297,55 +410,45 @@ export default function EntryDetailPanel({
         {isFree(entry) ? (
           <p className="sub">{t('detail.noRequest')}</p>
         ) : (
-          <div className="en-request-steps">
-            <div className="en-request-step">
-              <span className="en-request-dot is-answered" aria-hidden="true" />
-              <span className="mono">{entry.prompt_id ? shortId(entry.prompt_id) : '–'}</span>
-              <span>{t('detail.requestRef')}</span>
-            </div>
-            <div className="en-request-step">
-              <span className="en-request-dot" aria-hidden="true" />
-              <span className="mono">{formatStamp(entry.recorded_at, timeZone)}</span>
-              <span>{t('detail.requestAnswered')}</span>
-            </div>
-          </div>
+          <p className="en-request-summary">{promptParts.join(' · ')}</p>
         )}
       </div>
 
       <div className="en-detail-section">
         <span className="en-detail-h3">{t('detail.location')}</span>
         {latitude !== null && longitude !== null ? (
-          <>
-            <div
-              className="en-map"
-              role="img"
-              aria-label={t('detail.locationCoords', {
-                lat: latitude.toFixed(4),
-                lon: longitude.toFixed(4),
-              })}
-            >
-              <svg viewBox="0 0 340 116" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-                <rect width="340" height="116" fill="#E8EEE3" />
-                <rect x="40" y="18" width="150" height="80" rx="8" fill="#BFD9BE" />
-                <path d="M0 100 L340 60" stroke="#fff" strokeWidth="10" />
-                <path d="M210 0 L240 116" stroke="#fff" strokeWidth="8" />
-                <path d="M0 30 L120 20" stroke="#fff" strokeWidth="5" />
-                <circle cx="118" cy="58" r="30" fill="#2F5BEA" opacity="0.15" />
-                <path
-                  d="M118 70c-7 0-12-5-12-11 0-8 12-22 12-22s12 14 12 22c0 6-5 11-12 11z"
-                  fill="#2F5BEA"
-                />
-                <circle cx="118" cy="58" r="4" fill="#fff" />
-              </svg>
+          <div className="en-location-box">
+            <div className="en-location-head">
+              <span className="en-detail-location">
+                <MapPinIcon width={16} height={16} />
+                <span>{t('detail.locationRecorded')}</span>
+              </span>
+              {detailLoaded ? (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void copyCoordinates(latitude, longitude)}
+                >
+                  {copiedCoords ? t('detail.locationCopied') : t('detail.locationCopy')}
+                </button>
+              ) : onLoadDetail ? (
+                <button type="button" className="btn btn-sm" onClick={onLoadDetail}>
+                  {t('list.loadFiles')}
+                </button>
+              ) : null}
             </div>
-            <span className="en-detail-location">
-              <MapPinIcon width={16} height={16} />
-              {t('detail.locationCoords', {
-                lat: latitude.toFixed(4),
-                lon: longitude.toFixed(4),
-              })}
-            </span>
-          </>
+            {detailLoaded ? (
+              <span className="mono en-location-coords">
+                {latitude.toFixed(6)}, {longitude.toFixed(6)}
+              </span>
+            ) : null}
+            <p className="sub en-location-audit">{t('detail.locationAudit')}</p>
+            {copyCoordsFailed ? (
+              <p className="sub" role="alert">
+                {t('detail.locationCopyError')}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <p className="sub">{t('detail.locationNone')}</p>
         )}

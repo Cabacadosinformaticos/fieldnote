@@ -166,10 +166,8 @@ export default function EntriesPage() {
   const items = entriesQuery.data?.items ?? []
   const total = entriesQuery.data?.total ?? 0
   const nextCursor = entriesQuery.data?.next_cursor ?? null
-  const freeCountQuery = useEntries(studyId, { ...baseFilters, freeOnly: true, limit: 1 })
-  const lateCountQuery = useEntries(studyId, { ...baseFilters, lateOnly: true, limit: 1 })
-  const freeCount = freeCountQuery.data?.total ?? 0
-  const lateCount = lateCountQuery.data?.total ?? 0
+  const freeCount = entriesQuery.data?.free_total ?? 0
+  const lateCount = entriesQuery.data?.late_total ?? 0
 
   const hasActiveFilters = Boolean(
     filters.participant !== 'all' ||
@@ -197,10 +195,14 @@ export default function EntriesPage() {
     }
   }, [shouldClearSelected])
 
-  const selectedEntryId = effectiveSelectedId ?? items[0]?.id ?? null
-  const detailQuery = useEntry(studyId, selectedEntryId)
+  // Only fetch the detail (which signs media URLs and audits location) when the user selects
+  // an entry explicitly; otherwise preview the first card from the list payload.
+  const displayedEntryId = effectiveSelectedId ?? items[0]?.id ?? null
+  const detailQuery = useEntry(studyId, effectiveSelectedId, Boolean(effectiveSelectedId))
   const selectedEntry =
-    detailQuery.data ?? items.find((entry) => entry.id === selectedEntryId) ?? null
+    (effectiveSelectedId ? detailQuery.data : undefined) ??
+    items.find((entry) => entry.id === displayedEntryId) ??
+    null
   const selectedTags = selectedEntry?.tags ?? []
 
   function resetPagination() {
@@ -311,17 +313,16 @@ export default function EntriesPage() {
     visibleKinds.map((kind) => [kind, kindTotals[kind] ?? 0]),
   ) as Record<EntryType, number>
 
+  const tagTotals = entriesQuery.data?.tag_totals ?? {}
   const tagCounts = (tagsQuery.data ?? [])
     .map((tag) => ({
       tag,
-      count: items.filter((entry) =>
-        (entry.tags ?? []).some((item) => item.id === tag.id),
-      ).length,
+      count: tagTotals[tag.id] ?? 0,
     }))
     .filter((item) => item.count > 0)
     .sort((left, right) => right.count - left.count)
 
-  const taggedCount = items.filter((entry) => (entry.tags ?? []).length > 0).length
+  const taggedCount = entriesQuery.data?.tagged_total ?? 0
   const page = cursorStack.length
 
   return (
@@ -514,7 +515,7 @@ export default function EntriesPage() {
                   studyId={studyId}
                   tags={entry.tags ?? []}
                   timeZone={timeZone}
-                  selected={entry.id === selectedEntry?.id}
+                  selected={entry.id === effectiveSelectedId}
                   layout={viewMode}
                   onSelect={() => {
                     initialRegistoRef.current = null
@@ -570,8 +571,15 @@ export default function EntriesPage() {
             tags={selectedTags}
             knownTags={tagsQuery.data ?? []}
             timeZone={timeZone}
-            busy={detailQuery.isLoading && !detailQuery.data}
+            busy={Boolean(effectiveSelectedId && detailQuery.isLoading && !detailQuery.data)}
+            detailLoaded={Boolean(effectiveSelectedId && detailQuery.data)}
+            detailError={detailQuery.isError ? detailQuery.error : undefined}
             tagError={Boolean(createTag.error ?? setEntryTags.error)}
+            onLoadDetail={() => {
+              initialRegistoRef.current = null
+              setSelectedId(selectedEntry.id)
+            }}
+            onRefreshDetail={() => void detailQuery.refetch()}
             onAddTag={addTag}
             onRemoveTag={removeTag}
           />
@@ -589,7 +597,7 @@ export default function EntriesPage() {
               }}
             />
           </aside>
-        ) : entriesQuery.isLoading || (Boolean(selectedEntryId) && detailQuery.isLoading) ? (
+        ) : entriesQuery.isLoading || (Boolean(effectiveSelectedId) && detailQuery.isLoading) ? (
           <aside className="card en-detail" aria-busy="true">
             <EntryLoadingState />
           </aside>

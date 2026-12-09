@@ -19,12 +19,15 @@ import zipfile
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+import jwt
 from botocore.exceptions import ClientError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.errors import ApiError
 from app.models import (
     Activity,
@@ -37,8 +40,10 @@ from app.models import (
     UserAccount,
 )
 from app.models.enums import EntryType, MediaStatus
+from app.schemas.export import ExportTicketRequest
 from app.services import storage
 from app.services.entries_read import (
+    _tags_by_entry,
     entry_conditions,
     identity_rows,
     scale_labels,
@@ -65,7 +70,11 @@ ENTRY_HEADERS = [
     "scale_label_end",
     "scale_labels",
     "scale_value",
+    "tags",
 ]
+
+EXPORT_TICKET_TTL_SECONDS = 60
+_EXPORT_TICKET_ISSUER = "fieldnote-api"
 
 ANSWER_HEADERS = ["participant_alias", "question", "kind", "answer"]
 UNAVAILABLE_HEADERS = ["entry_id", "media_id", "tipo", "motivo"]
@@ -109,6 +118,7 @@ CSV_README = """entries.csv holds one row per entry. Scale answers are ordinal: 
 code for a ranked answer (the position on the scale or 0 to 100 on a slider), not a measurement.
 This export computes no mean or other statistic, so the analyst chooses the analysis. The scale
 columns keep the type, the number of points and the labels exactly as the participant saw them.
+tags lists the entry's tag names separated by semicolons (;).
 
 study_answers.csv holds one row per answer to a study question, linked to the participant alias
 only.
@@ -304,6 +314,7 @@ def _entry_rows(
     identities = {}
     if include_identity:
         identities = identity_rows(session, [row[0].participant_id for row in rows])
+    tags = _tags_by_entry(session, [row[0].id for row in rows])
 
     result: list[list[object]] = []
     for entry, alias, activity_title, plan_date, occurrence, scheduled_at in rows:
@@ -322,6 +333,7 @@ def _entry_rows(
             entry.received_at.isoformat(),
         ]
         row.extend(_scale_row(entry))
+        row.append(";".join(str(tag["name"]) for tag in tags.get(entry.id, [])))
         if include_media:
             row.append("; ".join(media_files.get(entry.id, [])))
         if include_location:
@@ -552,6 +564,79 @@ def _stream_zip(
     yield from sink.drain()
 
 
+def export_columns(
+    *,
+    include_location: bool = False,
+    include_identity: bool = False,
+    include_media: bool = False,
+) -> list[str]:
+    """The exact entries.csv header row for the chosen export options."""
+    headers = list(ENTRY_HEADERS)
+    if include_media:
+        headers.append("media_file")
+    if include_location:
+        headers.extend(["latitude", "longitude"])
+    if include_identity:
+        headers.extend(["participant_name", "participant_email"])
+    return headers
+
+
+def _jwt_secret() -> str:
+    if not settings.jwt_secret:
+        raise RuntimeError("The JWT secret is not configured.")
+    return settings.jwt_secret
+
+
+def create_export_ticket(
+    session: Session,
+    study_id: uuid.UUID,
+    user: UserAccount,
+    payload: ExportTicketRequest,
+) -> str:
+    """Sign a 60 s download ticket so the browser can stream the zip straight to disk."""
+    if session.get(Study, study_id) is None:
+        raise ApiError(404, "not_found", "The study was not found.")
+    now = datetime.now(UTC)
+    claims = {
+        "sub": str(user.id),
+        "study_id": str(study_id),
+        "type": "export_ticket",
+        "params": payload.model_dump(mode="json"),
+        "iss": _EXPORT_TICKET_ISSUER,
+        "iat": now,
+        "exp": now + timedelta(seconds=EXPORT_TICKET_TTL_SECONDS),
+    }
+    return jwt.encode(claims, _jwt_secret(), algorithm=settings.jwt_algorithm)
+
+
+def decode_export_ticket(
+    token: str, study_id: uuid.UUID
+) -> tuple[uuid.UUID, ExportTicketRequest]:
+    try:
+        claims = jwt.decode(
+            token,
+            _jwt_secret(),
+            algorithms=[settings.jwt_algorithm],
+            issuer=_EXPORT_TICKET_ISSUER,
+            options={"require": ["sub", "study_id", "type", "params", "iat", "exp"]},
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise ApiError(401, "token_expired", "The export ticket has expired.") from exc
+    except jwt.InvalidTokenError as exc:
+        raise ApiError(401, "invalid_token", "The export ticket is invalid.") from exc
+
+    if claims.get("type") != "export_ticket":
+        raise ApiError(401, "invalid_token", "The export ticket is invalid.")
+    if claims.get("study_id") != str(study_id):
+        raise ApiError(403, "forbidden", "The export ticket does not match this study.")
+    try:
+        user_id = uuid.UUID(str(claims["sub"]))
+        params = ExportTicketRequest.model_validate(claims["params"])
+    except (ValueError, TypeError, ValidationError) as exc:
+        raise ApiError(401, "invalid_token", "The export ticket is invalid.") from exc
+    return user_id, params
+
+
 def build_export(
     session: Session,
     study_id: uuid.UUID,
@@ -580,13 +665,11 @@ def build_export(
     )
     planned = _plan_media(session, conditions, selected_media) if include_media else []
 
-    entry_headers = list(ENTRY_HEADERS)
-    if include_media:
-        entry_headers.append("media_file")
-    if include_location:
-        entry_headers.extend(["latitude", "longitude"])
-    if include_identity:
-        entry_headers.extend(["participant_name", "participant_email"])
+    entry_headers = export_columns(
+        include_location=include_location,
+        include_identity=include_identity,
+        include_media=include_media,
+    )
 
     # ``media_file`` is populated while streaming once we know which S3 objects actually exist.
     entry_rows = _entry_rows(

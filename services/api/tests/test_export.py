@@ -67,6 +67,7 @@ def _make_entry(
     body: str | None = "A note",
     value: int | None = None,
     scale_shown: dict[str, object] | None = None,
+    choice: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
 ) -> Entry:
@@ -80,6 +81,7 @@ def _make_entry(
         body=body,
         value=value,
         scale_shown=scale_shown,
+        choice=choice,
         latitude=latitude,
         longitude=longitude,
     )
@@ -806,3 +808,85 @@ def test_csv_neutralises_formula_prefixes_without_touching_numbers_or_normal_tex
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         readme = archive.read("README.txt").decode("utf-8")
     assert "prefixed with '" in readme
+
+
+def test_choice_and_tags_appear_in_entries_csv(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    member = make_user()
+    _add_member(session, study, member)
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+    entry = _make_entry(
+        session,
+        participant,
+        activity,
+        entry_type=EntryType.CHOICE,
+        body=None,
+        choice="Comboio",
+    )
+    first_tag = Tag(study_id=study.id, name="manhã")
+    second_tag = Tag(study_id=study.id, name="exterior")
+    session.add_all([first_tag, second_tag])
+    session.commit()
+    session.add_all(
+        [
+            EntryTag(entry_id=entry.id, tag_id=second_tag.id),
+            EntryTag(entry_id=entry.id, tag_id=first_tag.id),
+        ]
+    )
+    session.commit()
+
+    response = _export(client, study, bearer_headers(member))
+    assert response.status_code == 200
+    headers, rows = _rows(response.content, "entries.csv")
+    assert "tags" in headers
+    assert rows[0]["entry_type"] == "choice"
+    assert rows[0]["content"] == "Comboio"
+    assert rows[0]["tags"] == "exterior;manhã"
+
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        readme = archive.read("README.txt").decode("utf-8")
+    assert "tags" in readme
+
+
+@pytest.mark.parametrize("include_location", [False, True])
+@pytest.mark.parametrize("include_identity", [False, True])
+@pytest.mark.parametrize("include_media", [False, True])
+def test_export_columns_endpoint_matches_entries_csv_headers(
+    include_location: bool,
+    include_identity: bool,
+    include_media: bool,
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    monkeypatch,
+) -> None:
+    study = make_study()
+    owner = make_user()
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+    entry = _make_entry(session, participant, activity, entry_type=EntryType.PHOTO, body=None)
+    media = _make_media(session, entry)
+    _fake_storage(monkeypatch, {media.object_key: b"photo"})
+
+    params = {
+        "include_location": str(include_location).lower(),
+        "include_identity": str(include_identity).lower(),
+        "include_media": str(include_media).lower(),
+    }
+    headers = bearer_headers(owner)
+    cols_response = client.get(
+        f"/api/v1/studies/{study.id}/export/columns", params=params, headers=headers
+    )
+    assert cols_response.status_code == 200
+
+    export_response = _export(client, study, headers, **params)
+    assert export_response.status_code == 200
+    csv_headers, _rows_data = _rows(export_response.content, "entries.csv")
+    assert cols_response.json()["columns"] == csv_headers

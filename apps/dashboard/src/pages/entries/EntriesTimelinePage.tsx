@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   useActivities,
@@ -30,6 +30,8 @@ import { formatDayMonthYear } from '../../components/studies/format'
 import {
   addDays,
   entryKindMeta,
+  entryStatusMeta,
+  entryStatusOf,
   formatLongDate,
   formatShortDate,
   nowInZone,
@@ -61,10 +63,165 @@ type TimelineItem = {
   mediaCount: number
 }
 
-const DAY_START = 8
-const DAY_END = 22
-const SPAN = DAY_END - DAY_START
+const DEFAULT_DAY_START = 8
+const DEFAULT_DAY_END = 22
+const DEFAULT_TRACK_WIDTH = 720
+const STACK_DISTANCE_PX = 12
+const STACK_STEP_PX = 16
 const HOURS_SPAN = 3
+
+export type TimelineAxis = {
+  startHour: number
+  endHour: number
+  widthPx?: number
+}
+
+export type PositionedMarker<T> = {
+  item: T
+  fraction: number
+  edge: 'before' | 'after' | null
+  row: number
+  offsetY: number
+}
+
+export function studyDayAxis(
+  activities: readonly { window_start: string; window_end: string }[],
+): { startHour: number; endHour: number } {
+  if (activities.length === 0) {
+    return { startHour: DEFAULT_DAY_START, endHour: DEFAULT_DAY_END }
+  }
+  let minStart = Number.POSITIVE_INFINITY
+  let maxEnd = Number.NEGATIVE_INFINITY
+  for (const activity of activities) {
+    const start = timeToMinutes(activity.window_start)
+    const end = timeToMinutes(activity.window_end)
+    if (Number.isFinite(start)) {
+      minStart = Math.min(minStart, start)
+    }
+    if (Number.isFinite(end)) {
+      maxEnd = Math.max(maxEnd, end)
+    }
+  }
+  if (!Number.isFinite(minStart) || !Number.isFinite(maxEnd)) {
+    return { startHour: DEFAULT_DAY_START, endHour: DEFAULT_DAY_END }
+  }
+  const startHour = Math.max(0, Math.min(23, Math.floor(minStart / 60)))
+  const endHour = Math.max(startHour + 1, Math.min(24, Math.ceil(maxEnd / 60)))
+  return { startHour, endHour }
+}
+
+// Examples:
+// - layoutMarkers([{ key: 'a', minutes: 450, kind: 'text' }], { startHour: 8, endHour: 22 })
+//   -> [{ item: ..., fraction: 0, edge: 'before', row: 0, offsetY: 0 }]
+// - layoutMarkers([{ key: 'a', minutes: 1395, kind: 'text' }], { startHour: 8, endHour: 22 })
+//   -> [{ item: ..., fraction: 1, edge: 'after', row: 0, offsetY: 0 }]
+// - layoutMarkers(
+//     [{ key: 'req', minutes: 675, kind: 'request' }, { key: 'e1', minutes: 675, kind: 'photo' }],
+//     { startHour: 8, endHour: 22, widthPx: 700 },
+//   ) -> request emitted first (underneath) at offsetY +8, entry second (above) at offsetY -8
+export function layoutMarkers<T extends { key: string; minutes: number; kind: TimelineKind }>(
+  items: readonly T[],
+  axis: TimelineAxis,
+): PositionedMarker<T>[] {
+  const spanHours = Math.max(1, axis.endHour - axis.startHour)
+  const widthPx = Math.max(1, axis.widthPx ?? DEFAULT_TRACK_WIDTH)
+
+  const mapped = items.map((item) => {
+    const raw = (item.minutes / 60 - axis.startHour) / spanHours
+    const edge: 'before' | 'after' | null = raw < 0 ? 'before' : raw > 1 ? 'after' : null
+    const fraction = Math.min(1, Math.max(0, raw))
+    return {
+      item,
+      fraction,
+      edge,
+      xPx: fraction * widthPx,
+    }
+  })
+
+  // Entries claim the lower row index first; equal-time requests stack away from them.
+  mapped.sort((left, right) => {
+    if (left.xPx !== right.xPx) {
+      return left.xPx - right.xPx
+    }
+    const leftReq = left.item.kind === 'request' ? 1 : 0
+    const rightReq = right.item.kind === 'request' ? 1 : 0
+    if (leftReq !== rightReq) {
+      return leftReq - rightReq
+    }
+    return left.item.key.localeCompare(right.item.key)
+  })
+
+  const rowLastX: number[] = []
+  const placed: {
+    item: T
+    fraction: number
+    edge: 'before' | 'after' | null
+    xPx: number
+    row: number
+  }[] = []
+
+  for (const entry of mapped) {
+    let row = rowLastX.findIndex((lastX) => entry.xPx - lastX >= STACK_DISTANCE_PX)
+    if (row === -1) {
+      row = rowLastX.length
+      rowLastX.push(entry.xPx)
+    } else {
+      rowLastX[row] = entry.xPx
+    }
+    placed.push({ ...entry, row })
+  }
+
+  // Group overlapping neighbours so isolated markers stay centered (offsetY = 0) while close
+  // clusters fan symmetrically around the lane midline.
+  const positioned: PositionedMarker<T>[] = []
+  let clusterStart = 0
+  let clusterMaxX = placed[0]?.xPx ?? 0
+  for (let index = 0; index < placed.length; index += 1) {
+    const current = placed[index]
+    const startsNewCluster = index > clusterStart && current.xPx - clusterMaxX >= STACK_DISTANCE_PX
+    if (startsNewCluster) {
+      const slice = placed.slice(clusterStart, index)
+      const rowsUsed = slice.reduce((max, entry) => Math.max(max, entry.row), 0) + 1
+      for (const entry of slice) {
+        positioned.push({
+          item: entry.item,
+          fraction: entry.fraction,
+          edge: entry.edge,
+          row: entry.row,
+          offsetY: (entry.row - (rowsUsed - 1) / 2) * STACK_STEP_PX,
+        })
+      }
+      clusterStart = index
+      clusterMaxX = current.xPx
+    } else {
+      clusterMaxX = Math.max(clusterMaxX, current.xPx)
+    }
+  }
+  if (clusterStart < placed.length) {
+    const slice = placed.slice(clusterStart)
+    const rowsUsed = slice.reduce((max, entry) => Math.max(max, entry.row), 0) + 1
+    for (const entry of slice) {
+      positioned.push({
+        item: entry.item,
+        fraction: entry.fraction,
+        edge: entry.edge,
+        row: entry.row,
+        offsetY: (entry.row - (rowsUsed - 1) / 2) * STACK_STEP_PX,
+      })
+    }
+  }
+
+  // Emit requests before entries so entries always paint above unanswered requests.
+  positioned.sort((left, right) => {
+    const leftReq = left.item.kind === 'request' ? 0 : 1
+    const rightReq = right.item.kind === 'request' ? 0 : 1
+    if (leftReq !== rightReq) {
+      return leftReq - rightReq
+    }
+    return left.fraction - right.fraction || left.row - right.row
+  })
+  return positioned
+}
 
 const zoomOptions: { key: Zoom; labelKey: EntriesKey }[] = [
   { key: 'week', labelKey: 'timeline.zoom.week' },
@@ -78,10 +235,6 @@ function pad(value: number): string {
 
 function pos(fraction: number): string {
   return `calc(16px + (100% - 32px) * ${fraction.toFixed(4)})`
-}
-
-function dayFraction(minutes: number): number {
-  return (minutes / 60 - DAY_START) / SPAN
 }
 
 function weekStartFor(isoDate: string): string {
@@ -193,6 +346,12 @@ export default function EntriesTimelinePage() {
   const [activityFilter, setActivityFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState('all')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [trackWidth, setTrackWidth] = useState(DEFAULT_TRACK_WIDTH)
+  const dayTrackRef = useRef<HTMLDivElement>(null)
+
+  const activities = activitiesQuery.data ?? []
+  const dayAxis = studyDayAxis(activities)
+  const daySpan = Math.max(1, dayAxis.endHour - dayAxis.startHour)
 
   const study = studyQuery.data
   const latestEntry = latestEntryQuery.data?.items[0]
@@ -215,13 +374,20 @@ export default function EntriesTimelinePage() {
   const periodEnded = Boolean(study?.ends_on && today > study.ends_on)
   const weekStart = weekStartFor(anchor)
   const weekDates = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index))
-  const hoursEnd = Math.min(hoursStart + HOURS_SPAN, 22)
+  const effectiveHoursStart = Math.min(
+    Math.max(hoursStart, dayAxis.startHour),
+    Math.max(dayAxis.startHour, dayAxis.endHour - HOURS_SPAN),
+  )
+  const hoursEnd = Math.min(
+    effectiveHoursStart + HOURS_SPAN,
+    Math.max(dayAxis.endHour, effectiveHoursStart + 1),
+  )
 
   const rangeStart =
     zoom === 'week'
       ? zonedDateTime(weekDates[0], 0, timeZone)
       : zoom === 'hours'
-        ? zonedDateTime(anchor, hoursStart * 60, timeZone)
+        ? zonedDateTime(anchor, effectiveHoursStart * 60, timeZone)
         : zonedDateTime(anchor, 0, timeZone)
   const rangeEnd =
     zoom === 'week'
@@ -244,7 +410,24 @@ export default function EntriesTimelinePage() {
     tagId: tagFilter !== 'all' ? tagFilter : undefined,
   })
 
-  const activities = activitiesQuery.data ?? []
+  useEffect(() => {
+    const element = dayTrackRef.current
+    if (!element) {
+      return
+    }
+    const update = () => {
+      const inner = Math.max(200, element.clientWidth - 32)
+      setTrackWidth(inner)
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') {
+      return
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [zoom, timelineQuery.isSuccess])
+
   // Only the types the study's activities record; the legend follows the same list.
   const studyKinds = new Set(activities.flatMap((activity) => activity.entry_types))
   const visibleKinds = activitiesQuery.data
@@ -300,7 +483,7 @@ export default function EntriesTimelinePage() {
       return false
     }
     if (zoom === 'hours') {
-      return item.minutes >= hoursStart * 60 && item.minutes < hoursEnd * 60
+      return item.minutes >= effectiveHoursStart * 60 && item.minutes < hoursEnd * 60
     }
     return true
   })
@@ -343,7 +526,7 @@ export default function EntriesTimelinePage() {
     zoom === 'week'
       ? weekTitle(weekDates[0], weekDates[6])
       : zoom === 'hours'
-        ? `${pad(hoursStart)}:00 às ${pad(hoursEnd)}:00`
+        ? `${pad(effectiveHoursStart)}:00 às ${pad(hoursEnd)}:00`
         : formatLongDate(anchor)
   const rangeSub =
     zoom === 'week'
@@ -357,23 +540,25 @@ export default function EntriesTimelinePage() {
         : t('timeline.dayRange', {
             day: dayNumber(anchor),
             total: totalDays,
-            start: '08:00',
-            end: '22:00',
+            start: `${pad(dayAxis.startHour)}:00`,
+            end: `${pad(dayAxis.endHour)}:00`,
           })
 
   const nowMinutes = timeToMinutes(nowTime)
   const showNow =
     anchor === today &&
     (zoom === 'day'
-      ? nowMinutes >= DAY_START * 60 && nowMinutes < DAY_END * 60
-      : zoom === 'hours' && nowMinutes >= hoursStart * 60 && nowMinutes < hoursEnd * 60)
+      ? nowMinutes >= dayAxis.startHour * 60 && nowMinutes < dayAxis.endHour * 60
+      : zoom === 'hours' &&
+        nowMinutes >= effectiveHoursStart * 60 &&
+        nowMinutes < hoursEnd * 60)
   const nowFraction =
     zoom === 'hours'
-      ? (nowMinutes / 60 - hoursStart) / (hoursEnd - hoursStart)
-      : dayFraction(nowMinutes)
+      ? (nowMinutes / 60 - effectiveHoursStart) / Math.max(1, hoursEnd - effectiveHoursStart)
+      : (nowMinutes / 60 - dayAxis.startHour) / daySpan
 
-  const dayTicks = Array.from({ length: SPAN + 1 }, (_, index) => DAY_START + index)
-  const hourTicks = Array.from({ length: 7 }, (_, index) => hoursStart + index * 0.5)
+  const dayTicks = Array.from({ length: daySpan + 1 }, (_, index) => dayAxis.startHour + index)
+  const hourTicks = Array.from({ length: 7 }, (_, index) => effectiveHoursStart + index * 0.5)
 
   function navigate(delta: number) {
     if (zoom === 'week') {
@@ -384,12 +569,15 @@ export default function EntriesTimelinePage() {
       setAnchorDate(addDays(anchor, delta))
       return
     }
-    setHoursStart((current) => Math.min(19, Math.max(8, current + delta * 3)))
+    const maxHoursStart = Math.max(dayAxis.startHour, dayAxis.endHour - HOURS_SPAN)
+    setHoursStart((current) =>
+      Math.min(maxHoursStart, Math.max(dayAxis.startHour, current + delta * 3)),
+    )
   }
 
   function goToday() {
     setAnchorDate(today)
-    setHoursStart(12)
+    setHoursStart(Math.min(Math.max(12, dayAxis.startHour), Math.max(dayAxis.startHour, dayAxis.endHour - HOURS_SPAN)))
   }
 
   function marksFor(participantId: string, date: string): TimelineItem[] {
@@ -422,10 +610,15 @@ export default function EntriesTimelinePage() {
     })
   }
 
-  function markStyle(item: TimelineItem, fraction = dayFraction(item.minutes)): CSSProperties {
+  function markStyle(
+    item: TimelineItem,
+    fraction: number,
+    offsetY = 0,
+  ): CSSProperties {
     const color = item.kind === 'request' ? '#8A93A8' : entryKindMeta[item.kind].color
     return {
       left: pos(fraction),
+      ...(offsetY !== 0 ? { top: `calc(50% + ${offsetY}px)` } : {}),
       background: item.kind === 'request' ? '#fff' : color,
       borderColor: color,
     }
@@ -445,7 +638,12 @@ export default function EntriesTimelinePage() {
 
   const selected =
     rangeItems.find((item) => item.key === selectedId) ?? rangeItems[0] ?? inScope[0] ?? null
-  const selectedDetail = useEntry(studyId, selected?.entryId ?? null)
+  const selectedExplicitly = selected?.key === selectedId
+  const selectedDetail = useEntry(
+    studyId,
+    selectedExplicitly ? (selected?.entryId ?? null) : null,
+    selectedExplicitly,
+  )
   const selectedType =
     selected === null
       ? ''
@@ -512,12 +710,12 @@ export default function EntriesTimelinePage() {
         </div>
         <div className="en-ticks-row">
           <div className="en-axis-spacer" />
-          <div className="en-track en-ticks is-day">
+          <div className="en-track en-ticks is-day" ref={dayTrackRef}>
             {dayTicks.map((hour) => (
               <span
                 key={hour}
                 className="mono"
-                style={{ left: pos((hour - DAY_START) / SPAN) }}
+                style={{ left: pos((hour - dayAxis.startHour) / daySpan) }}
               >
                 {String(hour).padStart(2, '0')}:00
               </span>
@@ -527,33 +725,59 @@ export default function EntriesTimelinePage() {
         <div className="en-chart-body">
           <div className="en-grid-lines" aria-hidden="true">
             {dayTicks.map((hour) => (
-              <span key={hour} style={{ left: pos((hour - DAY_START) / SPAN) }} />
+              <span key={hour} style={{ left: pos((hour - dayAxis.startHour) / daySpan) }} />
             ))}
             {showNow ? <span className="en-now-line" style={{ left: pos(nowFraction) }} /> : null}
           </div>
-          {participantRows.map((participant) => (
-            <div className="en-lane" key={participant.id}>
-              <div className="en-lane-axis">
-                <span className="mono">{participant.alias}</span>
-                <span>{laneSub(participant.id, anchor)}</span>
+          {participantRows.map((participant) => {
+            const positioned = layoutMarkers(marksFor(participant.id, anchor), {
+              ...dayAxis,
+              widthPx: trackWidth,
+            })
+            const maxRow = positioned.reduce((max, entry) => Math.max(max, entry.row), 0)
+            const laneHeight = Math.max(56, 36 + maxRow * STACK_STEP_PX + 16)
+            return (
+              <div
+                className="en-lane"
+                key={participant.id}
+                style={{ minHeight: `${laneHeight}px` }}
+              >
+                <div className="en-lane-axis">
+                  <span className="mono">{participant.alias}</span>
+                  <span>{laneSub(participant.id, anchor)}</span>
+                </div>
+                <div className="en-lane-track">
+                  {positioned.map(({ item, fraction, edge, offsetY }) => {
+                    const edgeTitle =
+                      edge === 'before'
+                        ? t('timeline.edgeBefore', { time: `${pad(dayAxis.startHour)}:00` })
+                        : edge === 'after'
+                          ? t('timeline.edgeAfter', { time: `${pad(dayAxis.endHour)}:00` })
+                          : undefined
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className={markClass(item, edge ? `is-edge is-edge-${edge}` : '')}
+                        aria-label={markAria(item, anchor)}
+                        aria-pressed={item.key === selected?.key}
+                        title={edgeTitle}
+                        style={markStyle(item, fraction, offsetY)}
+                        onClick={() => setSelectedId(item.key)}
+                      >
+                        <EntryTypeIcon kind={item.kind} width={14} height={14} />
+                        {edge ? (
+                          <span className="en-mark-edge" aria-hidden="true">
+                            {t(edge === 'before' ? 'timeline.before' : 'timeline.after')}
+                          </span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              <div className="en-lane-track">
-                {marksFor(participant.id, anchor).map((item) => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className={markClass(item)}
-                    aria-label={markAria(item, anchor)}
-                    aria-pressed={item.key === selected?.key}
-                    style={markStyle(item)}
-                    onClick={() => setSelectedId(item.key)}
-                  >
-                    <EntryTypeIcon kind={item.kind} width={14} height={14} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
+            )
+          })}
           <div className="en-chart-bottom" />
         </div>
       </div>
@@ -582,7 +806,11 @@ export default function EntriesTimelinePage() {
                 <span
                   key={hour}
                   className={whole ? 'mono' : 'mono is-half'}
-                  style={{ left: pos((hour - hoursStart) / (hoursEnd - hoursStart)) }}
+                  style={{
+                    left: pos(
+                      (hour - effectiveHoursStart) / Math.max(1, hoursEnd - effectiveHoursStart),
+                    ),
+                  }}
                 >
                   {String(Math.floor(hour)).padStart(2, '0')}:
                   {whole ? '00' : '30'}
@@ -597,7 +825,11 @@ export default function EntriesTimelinePage() {
               <span
                 key={hour}
                 className={Number.isInteger(hour) ? '' : 'is-half'}
-                style={{ left: pos((hour - hoursStart) / (hoursEnd - hoursStart)) }}
+                style={{
+                  left: pos(
+                    (hour - effectiveHoursStart) / Math.max(1, hoursEnd - effectiveHoursStart),
+                  ),
+                }}
               />
             ))}
             {showNow ? <span className="en-now-line" style={{ left: pos(nowFraction) }} /> : null}
@@ -610,7 +842,8 @@ export default function EntriesTimelinePage() {
               <div className="en-lane-track">
                 {marksFor(participant.id, anchor).map((item) => {
                   const fraction =
-                    (item.minutes / 60 - hoursStart) / (hoursEnd - hoursStart)
+                    (item.minutes / 60 - effectiveHoursStart) /
+                    Math.max(1, hoursEnd - effectiveHoursStart)
                   const left = pos(fraction)
                   const labelOnLeft = fraction > 0.68
                   const labelTitle =
@@ -919,15 +1152,25 @@ export default function EntriesTimelinePage() {
                   {selectedDetail.data.body}
                 </span>
               ) : null}
+              {selectedDetail.isError ? (
+                <EntryErrorState
+                  error={selectedDetail.error}
+                  onRetry={() => void selectedDetail.refetch()}
+                />
+              ) : null}
             </div>
             <div className="en-timeline-selected-side">
               <div className="en-timeline-selected-tags">
                 {selectedTag ? <span className="en-tag">{selectedTag}</span> : null}
                 {selected.kind === 'request' ? (
                   <span className="pill ne">{t('timeline.noResponse')}</span>
-                ) : (
-                  <span className="pill ok">{t('status.ready')}</span>
-                )}
+                ) : selectedDetail.data ? (
+                  (() => {
+                    const status = entryStatusOf(selectedDetail.data)
+                    const meta = entryStatusMeta[status]
+                    return <span className={`pill ${meta.tone}`}>{t(meta.labelKey)}</span>
+                  })()
+                ) : null}
               </div>
               <span className="en-timeline-selected-times">
                 {t('detail.recorded')}{' '}
