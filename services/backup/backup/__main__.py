@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from backup.config import Settings, load_key
+from backup.config import Settings, load_legacy_key, load_private_key, load_public_key
 from backup.errors import BackupError
 from backup.job import prune_backups, restore_backup, run_backup, source_stats
 from backup.storage import ObjectStorage
@@ -28,6 +28,15 @@ def _parser() -> argparse.ArgumentParser:
 
     restore = subcommands.add_parser("restore", help="restore an archive into this stack")
     restore.add_argument("archive", help="local archive path or key in the backups bucket")
+    # The private key is never read by default: the operator has to hand it over for each restore.
+    restore.add_argument(
+        "--private-key",
+        help="PEM RSA private key for v2 archives (or FIELDNOTE_BACKUP_PRIVATE_KEY_FILE)",
+    )
+    restore.add_argument(
+        "--legacy-key",
+        help="32-byte symmetric key file, only for old FNBACKUP1 archives",
+    )
 
     subcommands.add_parser("stats", help="print the source counts and pending participants")
 
@@ -73,15 +82,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(json.dumps(source_stats(settings, storage), sort_keys=True))
         elif arguments.command == "run":
             try:
-                key = load_key(settings.backup_key_file)
+                public_key = load_public_key(settings.backup_public_key_file)
             except ValueError:
-                # Still prune expired archives if the key file is missing or unreadable.
+                # Still prune expired archives if the public key is missing or unreadable.
                 try:
                     prune_backups(settings, storage)
                 except Exception as prune_exc:
                     logger.error("prune after backup key error failed: %s", prune_exc)
                 raise
-            result = run_backup(settings, storage, key)
+            result = run_backup(settings, storage, public_key)
             manifest = result.manifest
             print(
                 "backup: "
@@ -93,8 +102,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"pruned={result.pruned}"
             )
         elif arguments.command == "restore":
-            key = load_key(settings.backup_key_file)
-            result = restore_backup(settings, storage, key, arguments.archive)
+            private_path = arguments.private_key or settings.backup_private_key_file
+            if private_path is None and arguments.legacy_key is None:
+                raise ValueError(
+                    "restore needs the private key: pass --private-key FILE "
+                    "(or --legacy-key FILE for an old FNBACKUP1 archive)"
+                )
+            private_key = load_private_key(Path(private_path)) if private_path else None
+            legacy_path = arguments.legacy_key
+            legacy_key = load_legacy_key(Path(legacy_path)) if legacy_path else None
+            result = restore_backup(
+                settings,
+                storage,
+                arguments.archive,
+                private_key=private_key,
+                legacy_key=legacy_key,
+            )
             print(
                 "restore: "
                 f"entries={result.entries} "

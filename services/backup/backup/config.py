@@ -5,12 +5,18 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from backup.crypto import validate_public_key
+
 logger = logging.getLogger(__name__)
 
-KEY_BYTES = 32  # AES-256 requires a 256-bit key
+LEGACY_KEY_BYTES = 32  # v1 archives used a raw AES-256 key
 
 # Shared local-dev defaults; rejected when FIELDNOTE_ENVIRONMENT=production.
 _DEFAULT_DATABASE_URL = "postgresql+psycopg://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
@@ -33,9 +39,12 @@ class Settings(BaseSettings):
     s3_secret_key: str = _DEFAULT_S3_SECRET_KEY
     s3_region: str = "garage"
 
-    # The key lives outside the stack and is mounted read-only. Defaulting to 6 days leaves a
-    # 1-day safety margin below the 7-day erasure window (NFR-44 / 02/10 decision).
-    backup_key_file: Path = Path("/run/secrets/backup.key")
+    # The job only ever sees the public key; the private key stays off the cluster (NFR-13) and
+    # is read only when a restore is given it explicitly.
+    backup_public_key_file: Path = Path("/run/secrets/backup_public.pem")
+    backup_private_key_file: Path | None = None
+    # Defaulting to 6 days leaves a 1-day safety margin below the 7-day erasure window
+    # (NFR-44 / 02/10 decision).
     retention_days: int = Field(default=6, ge=1, le=7)
 
     # Garage's admin API is used once to create the backups bucket and allow the S3 key.
@@ -69,12 +78,48 @@ class Settings(BaseSettings):
         return self
 
 
-def load_key(path: Path) -> bytes:
-    """Read and validate the raw 32-byte AES-256 backup key from disk."""
+def _read_pem(path: Path, what: str) -> bytes:
     try:
-        key = Path(path).read_bytes()
+        return Path(path).read_bytes()
     except OSError as exc:
-        raise ValueError(f"cannot read the backup key at {path}: {exc}") from exc
-    if len(key) != KEY_BYTES:
-        raise ValueError(f"the backup key must be exactly {KEY_BYTES} bytes, got {len(key)}")
+        raise ValueError(f"cannot read the backup {what} at {path}: {exc}") from exc
+
+
+def load_public_key(path: Path) -> RSAPublicKey:
+    """Read the PEM recipient public key (RSA 3072 or 4096) used to encrypt archives."""
+    pem = _read_pem(path, "public key")
+    try:
+        key = serialization.load_pem_public_key(pem)
+    except (ValueError, UnsupportedAlgorithm) as exc:
+        raise ValueError(f"the backup public key at {path} is not a valid PEM public key") from exc
+    if not isinstance(key, rsa.RSAPublicKey):
+        raise ValueError(f"the backup public key at {path} is not an RSA key")
+    validate_public_key(key)
+    return key
+
+
+def load_private_key(path: Path) -> RSAPrivateKey:
+    """Read the PEM private key needed to restore; only called when the operator passes it."""
+    pem = _read_pem(path, "private key")
+    try:
+        key = serialization.load_pem_private_key(pem, password=None)
+    except TypeError as exc:
+        raise ValueError(
+            f"the backup private key at {path} is passphrase protected; "
+            "remove the passphrase first (openssl pkey -in KEY -out PLAIN)"
+        ) from exc
+    except (ValueError, UnsupportedAlgorithm) as exc:
+        raise ValueError(f"the backup private key at {path} is not a valid PEM key") from exc
+    if not isinstance(key, rsa.RSAPrivateKey):
+        raise ValueError(f"the backup private key at {path} is not an RSA key")
+    return key
+
+
+def load_legacy_key(path: Path) -> bytes:
+    """Read the raw 32-byte AES-256 key that protected old ``FNBACKUP1`` archives."""
+    key = _read_pem(path, "legacy key")
+    if len(key) != LEGACY_KEY_BYTES:
+        raise ValueError(
+            f"the legacy backup key must be exactly {LEGACY_KEY_BYTES} bytes, got {len(key)}"
+        )
     return key

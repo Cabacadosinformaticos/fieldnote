@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from backup import __main__ as cli
 from backup import database
 from backup.config import Settings
 from backup.errors import BackupError
+from tests.conftest import public_pem
 
 
 class FakeMaintenanceConnection:
@@ -146,19 +148,19 @@ def test_dump_database_deletes_full_dump_immediately_after_restore(
 
 
 def test_sigterm_handler_triggers_keyboard_interrupt_cleanup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, private_key: RSAPrivateKey
 ) -> None:
     """SIGTERM converts to KeyboardInterrupt and returns exit code 143 from the CLI."""
     with pytest.raises(KeyboardInterrupt, match="received signal 15"):
         cli._handle_sigterm(15, None)
 
-    key_file = tmp_path / "backup.key"
-    key_file.write_bytes(bytes(range(32)))
-    settings = Settings(backup_key_file=key_file)
+    key_file = tmp_path / "backup_public.pem"
+    key_file.write_bytes(public_pem(private_key))
+    settings = Settings(backup_public_key_file=key_file)
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())
 
-    def interrupted_run(cfg, storage, key):
+    def interrupted_run(cfg, storage, public_key):
         raise KeyboardInterrupt("received signal 15")
 
     monkeypatch.setattr(cli, "run_backup", interrupted_run)

@@ -65,7 +65,7 @@ def libpq_url(database_url: str) -> str:
 
 
 def _command_env(conninfo: str) -> tuple[list[str], dict[str, str]]:
-    """Build ``--dbname`` args and a stripped env, moving the password out of argv into PGPASSWORD."""
+    """Build ``--dbname`` args and a clean env; the password goes to PGPASSWORD, not argv."""
     params = conninfo_to_dict(conninfo)
     password = params.pop("password", None)
     dbname = params.pop("dbname", None)
@@ -286,7 +286,7 @@ def dump_database(
         _pg_dump(settings, source_conninfo, destination)
         return None
 
-    # yes, this is a dump -> restore -> delete -> dump dance, Postgres won't let us TEMPLATE a live DB
+    # yes, a dump -> restore -> delete -> dump dance: Postgres won't TEMPLATE a live DB
     with tempfile.TemporaryDirectory(prefix="fieldnote-backup-") as temporary:
         full_dump = Path(temporary) / "full.dump"
         _pg_dump(settings, source_conninfo, full_dump)

@@ -14,6 +14,7 @@ from backup.config import Settings
 from backup.errors import BackupError
 from backup.job import prune_backups
 from backup.storage import ObjectStorage
+from tests.conftest import public_pem
 
 
 class FakePaginator:
@@ -86,11 +87,11 @@ def test_prune_removes_only_expired_fieldnote_archives(caplog: pytest.LogCapture
     assert any("missing LastModified" in record.message for record in caplog.records)
 
 
-def test_cli_prune_subcommand_runs_without_backup_key_and_exits_zero(
+def test_cli_prune_subcommand_runs_without_public_key_and_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """Standalone ``prune`` must not require the encryption key file."""
-    settings = Settings(backup_key_file=tmp_path / "does-not-exist.key")
+    settings = Settings(backup_public_key_file=tmp_path / "does-not-exist.pem")
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())
     monkeypatch.setattr(cli, "prune_backups", lambda cfg, storage: 3)
@@ -102,12 +103,12 @@ def test_cli_prune_subcommand_runs_without_backup_key_and_exits_zero(
 
 
 def test_cli_run_returns_nonzero_and_logs_error_after_failed_backup(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
+    private_key, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
     """Failed ``run`` logs the BackupError and exits 1."""
-    key_file = tmp_path / "backup.key"
-    key_file.write_bytes(bytes(range(32)))
-    settings = Settings(backup_key_file=key_file)
+    key_file = tmp_path / "backup_public.pem"
+    key_file.write_bytes(public_pem(private_key))
+    settings = Settings(backup_public_key_file=key_file)
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())
 
@@ -127,7 +128,7 @@ def test_cli_run_still_prunes_when_backup_key_is_missing(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tmp_path: Path
 ) -> None:
     """Even when the key file is missing, ``run`` still prunes expired archives before failing."""
-    settings = Settings(backup_key_file=tmp_path / "missing.key")
+    settings = Settings(backup_public_key_file=tmp_path / "missing.pem")
     monkeypatch.setattr(cli, "Settings", lambda: settings)
     monkeypatch.setattr(cli, "ObjectStorage", lambda cfg: object())
     pruned_calls: list[bool] = []
@@ -143,4 +144,4 @@ def test_cli_run_still_prunes_when_backup_key_is_missing(
 
     assert code == 1
     assert pruned_calls == [True]
-    assert any("cannot read the backup key" in record.message for record in caplog.records)
+    assert any("cannot read the backup public key" in record.message for record in caplog.records)

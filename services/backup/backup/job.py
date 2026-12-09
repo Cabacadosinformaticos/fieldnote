@@ -12,6 +12,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
+
 from backup.archive import ArchiveObject, extracted_archive, restored_objects, write_archive
 from backup.config import Settings
 from backup.database import (
@@ -68,11 +70,11 @@ def prune_backups(
 def run_backup(
     settings: Settings,
     storage: ObjectStorage,
-    key: bytes,
+    public_key: RSAPublicKey,
     *,
     now: datetime | None = None,
 ) -> RunResult:
-    """Dump Postgres, stream media objects into one encrypted archive, upload, and prune."""
+    """Dump Postgres, stream media into one archive encrypted for ``public_key``, upload, prune."""
     moment = now or datetime.now(UTC)
     pruned = 0
     backup_failed = False
@@ -124,7 +126,7 @@ def run_backup(
             archive_path = directory / "backup.fnb"
             manifest = write_archive(
                 archive_path,
-                key,
+                public_key,
                 dump_path,
                 objects,
                 {
@@ -164,8 +166,10 @@ def run_backup(
 def restore_backup(
     settings: Settings,
     storage: ObjectStorage,
-    key: bytes,
     archive: str,
+    *,
+    private_key: RSAPrivateKey | None = None,
+    legacy_key: bytes | None = None,
 ) -> RestoreResult:
     """Restore media objects and database state from a local archive file or S3 key."""
     local = Path(archive)
@@ -178,7 +182,9 @@ def restore_backup(
         local = Path(temporary)
 
     try:
-        with extracted_archive(local, key) as (contents, manifest):
+        with extracted_archive(
+            local, private_key=private_key, legacy_key=legacy_key
+        ) as (contents, manifest):
             # Objects go first: a failed upload can simply be retried, because uploading the same
             # key again overwrites it. Restoring the database first would make the retry fail on
             # a schema that already exists and leave media missing.

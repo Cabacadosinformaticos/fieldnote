@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 
 from backup.archive import (
     ArchiveObject,
@@ -15,8 +16,6 @@ from backup.archive import (
     write_archive,
 )
 from backup.errors import ArchiveError, ObjectMissingError
-
-KEY = bytes(range(32))
 
 
 @contextmanager
@@ -33,7 +32,7 @@ def object_for(key: str, payload: bytes, content_type: str = "image/jpeg") -> Ar
     )
 
 
-def test_archive_round_trip(tmp_path: Path):
+def test_archive_round_trip(tmp_path: Path, private_key: RSAPrivateKey):
     """Packing and extracting keeps dump bytes, media payloads, content types and manifest."""
     dump = tmp_path / "database.dump"
     dump.write_bytes(b"custom-format-dump")
@@ -43,13 +42,13 @@ def test_archive_round_trip(tmp_path: Path):
 
     manifest = write_archive(
         archive,
-        KEY,
+        private_key.public_key(),
         dump,
         [object_for(first, b"photo"), object_for(second, b"thumb", "image/jpeg")],
         {"entries": 4, "media_objects": 2, "pending_participants": 0},
     )
 
-    with extracted_archive(archive, KEY) as (contents, read_manifest):
+    with extracted_archive(archive, private_key=private_key) as (contents, read_manifest):
         assert read_manifest == manifest
         assert (contents / "database.dump").read_bytes() == b"custom-format-dump"
         objects = list(restored_objects(contents))
@@ -63,7 +62,7 @@ def test_archive_round_trip(tmp_path: Path):
 
 
 def test_archive_uses_streamed_size_and_skips_missing_objects(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, private_key: RSAPrivateKey
 ):
     """Missing objects are logged and skipped instead of aborting the whole backup."""
     dump = tmp_path / "database.dump"
@@ -82,7 +81,7 @@ def test_archive_uses_streamed_size_and_skips_missing_objects(
     with caplog.at_level(logging.WARNING, logger="backup.archive"):
         manifest = write_archive(
             archive,
-            KEY,
+            private_key.public_key(),
             dump,
             [
                 ArchiveObject(key=missing_key, open=missing_stream),
@@ -95,20 +94,22 @@ def test_archive_uses_streamed_size_and_skips_missing_objects(
     assert manifest["skipped_missing"] == 1
     assert any(missing_key in record.message for record in caplog.records)
 
-    with extracted_archive(archive, KEY) as (contents, _read_manifest):
+    with extracted_archive(archive, private_key=private_key) as (contents, _read_manifest):
         objects = list(restored_objects(contents))
         assert [item.key for item in objects] == [present_key]
         assert objects[0].path.read_bytes() == rewritten_payload
 
 
-def test_unsafe_object_key_is_refused(tmp_path: Path):
+def test_unsafe_object_key_is_refused(tmp_path: Path, private_key: RSAPrivateKey):
     """Path-traversal object keys must fail before touching the tar archive."""
     dump = tmp_path / "database.dump"
     dump.write_bytes(b"dump")
     archive = tmp_path / "backup.fnb"
 
     with pytest.raises(ArchiveError, match="unsafe object key"):
-        write_archive(archive, KEY, dump, [object_for("../escape", b"x")], {})
+        write_archive(
+            archive, private_key.public_key(), dump, [object_for("../escape", b"x")], {}
+        )
 
 
 def test_safe_object_key():

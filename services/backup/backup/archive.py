@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
+
 from backup.crypto import ChunkEncryptor, decrypt_to_file
 from backup.errors import ArchiveError, ObjectMissingError
 
@@ -77,18 +79,18 @@ class _BytesReader:
 
 def write_archive(
     destination: Path,
-    key: bytes,
+    public_key: RSAPublicKey,
     dump_path: Path,
     objects: Iterable[ArchiveObject],
     metadata: dict[str, Any],
 ) -> dict[str, Any]:
-    """Write the encrypted archive and return its manifest."""
+    """Write the archive encrypted for ``public_key`` and return its manifest."""
     destination = Path(destination)
     entries: list[dict[str, Any]] = []
     skipped_missing = 0
 
     with destination.open("wb") as sink:
-        encryptor = ChunkEncryptor(sink, key)
+        encryptor = ChunkEncryptor(sink, public_key)
         # isto tem de ser modo "w|" porque o ChunkEncryptor não tem seek
         with tarfile.open(fileobj=encryptor, mode="w|") as tar:
             dump_info = tarfile.TarInfo(DUMP_MEMBER)
@@ -143,12 +145,19 @@ def write_archive(
 
 
 @contextmanager
-def extracted_archive(archive_path: Path, key: bytes) -> Iterator[tuple[Path, dict[str, Any]]]:
+def extracted_archive(
+    archive_path: Path,
+    *,
+    private_key: RSAPrivateKey | None = None,
+    legacy_key: bytes | None = None,
+) -> Iterator[tuple[Path, dict[str, Any]]]:
     """Decrypt and extract an archive, yielding its contents directory and manifest."""
     with tempfile.TemporaryDirectory(prefix="fieldnote-restore-") as temporary:
         tar_path = Path(temporary) / "archive.tar"
         with Path(archive_path).open("rb") as source, tar_path.open("wb") as target:
-            manifest = decrypt_to_file(source, key, target)
+            manifest = decrypt_to_file(
+                source, target, private_key=private_key, legacy_key=legacy_key
+            )
 
         contents = Path(temporary) / "contents"
         contents.mkdir()
