@@ -48,6 +48,27 @@ def _add_member(session: Session, study_id, user: UserAccount, role: StudyRole) 
     session.commit()
 
 
+def _make_startable(session: Session, study: Study) -> Activity:
+    """Fill consent, dates and one activity so a draft study satisfies PT-003."""
+    today = datetime.now(ZoneInfo(study.timezone)).date()
+    study.consent_text = "Informed consent for this study."
+    study.starts_on = today
+    study.ends_on = today + timedelta(days=7)
+    activity = Activity(
+        study_id=study.id,
+        title="Daily check-in",
+        entry_types=[EntryType.TEXT.value],
+        prompts_per_day=1,
+        window_start=time(8, 0),
+        window_end=time(20, 0),
+        min_gap_minutes=30,
+        expected_minutes=3,
+    )
+    session.add(activity)
+    session.commit()
+    return activity
+
+
 @pytest.fixture
 def principal(make_user) -> UserAccount:
     return make_user(email="principal@example.org")
@@ -326,10 +347,12 @@ def test_only_the_principal_investigator_updates_the_study(
 
 def test_today_free_entry_display_defaults_to_both_and_can_change_while_running(
     client: TestClient,
+    session: Session,
     study: Study,
     principal: UserAccount,
     bearer_headers,
 ) -> None:
+    _make_startable(session, study)
     url = f"{STUDIES}/{study.id}"
     headers = bearer_headers(principal)
 
@@ -374,6 +397,7 @@ def test_lifecycle_moves_from_draft_to_running_to_closed(
     principal: UserAccount,
     bearer_headers,
 ) -> None:
+    _make_startable(session, study)
     url = f"{STUDIES}/{study.id}"
 
     started = client.post(f"{url}/start", headers=bearer_headers(principal))
@@ -821,3 +845,110 @@ def test_consent_summary_counts_active_participants_on_the_current_version(
     outsider = make_user(email="outsider@example.org")
     assert client.get(url, headers=bearer_headers(outsider)).status_code == 403
     assert client.get(url).status_code == 401
+
+
+def test_list_excludes_entries_of_hidden_participants(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Filtered counts")
+    researcher = make_user(email="hidden-counts@example.org")
+    _add_member(session, study.id, researcher, StudyRole.MEMBER)
+
+    visible_statuses = (
+        ParticipantStatus.ACTIVE,
+        ParticipantStatus.WITHDRAWN,
+        ParticipantStatus.REMOVED,
+    )
+    hidden_statuses = (
+        ParticipantStatus.ERASURE_SCHEDULED,
+        ParticipantStatus.PENDING_APPROVAL,
+        ParticipantStatus.DECLINED,
+    )
+    for index, status in enumerate(visible_statuses + hidden_statuses, start=1):
+        participant = make_participant(study, alias=f"P-{index:02d}")
+        participant.status = status
+        session.commit()
+        _add_entry(session, participant)
+
+    response = client.get(STUDIES, headers=bearer_headers(researcher))
+    assert response.status_code == 200
+    row = next(item for item in response.json() if item["title"] == "Filtered counts")
+    assert row["entry_count"] == 3
+    assert row["participant_count"] == 1
+
+
+def test_start_study_rejects_empty_draft_and_each_missing_requirement(
+    client: TestClient,
+    session: Session,
+    study: Study,
+    principal: UserAccount,
+    bearer_headers,
+) -> None:
+    url = f"{STUDIES}/{study.id}/start"
+    headers = bearer_headers(principal)
+    today = datetime.now(ZoneInfo(study.timezone)).date()
+
+    # Empty draft misses all three parts.
+    empty = client.post(url, headers=headers)
+    assert empty.status_code == 409
+    assert empty.json()["error"]["code"] == "study_not_ready"
+    assert "missing: activity, consent_text, dates" in empty.json()["error"]["message"]
+
+    # Add consent and valid dates -> only activity is missing.
+    study.consent_text = "I agree to take part."
+    study.starts_on = today
+    study.ends_on = today + timedelta(days=5)
+    session.commit()
+    no_activity = client.post(url, headers=headers)
+    assert no_activity.status_code == 409
+    assert no_activity.json()["error"]["code"] == "study_not_ready"
+    assert no_activity.json()["error"]["message"].endswith("missing: activity")
+
+    # Add an activity, blank the consent -> only consent_text is missing.
+    session.add(
+        Activity(
+            study_id=study.id,
+            title="Walk",
+            entry_types=[EntryType.TEXT.value],
+            prompts_per_day=1,
+            window_start=time(8, 0),
+            window_end=time(20, 0),
+            min_gap_minutes=30,
+            expected_minutes=3,
+        )
+    )
+    study.consent_text = "   \n  "
+    session.commit()
+    no_consent = client.post(url, headers=headers)
+    assert no_consent.status_code == 409
+    assert no_consent.json()["error"]["code"] == "study_not_ready"
+    assert no_consent.json()["error"]["message"].endswith("missing: consent_text")
+
+    # Restore consent, test each invalid date combination -> only dates is missing.
+    study.consent_text = "Valid consent text."
+    for starts_on, ends_on in (
+        (None, today + timedelta(days=5)),
+        (today, None),
+        (today - timedelta(days=5), today - timedelta(days=1)),
+        (today + timedelta(days=5), today + timedelta(days=2)),
+    ):
+        study.starts_on = starts_on
+        study.ends_on = ends_on
+        session.commit()
+        bad_dates = client.post(url, headers=headers)
+        assert bad_dates.status_code == 409
+        assert bad_dates.json()["error"]["code"] == "study_not_ready"
+        assert bad_dates.json()["error"]["message"].endswith("missing: dates")
+
+    # Ends today (same day start/end) is valid and starts the study.
+    study.starts_on = today
+    study.ends_on = today
+    session.commit()
+    started = client.post(url, headers=headers)
+    assert started.status_code == 200
+    assert started.json()["status"] == "running"

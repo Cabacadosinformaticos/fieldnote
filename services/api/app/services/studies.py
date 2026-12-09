@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import ApiError
 from app.models import (
+    Activity,
     Consent,
     Entry,
     Participant,
@@ -39,6 +40,7 @@ from app.schemas.studies import (
     validate_question,
 )
 from app.security.audit import record
+from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 from app.services.participation import consent_version_label
 
 STUDY_NOT_FOUND = "The study does not exist."
@@ -61,11 +63,6 @@ def ensure_writable(study: Study) -> None:
 # Prompt statuses that count towards adherence: a prompt that went out and was answered, is
 # still waiting or expired. Planned prompts have not gone out yet (overview.py uses the same rule).
 _ADHERENCE_STATUSES = frozenset({PromptStatus.ANSWERED, PromptStatus.SENT, PromptStatus.EXPIRED})
-_RESEARCHER_VISIBLE_STATUSES = (
-    ParticipantStatus.ACTIVE,
-    ParticipantStatus.WITHDRAWN,
-    ParticipantStatus.REMOVED,
-)
 
 
 @dataclass(frozen=True)
@@ -112,7 +109,7 @@ def _adherence_counts(
         .join(Prompt, Prompt.participant_id == Participant.id)
         .where(
             Participant.study_id.in_(study_ids),
-            Participant.status.in_(_RESEARCHER_VISIBLE_STATUSES),
+            Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
             Prompt.status.in_(_ADHERENCE_STATUSES),
         )
         .group_by(Participant.study_id, Prompt.status)
@@ -125,7 +122,7 @@ def _adherence_counts(
         .join(Prompt, Prompt.participant_id == Participant.id)
         .where(
             Participant.study_id.in_(study_ids),
-            Participant.status.in_(_RESEARCHER_VISIBLE_STATUSES),
+            Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
             Prompt.status.in_(_ADHERENCE_STATUSES),
             Prompt.plan_date.in_(today_dates),
         )
@@ -142,9 +139,11 @@ def list_studies(session: Session, user: UserAccount) -> list[StudyListRow]:
     The counts come from grouped subqueries joined in this one statement and the adherence from
     two grouped queries for all studies, so the list never issues a query per study.
     """
+    # Hide entries from pending, declined and erasure-scheduled participants (FR-80, FR-93).
     entry_totals = (
         select(Participant.study_id, func.count(Entry.id).label("entry_count"))
         .join(Entry, Entry.participant_id == Participant.id)
+        .where(Participant.status.in_(RESEARCHER_VISIBLE_STATUSES))
         .group_by(Participant.study_id)
         .subquery()
     )
@@ -301,10 +300,40 @@ def update_study(
     return study
 
 
+def _missing_start_requirements(session: Session, study: Study, now: datetime) -> list[str]:
+    """Return the stable tokens for anything missing before a draft study can start (PT-003)."""
+    missing: list[str] = []
+    has_activity = (
+        session.scalar(select(Activity.id).where(Activity.study_id == study.id).limit(1))
+        is not None
+    )
+    if not has_activity:
+        missing.append("activity")
+    if not (study.consent_text and study.consent_text.strip()):
+        missing.append("consent_text")
+    today = _today_in(study.timezone, now)
+    dates_ok = (
+        study.starts_on is not None
+        and study.ends_on is not None
+        and study.starts_on <= study.ends_on
+        and study.ends_on >= today
+    )
+    if not dates_ok:
+        missing.append("dates")
+    return missing
+
+
 def start_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Study:
     study = get_study(session, study_id)
     if study.status != StudyStatus.DRAFT:
         raise ApiError(409, "invalid_status_transition", "Only a draft study can start.")
+    missing = _missing_start_requirements(session, study, datetime.now(UTC))
+    if missing:
+        raise ApiError(
+            409,
+            "study_not_ready",
+            f"The study is not ready to start; missing: {', '.join(missing)}",
+        )
     study.status = StudyStatus.RUNNING
     record(session, user, "study_started", target=str(study.id))
     session.commit()

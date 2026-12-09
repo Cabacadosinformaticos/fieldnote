@@ -4,23 +4,24 @@ An export with no options carries no identity, no location and no media file (FR
 is an explicit option that only the study owner or an administrator may choose, and the router
 records every export and its options in the audit log.
 
-Media is read from object storage in chunks and written into a spooled temporary file, so a video
-never sits in memory. Only processed objects are offered: the media worker replaces the original
-with a copy without metadata, and a file still processing may carry GPS coordinates.
+The zip is streamed straight into the HTTP response through an unseekable sink (data descriptors,
+no full-size temporary file on disk). Media objects are read from object storage in chunks and
+stored without recompression (ZIP_STORED), while CSVs and README use DEFLATE. Only processed
+objects are offered: the media worker replaces the original with a copy without metadata, and a
+file still processing may carry GPS coordinates.
 """
 
 import csv
 import io
 import mimetypes
-import tempfile
 import uuid
 import zipfile
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import IO
 
+from botocore.exceptions import ClientError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -96,9 +97,9 @@ MEDIA_EXTENSIONS = {
     "video/webm": ".webm",
     "video/3gpp": ".3gp",
 }
-# The spool stays in memory up to this size and then moves to disk, which keeps a run with videos
-# bounded while avoiding a temporary file for the common CSV export.
-SPOOL_MAX_BYTES = 8 * 1024 * 1024
+_NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
+# Leading characters that spreadsheets interpret as formulas (CSV formula injection, BK-012).
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
 REASON_PROCESSING = "em processamento"
 REASON_FAILED = "falhou"
@@ -110,7 +111,10 @@ This export computes no mean or other statistic, so the analyst chooses the anal
 columns keep the type, the number of points and the labels exactly as the participant saw them.
 
 study_answers.csv holds one row per answer to a study question, linked to the participant alias
-only."""
+only.
+
+Text cells starting with =, +, -, @, tab or carriage return are prefixed with ' so spreadsheet
+software does not run them as formulas."""
 
 MEDIA_README = """media/<type>/ holds one file per processed media object, named after its entry
 id. media_file in entries.csv repeats the path of each file. media/indisponiveis.csv lists the
@@ -174,7 +178,14 @@ class ExportFilter:
 
 @dataclass(frozen=True)
 class BuiltExport:
-    file: IO[bytes]
+    """Streaming zip generator plus planned counts recorded in the audit log before byte zero.
+
+    ``media_file_count`` and ``unavailable_count`` reflect the database plan (processed vs
+    non-processed rows) because the audit row commits before the stream starts and missing
+    storage objects (NoSuchKey) are only discovered while reading each file.
+    """
+
+    chunks: Iterator[bytes]
     file_names: list[str]
     entry_count: int
     media_file_count: int
@@ -183,18 +194,57 @@ class BuiltExport:
 
 @dataclass(frozen=True)
 class _PlannedMedia:
-    media: MediaObject
+    media_id: uuid.UUID
+    object_key: str
     entry_id: uuid.UUID
     entry_type: EntryType
-    path: str
+    folder: str
+    extension: str
     reason: str | None
+
+
+class _ChunkSink:
+    """Unseekable write-only sink that collects zip bytes to yield incrementally."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+
+    def write(self, data: bytes | bytearray | memoryview) -> int:
+        chunk = bytes(data)
+        if chunk:
+            self._chunks.append(chunk)
+        return len(chunk)
+
+    def flush(self) -> None:
+        pass
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def drain(self) -> Iterator[bytes]:
+        if not self._chunks:
+            return
+        chunk = b"".join(self._chunks)
+        self._chunks.clear()
+        yield chunk
+
+
+def _safe_cell(value: object) -> object:
+    # Neutralise formula prefixes on free text while leaving numbers, dates, booleans and None raw.
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
+    return value
 
 
 def _write_csv(headers: list[str], rows: list[list[object]]) -> str:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(headers)
-    writer.writerows(rows)
+    for row in rows:
+        writer.writerow([_safe_cell(cell) for cell in row])
     return buffer.getvalue()
 
 
@@ -331,6 +381,7 @@ def _unavailable_reason(media: MediaObject) -> str | None:
 def _plan_media(
     session: Session, conditions: list, media_types: Sequence[EntryType]
 ) -> list[_PlannedMedia]:
+    """Plan media archive members from database rows without per-file S3 HEAD checks."""
     rows = session.execute(
         select(MediaObject, Entry.id, Entry.entry_type)
         .join(Entry, Entry.id == MediaObject.entry_id)
@@ -339,24 +390,18 @@ def _plan_media(
         .order_by(Entry.received_at, Entry.id, MediaObject.created_at, MediaObject.id)
     ).all()
 
-    occurrences: dict[uuid.UUID, int] = defaultdict(int)
-    planned: list[_PlannedMedia] = []
-    for media, entry_id, entry_type in rows:
-        folder = MEDIA_FOLDERS[entry_type]
-        extension = _extension(media.mime_type)
-        reason = _unavailable_reason(media)
-        if reason is None and not storage.object_exists(media.object_key):
-            reason = REASON_MISSING
-        if reason is not None:
-            # The file is not written, so it takes no suffix from the ones that are.
-            path = f"media/{folder}/{entry_id}{extension}"
-        else:
-            occurrences[entry_id] += 1
-            index = occurrences[entry_id]
-            stem = str(entry_id) if index == 1 else f"{entry_id}-{index}"
-            path = f"media/{folder}/{stem}{extension}"
-        planned.append(_PlannedMedia(media, entry_id, entry_type, path, reason))
-    return planned
+    return [
+        _PlannedMedia(
+            media_id=media.id,
+            object_key=media.object_key,
+            entry_id=entry_id,
+            entry_type=entry_type,
+            folder=MEDIA_FOLDERS[entry_type],
+            extension=_extension(media.mime_type),
+            reason=_unavailable_reason(media),
+        )
+        for media, entry_id, entry_type in rows
+    ]
 
 
 def _readme(*, include_csv: bool, include_media: bool, study_title: str) -> str:
@@ -386,14 +431,125 @@ def _file_names(*, include_csv: bool, include_media: bool) -> list[str]:
     return names
 
 
-def _write_media(archive: zipfile.ZipFile, item: _PlannedMedia) -> None:
-    body = storage.open_object(item.media.object_key)
-    try:
-        with archive.open(item.path, "w", force_zip64=True) as target:
-            while chunk := body.read(storage.DOWNLOAD_CHUNK_BYTES):
-                target.write(chunk)
-    finally:
-        body.close()
+def _is_not_found(exc: ClientError) -> bool:
+    return exc.response.get("Error", {}).get("Code") in _NOT_FOUND_CODES
+
+
+def _iter_body(body: object) -> Iterator[bytes]:
+    # boto3 StreamingBody exposes iter_chunks; file-like test fakes expose read.
+    if hasattr(body, "iter_chunks"):
+        yield from body.iter_chunks(chunk_size=storage.DOWNLOAD_CHUNK_BYTES)
+        return
+    while chunk := body.read(storage.DOWNLOAD_CHUNK_BYTES):
+        yield chunk
+
+
+def _stream_zip(
+    *,
+    include_csv: bool,
+    include_media: bool,
+    study_title: str,
+    entry_headers: list[str],
+    entry_rows: list[list[object]],
+    answer_rows: list[list[object]],
+    planned: list[_PlannedMedia],
+) -> Iterator[bytes]:
+    """Generate the zip archive incrementally without buffering the whole export."""
+    sink = _ChunkSink()
+    unavailable: list[_PlannedMedia] = []
+    written_media: dict[uuid.UUID, list[str]] = defaultdict(list)
+    occurrences: dict[uuid.UUID, int] = defaultdict(int)
+
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+        # Stream media first so missing objects (NoSuchKey) never take a suffix slot or appear
+        # in entries.csv's media_file column.
+        for item in planned:
+            if item.reason is not None:
+                unavailable.append(item)
+                continue
+            # Open before creating the zip entry so a missing object never leaves a 0-byte member.
+            try:
+                body = storage.open_object(item.object_key)
+            except ClientError as exc:
+                if _is_not_found(exc):
+                    unavailable.append(
+                        _PlannedMedia(
+                            media_id=item.media_id,
+                            object_key=item.object_key,
+                            entry_id=item.entry_id,
+                            entry_type=item.entry_type,
+                            folder=item.folder,
+                            extension=item.extension,
+                            reason=REASON_MISSING,
+                        )
+                    )
+                    continue
+                raise
+
+            occurrences[item.entry_id] += 1
+            index = occurrences[item.entry_id]
+            stem = str(item.entry_id) if index == 1 else f"{item.entry_id}-{index}"
+            path = f"media/{item.folder}/{stem}{item.extension}"
+            written_media[item.entry_id].append(path)
+
+            try:
+                # Photos, audio and video are already compressed; ZIP_STORED avoids burning CPU.
+                info = zipfile.ZipInfo(path, date_time=datetime.now(UTC).timetuple()[:6])
+                info.compress_type = zipfile.ZIP_STORED
+                with archive.open(info, "w", force_zip64=True) as target:
+                    for chunk in _iter_body(body):
+                        target.write(chunk)
+                        yield from sink.drain()
+                yield from sink.drain()
+            finally:
+                body.close()
+
+        if include_csv:
+            if include_media:
+                media_col = len(ENTRY_HEADERS)
+                for row in entry_rows:
+                    row[media_col] = "; ".join(written_media.get(row[0], []))
+            archive.writestr(
+                "entries.csv", _write_csv(entry_headers, entry_rows).encode("utf-8")
+            )
+            yield from sink.drain()
+            archive.writestr(
+                "study_answers.csv",
+                _write_csv(ANSWER_HEADERS, answer_rows).encode("utf-8"),
+            )
+            yield from sink.drain()
+
+        # Written at the end so objects discovered missing during streaming are included here.
+        if unavailable:
+            archive.writestr(
+                "media/indisponiveis.csv",
+                _write_csv(
+                    UNAVAILABLE_HEADERS,
+                    [
+                        [
+                            str(item.entry_id),
+                            str(item.media_id),
+                            item.entry_type.value,
+                            item.reason,
+                        ]
+                        for item in unavailable
+                    ],
+                ).encode("utf-8"),
+            )
+            yield from sink.drain()
+
+        archive.writestr(
+            "README.txt",
+            _readme(
+                include_csv=include_csv,
+                include_media=include_media,
+                study_title=study_title,
+            ).encode("utf-8"),
+        )
+        yield from sink.drain()
+
+    # Closing ZipFile wrote the central directory and end-of-central-directory record.
+    yield from sink.drain()
 
 
 def build_export(
@@ -423,10 +579,6 @@ def build_export(
         [kind for kind in MEDIA_ENTRY_TYPES if kind in media_types] if include_media else []
     )
     planned = _plan_media(session, conditions, selected_media) if include_media else []
-    media_files: dict[uuid.UUID, list[str]] = defaultdict(list)
-    for item in planned:
-        if item.reason is None:
-            media_files[item.entry_id].append(item.path)
 
     entry_headers = list(ENTRY_HEADERS)
     if include_media:
@@ -436,70 +588,34 @@ def build_export(
     if include_identity:
         entry_headers.extend(["participant_name", "participant_email"])
 
+    # ``media_file`` is populated while streaming once we know which S3 objects actually exist.
     entry_rows = _entry_rows(
         session,
         conditions,
         include_location=include_location,
         include_identity=include_identity,
         include_media=include_media,
-        media_files=media_files,
+        media_files={},
     )
-    unavailable = [item for item in planned if item.reason is not None]
+    answer_rows = _answer_rows(session, study_id, answer_participants) if include_csv else []
+    # Planned counts: the audit row is written before byte zero, before S3 reads happen.
+    planned_unavailable = sum(1 for item in planned if item.reason is not None)
 
-    # Returned to the router, which closes it after the response is streamed.
-    spool = tempfile.SpooledTemporaryFile(  # noqa: SIM115
-        max_size=SPOOL_MAX_BYTES, mode="w+b"
+    chunks = _stream_zip(
+        include_csv=include_csv,
+        include_media=include_media,
+        study_title=study.title,
+        entry_headers=entry_headers,
+        entry_rows=entry_rows,
+        answer_rows=answer_rows,
+        planned=planned,
     )
-    try:
-        with zipfile.ZipFile(spool, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
-            if include_csv:
-                archive.writestr(
-                    "entries.csv", _write_csv(entry_headers, entry_rows).encode("utf-8")
-                )
-                archive.writestr(
-                    "study_answers.csv",
-                    _write_csv(
-                        ANSWER_HEADERS,
-                        _answer_rows(session, study_id, answer_participants),
-                    ).encode("utf-8"),
-                )
-            for item in planned:
-                if item.reason is None:
-                    _write_media(archive, item)
-            if unavailable:
-                archive.writestr(
-                    "media/indisponiveis.csv",
-                    _write_csv(
-                        UNAVAILABLE_HEADERS,
-                        [
-                            [
-                                str(item.entry_id),
-                                str(item.media.id),
-                                item.entry_type.value,
-                                item.reason,
-                            ]
-                            for item in unavailable
-                        ],
-                    ).encode("utf-8"),
-                )
-            archive.writestr(
-                "README.txt",
-                _readme(
-                    include_csv=include_csv,
-                    include_media=include_media,
-                    study_title=study.title,
-                ).encode("utf-8"),
-            )
-    except Exception:
-        spool.close()
-        raise
-    spool.seek(0)
     return BuiltExport(
-        file=spool,
+        chunks=chunks,
         file_names=_file_names(include_csv=include_csv, include_media=include_media),
         entry_count=len(entry_rows),
-        media_file_count=len(planned) - len(unavailable),
-        unavailable_count=len(unavailable),
+        media_file_count=len(planned) - planned_unavailable,
+        unavailable_count=planned_unavailable,
     )
 
 

@@ -23,6 +23,7 @@ from sqlalchemy import DateTime, cast, delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import maintenance
 from app.db import SessionLocal
 from app.models import AuditLog, ErasureFileDeletion, Participant, ParticipantAccount
 from app.models.enums import ParticipantStatus
@@ -175,6 +176,7 @@ def run_once(
                 handled += 1
     handled += _audit_missing_requests(session, moment)
     delete_unconfirmed_accounts(session, moment)
+    maintenance.close_expired_studies(session, moment)
     return handled
 
 

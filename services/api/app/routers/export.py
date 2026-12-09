@@ -20,7 +20,6 @@ from app.services.export import (
     build_export,
     export_history,
 )
-from app.services.storage import DOWNLOAD_CHUNK_BYTES
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["export"])
 
@@ -89,6 +88,7 @@ def export_study(
         export_filter=export_filter,
     )
     try:
+        # Audit row is written before byte zero; media counts reflect the database plan.
         record(
             session,
             access.user,
@@ -112,18 +112,12 @@ def export_study(
         )
         session.commit()
     except Exception:
-        built.file.close()
+        if hasattr(built.chunks, "close"):
+            built.chunks.close()
         raise
 
-    def stream():
-        try:
-            while chunk := built.file.read(DOWNLOAD_CHUNK_BYTES):
-                yield chunk
-        finally:
-            built.file.close()
-
     return StreamingResponse(
-        stream(),
+        built.chunks,
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="fieldnote-export-{study_id}.zip"',

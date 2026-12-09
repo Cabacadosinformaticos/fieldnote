@@ -98,13 +98,16 @@ def make_prompt(session: Session):
         participant: Participant,
         activity: Activity,
         status: PromptStatus = PromptStatus.SENT,
+        *,
+        scheduled_at: datetime | None = datetime(2026, 11, 1, 10, 0, tzinfo=UTC),
+        occurrence: int = 0,
     ) -> Prompt:
         prompt = Prompt(
             activity_id=activity.id,
             participant_id=participant.id,
             plan_date=date(2026, 11, 1),
-            occurrence=0,
-            scheduled_at=datetime(2026, 11, 1, 10, 0, tzinfo=UTC),
+            occurrence=occurrence,
+            scheduled_at=scheduled_at,
             status=status,
         )
         session.add(prompt)
@@ -675,3 +678,118 @@ def test_free_entries_are_refused_when_the_activity_does_not_allow_them(
 
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "free_entries_not_allowed"
+
+
+def test_second_entry_for_an_answered_prompt_is_refused_but_resend_is_duplicate(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    activity: Activity,
+    make_prompt,
+) -> None:
+    prompt = make_prompt(participant, activity, status=PromptStatus.SENT)
+    first_payload = entry_payload(activity, prompt_id=str(prompt.id))
+    second_payload = entry_payload(activity, prompt_id=str(prompt.id))
+
+    first = client.post(ENTRIES, headers=device_headers(), json=first_payload)
+    assert first.status_code == 200
+    assert first.json()["duplicate"] is False
+
+    # A different UUID answering the same prompt must fail with 409.
+    second = client.post(ENTRIES, headers=device_headers(), json=second_payload)
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "prompt_already_answered"
+    assert session.scalar(select(func.count()).select_from(Entry)) == 1
+
+    # Resending the first entry id stays idempotent even after the prompt is ANSWERED.
+    resend = client.post(ENTRIES, headers=device_headers(), json=first_payload)
+    assert resend.status_code == 200
+    assert resend.json()["duplicate"] is True
+    assert resend.json()["id"] == first_payload["id"]
+
+
+def test_unplanned_and_far_future_planned_prompts_are_refused(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    activity: Activity,
+    make_prompt,
+) -> None:
+    unplanned = make_prompt(
+        participant, activity, status=PromptStatus.UNPLANNED, scheduled_at=None, occurrence=0
+    )
+    future_planned = make_prompt(
+        participant,
+        activity,
+        status=PromptStatus.PLANNED,
+        scheduled_at=datetime.now(UTC) + timedelta(minutes=10),
+        occurrence=1,
+    )
+    unscheduled_planned = make_prompt(
+        participant, activity, status=PromptStatus.PLANNED, scheduled_at=None, occurrence=2
+    )
+
+    for prompt in (unplanned, future_planned, unscheduled_planned):
+        response = client.post(
+            ENTRIES,
+            headers=device_headers(),
+            json=entry_payload(activity, prompt_id=str(prompt.id)),
+        )
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "prompt_not_open"
+
+    assert session.scalar(select(func.count()).select_from(Entry)) == 0
+
+
+def test_due_planned_prompt_and_expired_prompt_are_accepted(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    activity: Activity,
+    make_prompt,
+) -> None:
+    due_planned = make_prompt(
+        participant,
+        activity,
+        status=PromptStatus.PLANNED,
+        scheduled_at=datetime.now(UTC) + timedelta(seconds=30),
+        occurrence=0,
+    )
+    expired = make_prompt(
+        participant,
+        activity,
+        status=PromptStatus.EXPIRED,
+        scheduled_at=datetime.now(UTC) - timedelta(hours=2),
+        occurrence=1,
+    )
+
+    for prompt in (due_planned, expired):
+        response = client.post(
+            ENTRIES,
+            headers=device_headers(),
+            json=entry_payload(activity, prompt_id=str(prompt.id)),
+        )
+        assert response.status_code == 200, response.text
+        session.refresh(prompt)
+        assert prompt.status == PromptStatus.ANSWERED
+
+
+def test_two_different_uuids_for_the_same_prompt_only_accept_the_first(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    activity: Activity,
+    make_prompt,
+) -> None:
+    prompt = make_prompt(participant, activity, status=PromptStatus.SENT)
+    payload_a = entry_payload(activity, prompt_id=str(prompt.id), body="First")
+    payload_b = entry_payload(activity, prompt_id=str(prompt.id), body="Second")
+
+    res_a = client.post(ENTRIES, headers=device_headers(), json=payload_a)
+    res_b = client.post(ENTRIES, headers=device_headers(), json=payload_b)
+
+    assert res_a.status_code == 200
+    assert res_b.status_code == 409
+    assert res_b.json()["error"]["code"] == "prompt_already_answered"
+    stored = session.scalars(select(Entry).where(Entry.prompt_id == prompt.id)).all()
+    assert [entry.id for entry in stored] == [uuid.UUID(str(payload_a["id"]))]

@@ -50,6 +50,9 @@ MIME_PREFIX_BY_ENTRY_TYPE = {
 }
 SCALE_TYPES = frozenset({"numbers", "faces", "text", "slider"})
 MAX_MEDIA_PER_ENTRY = 10
+# A phone with the day's plan cached can fire a local notification right on time before the
+# scheduler marks the prompt sent (D4), so a small clock-skew grace is allowed on planned prompts.
+PLANNED_PROMPT_GRACE = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -123,6 +126,19 @@ def submit_entry(
 
     activity = _find_activity(session, participant, payload.activity_id)
     prompt = _find_prompt(session, participant, activity, payload.prompt_id)
+    if prompt is not None:
+        if prompt.status == PromptStatus.ANSWERED:
+            # A concurrent resend of the same entry id may have committed while we waited
+            # on the row lock.
+            existing = session.get(Entry, payload.id)
+            if existing is not None:
+                return _resolve_existing(existing, participant, content_sha256)
+            raise ApiError(
+                409,
+                "prompt_already_answered",
+                "This prompt has already been answered.",
+            )
+        _ensure_prompt_open(prompt, datetime.now(UTC))
     _validate_fields(payload, activity)
     if prompt is None:
         # Serialise the free-entry count and insert for this participant: two submissions that
@@ -236,12 +252,28 @@ def _find_prompt(
 ) -> Prompt | None:
     if prompt_id is None:
         return None
-    prompt = session.get(Prompt, prompt_id)
+    # Lock the prompt row until commit so two entries with different UUIDs cannot both answer it.
+    prompt = session.scalar(select(Prompt).where(Prompt.id == prompt_id).with_for_update())
     if prompt is None or prompt.participant_id != participant.id:
         raise ApiError(404, "prompt_not_found", "The prompt does not exist for this participant.")
     if prompt.activity_id != activity.id:
         raise ApiError(422, "prompt_activity_mismatch", "The prompt belongs to another activity.")
     return prompt
+
+
+def _ensure_prompt_open(prompt: Prompt, now: datetime) -> None:
+    """Allow sent, expired and due planned prompts; refuse unplanned or far-future ones."""
+    if prompt.status in (PromptStatus.SENT, PromptStatus.EXPIRED):
+        return
+    if prompt.status == PromptStatus.PLANNED and prompt.scheduled_at is not None:
+        scheduled = (
+            prompt.scheduled_at
+            if prompt.scheduled_at.tzinfo is not None
+            else prompt.scheduled_at.replace(tzinfo=UTC)
+        )
+        if scheduled <= now + PLANNED_PROMPT_GRACE:
+            return
+    raise ApiError(409, "prompt_not_open", "This prompt is not open for responses yet.")
 
 
 def _validate_fields(payload: EntrySubmitRequest, activity: Activity) -> None:

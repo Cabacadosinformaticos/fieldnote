@@ -5,6 +5,7 @@ import zipfile
 from datetime import UTC, datetime, time
 
 import pytest
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -116,8 +117,16 @@ def _make_media(
 
 
 def _fake_storage(monkeypatch, objects: dict[str, bytes]) -> None:
+    def _open(key: str) -> io.BytesIO:
+        if key not in objects:
+            raise ClientError(
+                {"Error": {"Code": "NoSuchKey", "Message": "Not Found"}},
+                "GetObject",
+            )
+        return io.BytesIO(objects[key])
+
     monkeypatch.setattr(storage, "object_exists", lambda key: key in objects)
-    monkeypatch.setattr(storage, "open_object", lambda key: io.BytesIO(objects[key]))
+    monkeypatch.setattr(storage, "open_object", _open)
 
 
 def _rows(payload: bytes, name: str) -> tuple[list[str], list[dict[str, str]]]:
@@ -645,9 +654,11 @@ def test_unavailable_media_is_listed_with_its_reason(
     assert reasons[str(failed.id)] == "falhou"
     assert reasons[str(missing.id)] == "ficheiro em falta"
 
+    # Audit counts reflect the DB plan written before streaming starts (ready + missing
+    # are both PROCESSED in the database).
     audit = session.scalars(select(AuditLog).where(AuditLog.action == "export")).one()
-    assert audit.details["media_file_count"] == 1
-    assert audit.details["unavailable_media_count"] == 3
+    assert audit.details["media_file_count"] == 2
+    assert audit.details["unavailable_media_count"] == 2
 
 
 def test_audit_records_the_scope_filter_media_types_and_csv_choice(
@@ -721,3 +732,77 @@ def test_export_history_shows_the_person_name_with_email_fallback(
     assert items[1]["who"] == "Duarte Lopes"
     assert items[1]["entry_count"] == 1
     assert items[1]["include_csv"] is True
+
+
+def test_csv_neutralises_formula_prefixes_without_touching_numbers_or_normal_text(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    owner = make_user()
+    _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+
+    samples = [
+        '=HYPERLINK("http://x","y")',
+        "+1",
+        "-2",
+        "@SUM(1)",
+        "\tleading tab",
+        "\rleading cr",
+        "Normal text",
+    ]
+    for body in samples:
+        _make_entry(session, participant, activity, body=body, latitude=38.7, longitude=-9.1)
+
+    session.add(
+        ParticipantIdentity(participant_id=participant.id, name="=Ana", email="+ana@example.org")
+    )
+    question = StudyQuestion(
+        study_id=study.id, position=0, kind=QuestionKind.SHORT_TEXT, text="Notes?"
+    )
+    session.add(question)
+    session.flush()
+    session.add(
+        StudyAnswer(
+            participant_id=participant.id,
+            question_id=question.id,
+            question_text=question.text,
+            kind=question.kind,
+            answer="@SUM(A1:A2)",
+        )
+    )
+    session.commit()
+
+    response = _export(
+        client,
+        study,
+        bearer_headers(owner),
+        include_location="true",
+        include_identity="true",
+    )
+
+    assert response.status_code == 200
+    _headers, rows = _rows(response.content, "entries.csv")
+    contents = [row["content"] for row in rows]
+    assert set(contents) == {
+        '\'=HYPERLINK("http://x","y")',
+        "'+1",
+        "'-2",
+        "'@SUM(1)",
+        "'\tleading tab",
+        "'\rleading cr",
+        "Normal text",
+    }
+    assert len(contents) == len(samples)
+    # Negative numeric coordinates and identity text are handled by type, not string-mangled.
+    assert rows[0]["longitude"] == "-9.1"
+    assert rows[0]["participant_name"] == "'=Ana"
+    assert rows[0]["participant_email"] == "'+ana@example.org"
+
+    _ans_headers, answers = _rows(response.content, "study_answers.csv")
+    assert answers[0]["answer"] == "'@SUM(A1:A2)"
+
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        readme = archive.read("README.txt").decode("utf-8")
+    assert "prefixed with '" in readme
