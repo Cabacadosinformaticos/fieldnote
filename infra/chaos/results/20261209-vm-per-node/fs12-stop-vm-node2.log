@@ -1,0 +1,50 @@
+[2026-12-09 00:32:34] FS12 stop a whole VM: target node2 (VM 262)
+[2026-12-09 00:32:42] state before: leader pg2, sync standby pg3
+[2026-12-09 00:32:49]   patroni: 3/3 members, leader pg2, sync standby pg3
+[2026-12-09 00:32:50]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 00:32:50]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 00:32:50] scheduler2 holds the lease: it has to move to the other replica
+[2026-12-09 00:32:50] injecting: qm stop 262 (power off)
+[2026-12-09 00:32:51]   the VM was off 1796776370619+984 ms after the command started
+[2026-12-09 00:34:10] measured with VM 262 off (ms after the stop command started):
+[2026-12-09 00:34:10]   gateway: 1236 ms
+[2026-12-09 00:34:11]   leader_sync: 42792 ms
+[2026-12-09 00:34:11]   api_db: 37146 ms
+[2026-12-09 00:34:11]   rabbit: 30682 ms
+[2026-12-09 00:34:11]   garage: 80327 ms
+[2026-12-09 00:34:11]   lease: 37676 ms
+[2026-12-09 00:34:11]   failed gateway samples before the surviving gateway answered: 0
+[2026-12-09 00:34:11]   PostgreSQL after: leader pg3, sync standby pg1 (before: pg2 / pg3)
+[2026-12-09 00:34:11]   ok    a surviving gateway answers HTTP 200
+[2026-12-09 00:34:11]   ok    PostgreSQL has a leader and a synchronous standby on the survivors
+[2026-12-09 00:34:11]   ok    an API replica reaches the writable primary
+[2026-12-09 00:34:11]   ok    RabbitMQ keeps 2 running members without a partition
+[2026-12-09 00:34:11]   ok    Garage keeps 2 healthy nodes
+[2026-12-09 00:34:11]   ok    the other scheduler replica acquired the lease
+[2026-12-09 00:34:11]   ok    PostgreSQL recovered within 50 s (target 45 s plus the stop command)
+[2026-12-09 00:34:11] surviving schedulers:
+[2026-12-09 00:34:11]   scheduler1: - host: 'pg3', port: '', hostaddr: '172.30.0.41': connection failed: connection to server at "172.30.0.41", port 5432 failed: session is read-only|2026-12-09 00:33:26,353 INFO scheduler.lease: acquired the scheduler lease as sched
+[2026-12-09 00:34:11] starting the VM again: qm start 262
+[2026-12-09 00:34:51] measured after qm start (ms):
+[2026-12-09 00:34:51]   node: 31526 ms
+[2026-12-09 00:34:51]   patroni: 39459 ms
+[2026-12-09 00:34:51]   rabbit: 34502 ms
+[2026-12-09 00:34:51]   garage: 35615 ms
+[2026-12-09 00:34:51]   gateways: 36024 ms
+[2026-12-09 00:34:51]   ok    node is back
+[2026-12-09 00:34:51]   ok    patroni is back
+[2026-12-09 00:34:51]   ok    rabbit is back
+[2026-12-09 00:34:51]   ok    garage is back
+[2026-12-09 00:34:51]   ok    gateways is back
+[2026-12-09 00:34:51] state after:
++ Cluster: fieldnote (7717091096833626156) +----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Sync Standby | streaming |  6 |   0/5823878 |   0 |  0/5823878 |   0 |
+| pg2    | pg2  | Replica      | streaming |  6 |   0/5823878 |   0 |  0/5823878 |   0 |
+| pg3    | pg3  | Leader       | running   |  6 |             |     |            |     |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+[2026-12-09 00:35:01]   patroni: 3/3 members, leader pg3, sync standby pg1
+[2026-12-09 00:35:01]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 00:35:01]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 00:35:01] PASS FS12 stop a whole VM

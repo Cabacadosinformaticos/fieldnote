@@ -1,0 +1,23 @@
+[2026-12-09 00:37:18] FS1 kill an API container: target api2
+[2026-12-09 00:37:20] state before:
+[2026-12-09 00:37:29]   patroni: 3/3 members, leader pg3, sync standby pg1
+[2026-12-09 00:37:29]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 00:37:29]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 00:37:29] injecting: docker kill api2
+[2026-12-09 00:37:34] restoring api2 (docker start; a manual kill is not auto-restarted)
+[2026-12-09 00:37:42] measured:
+[2026-12-09 00:37:42]   gateway 1 healthy again: 2552 ms (target under 5000 ms)
+[2026-12-09 00:37:42]   gateway 2 healthy again: 1757 ms (target under 5000 ms)
+[2026-12-09 00:37:42]   api2 healthy after the explicit start: 6181 ms
+[2026-12-09 00:37:42]   all 3 API replicas healthy: 13010 ms
+[2026-12-09 00:37:42]   entries lost: not measured (health and pg_isready only in this block)
+[2026-12-09 00:37:42]   ok    gateway 1 recovered within 5s
+[2026-12-09 00:37:42]   ok    gateway 2 recovered within 5s
+[2026-12-09 00:37:42]   ok    all 3 API replicas are healthy again
+[2026-12-09 00:37:44]   ok    gateway 1 answers HTTP 200
+[2026-12-09 00:37:45]   ok    gateway 2 answers HTTP 200
+[2026-12-09 00:37:45] state after:
+[2026-12-09 00:37:53]   patroni: 3/3 members, leader pg3, sync standby pg1
+[2026-12-09 00:37:53]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 00:37:53]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 00:37:53] PASS FS1 kill an API container
