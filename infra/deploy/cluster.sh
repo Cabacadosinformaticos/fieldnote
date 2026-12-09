@@ -110,7 +110,7 @@ cmd_init() {
         docker network create -d overlay --attachable --subnet 172.31.0.0/16 fieldnote_edge >/dev/null"
     run 1 'docker node ls'
 
-    log "secrets: .env (generated once on node 1, then copied), api.env and backup.key"
+    log "secrets: .env (generated once on node 1, then copied), api.env and backup_public.pem"
     run 1 "cd $REMOTE_DEPLOY && [ -f .env ] || {
         umask 077
         rand() { openssl rand -hex \"\$1\"; }
@@ -135,20 +135,21 @@ cmd_init() {
     done
     if [ -n "$secrets_from" ]; then
         local file
-        for file in api.env secrets/backup.key; do
+        for file in api.env secrets/backup_public.pem; do
             for n in 1 2 3; do
-                [ "$n" != 1 ] && [ "$file" = secrets/backup.key ] && continue
+                [ "$n" != 1 ] && [ "$file" = secrets/backup_public.pem ] && continue
                 ssh "${SSH_OPTS[@]}" "$secrets_from" "cat $REMOTE_DEPLOY/$file" |
                     run "$n" "umask 077; mkdir -p $REMOTE_DEPLOY/secrets; cat > $REMOTE_DEPLOY/$file"
             done
         done
-        echo "  copied api.env to the three nodes and backup.key to node 1 from $secrets_from"
+        echo "  copied api.env to the three nodes and backup_public.pem to node 1 from $secrets_from"
     else
         for n in 1 2 3; do
             run "$n" "[ -f $REMOTE_DEPLOY/api.env ]" || echo "  node $n has no api.env (copy it, see api.env.example)"
         done
-        run 1 "[ -f $REMOTE_DEPLOY/secrets/backup.key ]" ||
-            run 1 "umask 077; mkdir -p $REMOTE_DEPLOY/secrets; head -c 32 /dev/urandom > $REMOTE_DEPLOY/secrets/backup.key; echo generated backup.key on node 1"
+        # the key pair is made off the cluster (infra/backup-offsite/README.md); only the public half lives here
+        run 1 "[ -f $REMOTE_DEPLOY/secrets/backup_public.pem ]" ||
+            echo "  node 1 has no secrets/backup_public.pem: copy the public key from the off-host machine"
     fi
     log "init done: run 'cluster.sh up'"
 }

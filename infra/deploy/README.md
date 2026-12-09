@@ -53,20 +53,25 @@ These services run after `migrate` and are restarted by Docker if they exit.
 `backup` writes one encrypted archive per run to the `backups` Garage bucket.
 The archive contains a `pg_dump -Fc` of the database and a copy of every object
 in the `media` bucket, packed in a tar stream and encrypted with AES-256-GCM in
-1 MiB chunks with a random nonce per chunk. Archives older than
+1 MiB chunks with a random nonce per chunk. Each archive uses a fresh data key
+wrapped for the configured RSA public key (FNBACKUP2). Archives older than
 `BACKUP_RETENTION_DAYS` (default and maximum 7) are removed after each run.
 
-The encryption key is 32 random bytes kept outside the stack. Compose mounts it
-read-only as the `backup_key` secret at `/run/secrets/backup.key`; it never
-enters the image or `.env`. Generate it once and keep a copy somewhere else,
-because an archive cannot be read without it:
+Generate the RSA key pair on a trusted machine outside the cluster. Keep the
+private key there for restores; only the public key is copied to
+`infra/deploy/secrets/backup_public.pem`, which Compose mounts read-only at
+`/run/secrets/backup_public.pem`. The public key never enters the image or
+`.env`, and the private key must never be placed on the cluster:
 
 ```sh
-head -c 32 /dev/urandom > infra/deploy/secrets/backup.key
+umask 077
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out backup_private.pem
+openssl pkey -in backup_private.pem -pubout -out infra/deploy/secrets/backup_public.pem
 ```
 
-`infra/deploy/secrets/` and `*.key` are gitignored (`git status --ignored
-infra/deploy/secrets` shows `!!`).
+`infra/deploy/secrets/` and `*.pem` are gitignored (`git status --ignored
+infra/deploy/secrets` shows `!!`). Keep the private key in a separate protected
+location; do not copy it with the cluster deployment.
 
 Participants whose erasure is pending (`erasure_scheduled`) are left out of the
 dump together with their dependent rows, and their objects under
@@ -84,12 +89,14 @@ docker compose -f infra/deploy/compose.yaml exec -T backup \
 docker compose -f infra/deploy/compose.yaml cp backup:/app/archive.fnb ./archive.fnb
 ```
 
-`python -m backup restore <archive>` restores into an **empty** database: it
-runs `pg_restore --no-owner --no-acl --exit-on-error`, uploads the bucket
-objects with their content types and prints the entry, media-record and
-bucket-object counts. Point `FIELDNOTE_DATABASE_URL` and the S3 variables at
-the target stack; `infra/chaos/fs9-restore-backup.sh` does exactly that against
-a clean throwaway PostgreSQL and Garage and checks the counts.
+`python -m backup restore <archive> --private-key <file>` restores into an
+**empty** database: it runs `pg_restore --no-owner --no-acl --exit-on-error`,
+uploads the bucket objects with their content types and prints the entry,
+media-record and bucket-object counts. Point `FIELDNOTE_DATABASE_URL` and the
+S3 variables at the target stack; `infra/chaos/fs9-restore-backup.sh` does
+exactly that against a clean throwaway PostgreSQL and Garage and checks the
+counts. Use `infra/backup-offsite/` to pull the encrypted archives onto a
+separate machine and follow its restore drill.
 
 ## Monitoring
 
@@ -231,8 +238,8 @@ loopback; the laptop reaches them through SSH tunnels.
   require the whole cluster either, and RabbitMQ keeps trying to find its peers for two minutes.
 * No secret has a development default: `.env` is required (`${NAME:?...}`). `cluster.sh init`
   generates it once on node 1 with `openssl rand` and copies it to the other VMs. `api.env` (see
-  `api.env.example`) and `secrets/backup.key` are copied from the old deployment with
-  `--secrets-from`, or created by hand.
+  `api.env.example`) and `secrets/backup_public.pem` are copied from the old deployment with
+  `--secrets-from`, or by hand (the private key stays off the cluster, see `infra/backup-offsite`).
 * The database URL of the applications has TCP keepalives and `tcp_user_timeout`: a VM that loses power
   sends no reset, and without them a connection to it hangs for minutes.
 * `pg_hba` also allows 172.18.0.0/16 (docker_gwbridge): a port published on a VM's loopback reaches

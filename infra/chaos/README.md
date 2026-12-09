@@ -96,8 +96,8 @@ Scenario 10 sends text entries only: the cluster API's S3 endpoint is
 API replica while gateway 1 is down. Scenario 5 covers media uploads while a
 storage node is lost.
 
-Scenario 9 needs the dev stack running and the backup key file
-(`infra/deploy/secrets/backup.key`, 32 bytes, gitignored). It builds the
+Scenario 9 needs the dev stack running and the backup public key file
+(`infra/deploy/secrets/backup_public.pem`, gitignored). It builds the
 `backup` image, starts the dev `backup` service if needed, and uses
 `127.0.0.1:55432`, `127.0.0.1:13900` and `127.0.0.1:13903` for the throwaway
 stack; override them with `FS9_PG_PORT`, `FS9_GARAGE_S3_PORT` and
