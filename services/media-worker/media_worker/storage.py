@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 SOURCE_FILE_NAME = "source"
 THUMBNAIL_SUFFIX = ".thumb.jpg"
+PROCESSED_METADATA_KEY = "processed"
+PROCESSED_METADATA_VALUE = "1"
+NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 
 
 class StorageError(RuntimeError):
@@ -51,6 +54,33 @@ class ObjectStorage:
             ),
         )
 
+    def head_metadata(self, object_key: str) -> dict[str, str]:
+        try:
+            response = self._client.head_object(Bucket=self._bucket, Key=object_key)
+        except ClientError as exc:
+            code = _error_code(exc)
+            if code in NOT_FOUND_CODES:
+                raise ObjectNotFoundError(f"object {object_key!r} does not exist") from exc
+            raise StorageError(f"could not inspect {object_key!r}: {code or exc}") from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"could not inspect {object_key!r}: {exc}") from exc
+        raw = response.get("Metadata") or {}
+        # S3 normalises user metadata keys to lowercase; do the same here for fakes and consistency.
+        return {str(key).lower(): str(value) for key, value in raw.items()}
+
+    def exists(self, object_key: str) -> bool:
+        try:
+            self._client.head_object(Bucket=self._bucket, Key=object_key)
+        except ClientError as exc:
+            if _error_code(exc) in NOT_FOUND_CODES:
+                return False
+            raise StorageError(
+                f"could not check {object_key!r}: {_error_code(exc) or exc}"
+            ) from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"could not check {object_key!r}: {exc}") from exc
+        return True
+
     def download(self, object_key: str, directory: Path) -> Path:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
@@ -58,24 +88,49 @@ class ObjectStorage:
         try:
             self._client.download_file(self._bucket, object_key, str(target))
         except ClientError as exc:
-            code = str(exc.response.get("Error", {}).get("Code", ""))
-            if code in {"404", "NoSuchKey", "NotFound"}:
+            code = _error_code(exc)
+            if code in NOT_FOUND_CODES:
                 raise ObjectNotFoundError(f"object {object_key!r} does not exist") from exc
             raise StorageError(f"could not download {object_key!r}: {code or exc}") from exc
         except (BotoCoreError, RetriesExceededError, S3DownloadFailedError) as exc:
             raise StorageError(f"could not download {object_key!r}: {exc}") from exc
         return target
 
-    def upload(self, path: Path, object_key: str, content_type: str) -> None:
+    def upload(
+        self,
+        path: Path,
+        object_key: str,
+        content_type: str,
+        *,
+        metadata: dict[str, str] | None = None,
+    ) -> None:
+        extra_args: dict[str, Any] = {"ContentType": content_type}
+        if metadata:
+            extra_args["Metadata"] = dict(metadata)
         try:
             self._client.upload_file(
                 str(path),
                 self._bucket,
                 object_key,
-                ExtraArgs={"ContentType": content_type},
+                ExtraArgs=extra_args,
             )
         except ClientError as exc:
-            code = str(exc.response.get("Error", {}).get("Code", ""))
+            code = _error_code(exc)
             raise StorageError(f"could not upload {object_key!r}: {code or exc}") from exc
         except (BotoCoreError, RetriesExceededError, S3UploadFailedError) as exc:
             raise StorageError(f"could not upload {object_key!r}: {exc}") from exc
+
+    def delete(self, object_key: str) -> None:
+        try:
+            self._client.delete_object(Bucket=self._bucket, Key=object_key)
+        except ClientError as exc:
+            code = _error_code(exc)
+            if code in NOT_FOUND_CODES:
+                return
+            raise StorageError(f"could not delete {object_key!r}: {code or exc}") from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"could not delete {object_key!r}: {exc}") from exc
+
+
+def _error_code(exc: ClientError) -> str:
+    return str(exc.response.get("Error", {}).get("Code", ""))

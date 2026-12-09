@@ -1,4 +1,5 @@
 import io
+import logging
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -11,20 +12,19 @@ from backup.archive import (
     safe_object_key,
     write_archive,
 )
-from backup.errors import ArchiveError
+from backup.errors import ArchiveError, ObjectMissingError
 
 KEY = bytes(range(32))
 
 
 @contextmanager
 def stream(payload: bytes, content_type: str):
-    yield io.BytesIO(payload), content_type
+    yield io.BytesIO(payload), content_type, len(payload)
 
 
 def object_for(key: str, payload: bytes, content_type: str = "image/jpeg") -> ArchiveObject:
     return ArchiveObject(
         key=key,
-        size=len(payload),
         open=lambda: stream(payload, content_type),
     )
 
@@ -53,7 +53,45 @@ def test_archive_round_trip(tmp_path: Path):
         assert objects[0].path.read_bytes() == b"photo"
 
     assert manifest["bucket_objects"] == 2
+    assert manifest["skipped_missing"] == 0
     assert manifest["entries"] == 4
+
+
+def test_archive_uses_streamed_size_and_skips_missing_objects(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    dump = tmp_path / "database.dump"
+    dump.write_bytes(b"dump")
+    archive = tmp_path / "backup.fnb"
+    present_key = "entries/11111111-1111-1111-1111-111111111111/2222/3333"
+    missing_key = "entries/11111111-1111-1111-1111-111111111111/2222/gone"
+    rewritten_payload = b"transcoded-bigger-payload"
+
+    @contextmanager
+    def missing_stream():
+        raise ObjectMissingError("gone")
+        yield  # pragma: no cover
+
+    with caplog.at_level(logging.WARNING, logger="backup.archive"):
+        manifest = write_archive(
+            archive,
+            KEY,
+            dump,
+            [
+                ArchiveObject(key=missing_key, open=missing_stream),
+                object_for(present_key, rewritten_payload, "video/mp4"),
+            ],
+            {"entries": 1, "media_objects": 1, "pending_participants": 0},
+        )
+
+    assert manifest["bucket_objects"] == 1
+    assert manifest["skipped_missing"] == 1
+    assert any(missing_key in record.message for record in caplog.records)
+
+    with extracted_archive(archive, KEY) as (contents, _read_manifest):
+        objects = list(restored_objects(contents))
+        assert [item.key for item in objects] == [present_key]
+        assert objects[0].path.read_bytes() == rewritten_payload
 
 
 def test_unsafe_object_key_is_refused(tmp_path: Path):

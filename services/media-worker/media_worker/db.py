@@ -32,6 +32,14 @@ INSERT INTO audit_log (actor_type, actor_id, action, target, details, origin_cli
 VALUES ('system'::audit_actor_type, NULL, 'media_failed', %s, %s, 'automatic_task')
 """
 
+RECONCILE_STALE_UPLOADED_SQL = """
+UPDATE media_object
+SET status = 'failed'::media_status
+WHERE status = 'uploaded'::media_status
+  AND created_at < now() - make_interval(secs => %s)
+RETURNING id
+"""
+
 
 class MediaObjectRepository:
     def __init__(self, database_url: str, *, connect_timeout: int = 5) -> None:
@@ -45,19 +53,20 @@ class MediaObjectRepository:
         sha256: str,
         size_bytes: int,
         mime_type: str,
-    ) -> None:
-        self._execute(
+    ) -> bool:
+        return self._execute(
             MARK_PROCESSED_SQL,
             (sha256, size_bytes, mime_type, media_object_id),
             media_object_id,
             "processed",
         )
 
-    def mark_failed(self, media_object_id: UUID, *, reason: str) -> None:
+    def mark_failed(self, media_object_id: UUID, *, reason: str) -> bool:
         """Mark the file failed and write one ``media_failed`` audit row (FR-68).
 
         The target is the entry or the participant alias, never the participant's identity, and
         the origin is the automatic task, because the worker, not a person, took the decision.
+        Returns True when the row existed and False when it was already gone (e.g. erased).
         """
         with psycopg.connect(
             self._dsn,
@@ -73,6 +82,39 @@ class MediaObjectRepository:
                 )
         if not found:
             logger.warning("media object %s not found while marking it failed", media_object_id)
+        return found
+
+    def reconcile_stale_uploaded(
+        self,
+        *,
+        older_than_seconds: int = 3600,
+        reason: str = "lost by the queue",
+    ) -> int:
+        """Fail rows still stuck in ``uploaded`` long after any queue delivery could be active.
+
+        Safe to run repeatedly: already-failed rows are skipped by the WHERE clause.
+        """
+        with psycopg.connect(
+            self._dsn,
+            connect_timeout=self._connect_timeout,
+        ) as connection:
+            rows = connection.execute(
+                RECONCILE_STALE_UPLOADED_SQL,
+                (older_than_seconds,),
+            ).fetchall()
+            for (media_object_id,) in rows:
+                target_row = connection.execute(MEDIA_TARGET_SQL, (media_object_id,)).fetchone()
+                connection.execute(
+                    RECORD_MEDIA_FAILED_SQL,
+                    (_media_target(target_row, media_object_id), json.dumps({"reason": reason})),
+                )
+        if rows:
+            logger.warning(
+                "reconciled %d stale uploaded media object(s) older than %ds",
+                len(rows),
+                older_than_seconds,
+            )
+        return len(rows)
 
     def _execute(
         self,
@@ -80,14 +122,16 @@ class MediaObjectRepository:
         parameters: tuple[object, ...],
         media_object_id: UUID,
         status: str,
-    ) -> None:
+    ) -> bool:
         with psycopg.connect(
             self._dsn,
             connect_timeout=self._connect_timeout,
         ) as connection:
             cursor = connection.execute(sql, parameters)
-        if cursor.rowcount == 0:
+        found = cursor.rowcount > 0
+        if not found:
             logger.warning("media object %s not found while marking it %s", media_object_id, status)
+        return found
 
 
 def _media_target(row: tuple[Any, ...] | None, media_object_id: UUID) -> str:

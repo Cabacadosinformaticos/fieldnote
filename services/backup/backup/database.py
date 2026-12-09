@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import subprocess
 import tempfile
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -16,8 +19,27 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from backup.config import Settings
 from backup.errors import BackupError
 
+logger = logging.getLogger(__name__)
+
 PARTICIPANT_OBJECT_PREFIX = "entries"
 PENDING_STATUS = "erasure_scheduled"
+TEMP_DB_PREFIX = "fieldnote_backup_"
+_TEMP_DB_PATTERN = re.compile(r"^fieldnote_backup_(\d{14})_[0-9a-f]+$")
+_MINIMAL_ENV_KEYS = frozenset(
+    {
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LC_MESSAGES",
+        "TZ",
+        "SYSTEMROOT",
+        "COMSPEC",
+        "PATHEXT",
+        "TEMP",
+        "TMP",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -43,14 +65,28 @@ def _command_env(conninfo: str) -> tuple[list[str], dict[str, str]]:
     dbname = params.pop("dbname", None)
     if dbname is not None:
         params["dbname"] = dbname
-    env = dict(os.environ)
+    # Pass only PATH, locale and PG* variables so S3 keys and tokens never leak to subprocesses.
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key in _MINIMAL_ENV_KEYS or key.startswith("PG")
+    }
     if password:
         env["PGPASSWORD"] = password
     return ["--dbname", make_conninfo(**params)], env
 
 
-def _run(command: list[str], env: dict[str, str], description: str) -> None:
-    result = subprocess.run(command, capture_output=True, text=True, env=env)
+def _run(command: list[str], env: dict[str, str], description: str, *, timeout: int) -> None:
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise BackupError(f"{description} timed out after {timeout}s") from exc
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
         raise BackupError(f"{description} failed: {detail}")
@@ -68,6 +104,7 @@ def _pg_dump(settings: Settings, conninfo: str, destination: Path) -> None:
         ],
         env,
         "pg_dump",
+        timeout=settings.command_timeout_seconds,
     )
 
 
@@ -84,6 +121,7 @@ def _pg_restore(settings: Settings, conninfo: str, dump_path: Path) -> None:
         ],
         env,
         "pg_restore",
+        timeout=settings.command_timeout_seconds,
     )
 
 
@@ -129,8 +167,54 @@ def _maintenance_conninfo(settings: Settings) -> str:
     return make_conninfo(**params)
 
 
-def _create_temporary_database(settings: Settings) -> tuple[str, str]:
-    name = f"fieldnote_backup_{uuid.uuid4().hex[:12]}"
+def _temporary_database_created_at(
+    name: str, stats_reset: datetime | None
+) -> datetime | None:
+    match = _TEMP_DB_PATTERN.match(name)
+    if match:
+        return datetime.strptime(match.group(1), "%Y%m%d%H%M%S").replace(tzinfo=UTC)
+    if stats_reset is not None:
+        return stats_reset.replace(tzinfo=UTC) if stats_reset.tzinfo is None else stats_reset
+    return None
+
+
+def cleanup_stale_temporary_databases(
+    settings: Settings,
+    *,
+    older_than_seconds: int = 3600,
+    now: datetime | None = None,
+) -> int:
+    """Drop leftover ``fieldnote_backup_*`` databases older than ``older_than_seconds``."""
+    moment = now or datetime.now(UTC)
+    cutoff = moment - timedelta(seconds=older_than_seconds)
+    dropped = 0
+    with psycopg.connect(_maintenance_conninfo(settings), autocommit=True) as connection:
+        rows = connection.execute(
+            "SELECT d.datname, s.stats_reset "
+            "FROM pg_database AS d "
+            "LEFT JOIN pg_stat_database AS s ON s.datid = d.oid "
+            "WHERE d.datname LIKE %s",
+            (f"{TEMP_DB_PREFIX}%",),
+        ).fetchall()
+        for datname, stats_reset in rows:
+            created_at = _temporary_database_created_at(str(datname), stats_reset)
+            if created_at is None or not (created_at < cutoff):
+                continue
+            logger.warning("dropping stale temporary backup database %s", datname)
+            connection.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(
+                    sql.Identifier(str(datname))
+                ),
+            )
+            dropped += 1
+    return dropped
+
+
+def _create_temporary_database(
+    settings: Settings, *, now: datetime | None = None
+) -> tuple[str, str]:
+    moment = now or datetime.now(UTC)
+    name = f"{TEMP_DB_PREFIX}{moment:%Y%m%d%H%M%S}_{uuid.uuid4().hex[:8]}"
     with psycopg.connect(_maintenance_conninfo(settings), autocommit=True) as connection:
         connection.execute(
             sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)),
@@ -156,18 +240,31 @@ def _delete_pending_participants(conninfo: str, pending: tuple[uuid.UUID, ...]) 
         connection.commit()
 
 
-def dump_database(settings: Settings, destination: Path, pending: tuple[uuid.UUID, ...]) -> None:
+def _counts_for_conninfo(conninfo: str) -> tuple[int, int]:
+    with psycopg.connect(conninfo) as connection:
+        entries = connection.execute("SELECT count(*) FROM entry").fetchone()[0]
+        media_objects = connection.execute("SELECT count(*) FROM media_object").fetchone()[0]
+    return int(entries), int(media_objects)
+
+
+def dump_database(
+    settings: Settings,
+    destination: Path,
+    pending: tuple[uuid.UUID, ...],
+) -> tuple[int, int] | None:
     """Write a custom-format dump that leaves out participants whose erasure is pending.
 
     PostgreSQL refuses ``CREATE DATABASE ... TEMPLATE`` while the source has sessions, so a
     pending erasure is handled by restoring the dump into a temporary database, deleting the
-    participant rows (the foreign keys cascade) and dumping that database again.
+    participant rows (the foreign keys cascade) and dumping that database again. Returns exact
+    ``(entries, media_objects)`` counts from the filtered database when one was created, or
+    ``None`` for a direct dump.
     """
     destination = Path(destination)
     source_conninfo = libpq_url(settings.database_url)
     if not pending:
         _pg_dump(settings, source_conninfo, destination)
-        return
+        return None
 
     with tempfile.TemporaryDirectory(prefix="fieldnote-backup-") as temporary:
         full_dump = Path(temporary) / "full.dump"
@@ -175,9 +272,15 @@ def dump_database(settings: Settings, destination: Path, pending: tuple[uuid.UUI
 
         name, temporary_conninfo = _create_temporary_database(settings)
         try:
-            _pg_restore(settings, temporary_conninfo, full_dump)
+            try:
+                _pg_restore(settings, temporary_conninfo, full_dump)
+            finally:
+                # Remove the unfiltered clear-text dump as soon as restore finishes.
+                full_dump.unlink(missing_ok=True)
             _delete_pending_participants(temporary_conninfo, pending)
+            counts = _counts_for_conninfo(temporary_conninfo)
             _pg_dump(settings, temporary_conninfo, destination)
+            return counts
         finally:
             _drop_temporary_database(settings, name)
 
@@ -187,7 +290,4 @@ def restore_database(settings: Settings, dump_path: Path) -> None:
 
 
 def restore_counts(settings: Settings) -> tuple[int, int]:
-    with psycopg.connect(libpq_url(settings.database_url)) as connection:
-        entries = connection.execute("SELECT count(*) FROM entry").fetchone()[0]
-        media_objects = connection.execute("SELECT count(*) FROM media_object").fetchone()[0]
-    return int(entries), int(media_objects)
+    return _counts_for_conninfo(libpq_url(settings.database_url))

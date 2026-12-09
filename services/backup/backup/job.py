@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 import uuid
@@ -14,6 +15,8 @@ from typing import Any
 from backup.archive import ArchiveObject, extracted_archive, restored_objects, write_archive
 from backup.config import Settings
 from backup.database import (
+    SourceCounts,
+    cleanup_stale_temporary_databases,
     dump_database,
     pending_participants,
     restore_counts,
@@ -21,6 +24,8 @@ from backup.database import (
     source_counts,
 )
 from backup.storage import ObjectStorage
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,18 @@ def archive_key(now: datetime) -> str:
     return f"fieldnote-{now:%Y%m%dT%H%M%SZ}-{suffix}.fnb"
 
 
+def prune_backups(
+    settings: Settings,
+    storage: ObjectStorage,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Remove expired archives measured against the moment pruning runs."""
+    prune_time = now or datetime.now(UTC)
+    cutoff = prune_time - timedelta(days=settings.retention_days)
+    return storage.prune_archives(cutoff)
+
+
 def run_backup(
     settings: Settings,
     storage: ObjectStorage,
@@ -51,51 +68,87 @@ def run_backup(
     now: datetime | None = None,
 ) -> RunResult:
     moment = now or datetime.now(UTC)
-    counts = source_counts(settings)
-    storage.ensure_backups_bucket()
+    pruned = 0
+    backup_failed = False
+    interrupted = False
 
-    with tempfile.TemporaryDirectory(prefix="fieldnote-backup-") as temporary:
-        directory = Path(temporary)
-        dump_path = directory / "database.dump"
-        dump_database(settings, dump_path, counts.pending_participants)
+    try:
+        cleanup_stale_temporary_databases(settings, now=moment)
+        initial_counts = source_counts(settings)
+        storage.ensure_backups_bucket()
 
-        # An erasure may have been requested while the dump was running. Re-read the pending set
-        # and, if it grew, dump again so those rows never reach the archive either. The union also
-        # keeps their objects out of the media walk, even if the erasure completed meanwhile.
-        pending = tuple(
-            sorted(set(counts.pending_participants) | set(pending_participants(settings)))
-        )
-        if set(pending) - set(counts.pending_participants):
-            counts = source_counts(settings, pending)
-            dump_database(settings, dump_path, pending)
+        with tempfile.TemporaryDirectory(prefix="fieldnote-backup-") as temporary:
+            directory = Path(temporary)
+            dump_path = directory / "database.dump"
+            dump_counts = dump_database(settings, dump_path, initial_counts.pending_participants)
 
-        objects = (
-            ArchiveObject(
-                key=item.key,
-                size=item.size,
-                open=partial(storage.open_media, item.key),
+            # An erasure may have been requested while the dump was running. Re-read the pending set
+            # and, if it grew, dump again so those rows never reach the archive either. The union
+            # also keeps their objects out of the media walk even if the erasure finished meanwhile.
+            pending = tuple(
+                sorted(
+                    set(initial_counts.pending_participants) | set(pending_participants(settings))
+                )
             )
-            for item in storage.media_objects(counts.skipped_object_prefixes())
-        )
-        archive_path = directory / "backup.fnb"
-        manifest = write_archive(
-            archive_path,
-            key,
-            dump_path,
-            objects,
-            {
-                "created_at": moment.isoformat(),
-                "entries": counts.entries,
-                "media_objects": counts.media_objects,
-                "pending_participants": len(pending),
-            },
-        )
+            if set(pending) - set(initial_counts.pending_participants):
+                dump_counts = dump_database(settings, dump_path, pending)
 
-        name = archive_key(moment)
-        storage.upload_archive(archive_path, name)
+            if dump_counts is not None:
+                entries, media_objects = dump_counts
+            else:
+                # Recount after the dump so the manifest reflects the state at dump completion too.
+                post_counts = source_counts(settings, pending)
+                entries, media_objects = post_counts.entries, post_counts.media_objects
 
-    cutoff = moment - timedelta(days=settings.retention_days)
-    pruned = storage.prune_archives(cutoff)
+            skipped_prefixes = SourceCounts(
+                pending_participants=pending,
+                entries=entries,
+                media_objects=media_objects,
+            ).skipped_object_prefixes()
+
+            objects = (
+                ArchiveObject(
+                    key=item.key,
+                    open=partial(storage.open_media, item.key, etag=item.etag),
+                )
+                for item in storage.media_objects(skipped_prefixes)
+            )
+            archive_path = directory / "backup.fnb"
+            manifest = write_archive(
+                archive_path,
+                key,
+                dump_path,
+                objects,
+                {
+                    "created_at": moment.isoformat(),
+                    "entries": entries,
+                    "media_objects": media_objects,
+                    "entries_before_dump": initial_counts.entries,
+                    "media_objects_before_dump": initial_counts.media_objects,
+                    "pending_participants": len(pending),
+                },
+            )
+
+            name = archive_key(moment)
+            storage.upload_archive(archive_path, name)
+    except KeyboardInterrupt:
+        interrupted = True
+        raise
+    except Exception:
+        backup_failed = True
+        raise
+    finally:
+        # Always prune on normal completion or backup failure so archives with erased data never
+        # outlive the retention window (NFR-44). Skip only when interrupted by SIGTERM/SIGINT.
+        if not interrupted:
+            try:
+                pruned = prune_backups(settings, storage, now=now)
+            except Exception as prune_exc:
+                if backup_failed:
+                    logger.error("prune after failed backup also failed: %s", prune_exc)
+                else:
+                    raise
+
     return RunResult(archive=name, manifest=manifest, pruned=pruned)
 
 

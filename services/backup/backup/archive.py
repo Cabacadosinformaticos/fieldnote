@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import tarfile
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
@@ -12,7 +13,9 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from backup.crypto import ChunkEncryptor, decrypt_to_file
-from backup.errors import ArchiveError
+from backup.errors import ArchiveError, ObjectMissingError
+
+logger = logging.getLogger(__name__)
 
 DUMP_MEMBER = "database.dump"
 MEDIA_DIRECTORY = "media"
@@ -20,13 +23,12 @@ METADATA_MEMBER = "metadata.json"
 CONTENT_TYPE_HEADER = "fieldnote.content_type"
 DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
-ObjectStream = AbstractContextManager[tuple[BinaryIO, str]]
+ObjectStream = AbstractContextManager[tuple[BinaryIO, str, int]]
 
 
 @dataclass(frozen=True)
 class ArchiveObject:
     key: str
-    size: int
     open: Callable[[], ObjectStream]
 
 
@@ -76,6 +78,7 @@ def write_archive(
     """Write the encrypted archive and return its manifest."""
     destination = Path(destination)
     entries: list[dict[str, Any]] = []
+    skipped_missing = 0
 
     with destination.open("wb") as sink:
         encryptor = ChunkEncryptor(sink, key)
@@ -90,17 +93,25 @@ def write_archive(
             for item in objects:
                 if not safe_object_key(item.key):
                     raise ArchiveError(f"refusing unsafe object key {item.key!r}")
-                with item.open() as (stream, content_type):
-                    info = tarfile.TarInfo(f"{MEDIA_DIRECTORY}/{item.key}")
-                    info.size = item.size
-                    info.mode = 0o600
-                    info.mtime = 0
-                    info.pax_headers = {CONTENT_TYPE_HEADER: content_type}
-                    tar.addfile(info, stream)
+                try:
+                    with item.open() as (stream, content_type, size):
+                        info = tarfile.TarInfo(f"{MEDIA_DIRECTORY}/{item.key}")
+                        info.size = size
+                        info.mode = 0o600
+                        info.mtime = 0
+                        info.pax_headers = {CONTENT_TYPE_HEADER: content_type}
+                        tar.addfile(info, stream)
+                except ObjectMissingError:
+                    logger.warning(
+                        "skipping media object %r: disappeared before backup read it",
+                        item.key,
+                    )
+                    skipped_missing += 1
+                    continue
                 entries.append(
                     {
                         "key": item.key,
-                        "size": item.size,
+                        "size": size,
                         "content_type": content_type,
                     }
                 )
@@ -111,7 +122,13 @@ def write_archive(
                 json.dumps({"objects": entries}, sort_keys=True).encode("utf-8"),
             )
 
-        return encryptor.finish({**metadata, "bucket_objects": len(entries)})
+        return encryptor.finish(
+            {
+                **metadata,
+                "bucket_objects": len(entries),
+                "skipped_missing": skipped_missing,
+            }
+        )
 
 
 @contextmanager

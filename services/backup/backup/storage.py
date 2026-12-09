@@ -18,18 +18,32 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from backup.config import Settings
-from backup.errors import BackupError
+from backup.errors import BackupError, ObjectMissingError
 
 logger = logging.getLogger(__name__)
 
 ADMIN_TIMEOUT_SECONDS = 10
 LIST_PAGE_SIZE = 1000
+ARCHIVE_PREFIX = "fieldnote-"
+ARCHIVE_SUFFIX = ".fnb"
+NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
+PRECONDITION_FAILED_CODES = frozenset({"412", "PreconditionFailed"})
 
 
 @dataclass(frozen=True)
 class ObjectInfo:
     key: str
     size: int
+    etag: str | None = None
+
+
+def is_archive_key(key: str) -> bool:
+    return (
+        key.startswith(ARCHIVE_PREFIX)
+        and key.endswith(ARCHIVE_SUFFIX)
+        and "/" not in key
+        and len(key) > len(ARCHIVE_PREFIX) + len(ARCHIVE_SUFFIX)
+    )
 
 
 def _client_config() -> Config:
@@ -85,22 +99,74 @@ class ObjectStorage:
                 key = item["Key"]
                 if prefixes and key.startswith(prefixes):
                     continue
-                yield ObjectInfo(key=key, size=int(item["Size"]))
+                etag = item.get("ETag")
+                yield ObjectInfo(
+                    key=key,
+                    size=int(item["Size"]),
+                    etag=str(etag) if etag is not None else None,
+                )
 
     def count_media(self, skip_prefixes: Iterable[str]) -> int:
         return sum(1 for _ in self.media_objects(skip_prefixes))
 
     @contextmanager
-    def open_media(self, key: str) -> Iterator[tuple[BinaryIO, str]]:
-        try:
-            response = self._client.get_object(Bucket=self._settings.s3_bucket, Key=key)
-        except (BotoCoreError, ClientError) as exc:
-            raise BackupError(f"cannot read media object {key!r}: {exc}") from exc
+    def open_media(
+        self,
+        key: str,
+        *,
+        etag: str | None = None,
+    ) -> Iterator[tuple[BinaryIO, str, int]]:
+        response = self._get_media_object(key, etag=etag)
         body = response["Body"]
+        content_type = str(response.get("ContentType") or "application/octet-stream")
+        size = int(response["ContentLength"])
         try:
-            yield body, str(response.get("ContentType") or "application/octet-stream")
+            yield body, content_type, size
         finally:
             body.close()
+
+    def _get_media_object(self, key: str, *, etag: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"Bucket": self._settings.s3_bucket, "Key": key}
+        if etag:
+            params["IfMatch"] = etag
+
+        # Allow one retry on PreconditionFailed (the worker rewrote the object between listing and
+        # reading, so drop IfMatch) or on a transient S3 read error.
+        for attempt in range(2):
+            try:
+                return self._client.get_object(**params)
+            except ClientError as exc:
+                code = _error_code(exc)
+                if code in NOT_FOUND_CODES:
+                    raise ObjectMissingError(
+                        f"media object {key!r} does not exist anymore"
+                    ) from exc
+                if code in PRECONDITION_FAILED_CODES and "IfMatch" in params and attempt == 0:
+                    logger.info(
+                        "media object %r changed since listing; re-reading without IfMatch",
+                        key,
+                    )
+                    params.pop("IfMatch", None)
+                    continue
+                if attempt == 0:
+                    logger.warning(
+                        "transient error reading media object %r (%s); retrying once",
+                        key,
+                        code or exc,
+                    )
+                    continue
+                raise BackupError(f"cannot read media object {key!r}: {exc}") from exc
+            except BotoCoreError as exc:
+                if attempt == 0:
+                    logger.warning(
+                        "transient error reading media object %r (%s); retrying once",
+                        key,
+                        exc,
+                    )
+                    continue
+                raise BackupError(f"cannot read media object {key!r}: {exc}") from exc
+
+        raise BackupError(f"cannot read media object {key!r}")
 
     def upload_archive(self, path: Path, key: str) -> None:
         try:
@@ -119,15 +185,19 @@ class ObjectStorage:
         paginator = self._client.get_paginator("list_objects_v2")
         for page in paginator.paginate(Bucket=self._settings.backups_bucket):
             for item in page.get("Contents", []):
+                key = str(item.get("Key", ""))
+                if not is_archive_key(key):
+                    continue
                 modified = item.get("LastModified")
-                if modified is not None and modified >= cutoff:
+                if modified is None:
+                    logger.warning("keeping archive %r during prune: missing LastModified", key)
+                    continue
+                if not (modified < cutoff):
                     continue
                 try:
-                    self._client.delete_object(
-                        Bucket=self._settings.backups_bucket, Key=item["Key"]
-                    )
+                    self._client.delete_object(Bucket=self._settings.backups_bucket, Key=key)
                 except (BotoCoreError, ClientError) as exc:
-                    raise BackupError(f"cannot prune archive {item['Key']!r}: {exc}") from exc
+                    raise BackupError(f"cannot prune archive {key!r}: {exc}") from exc
                 deleted += 1
         return deleted
 

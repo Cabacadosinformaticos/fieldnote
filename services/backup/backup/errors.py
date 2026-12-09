@@ -4,3 +4,7 @@ class BackupError(RuntimeError):
 
 class ArchiveError(BackupError):
     """The archive cannot be read: wrong key, tampered bytes or a truncated file."""
+
+
+class ObjectMissingError(BackupError):
+    """A listed media object disappeared before the backup could read it."""

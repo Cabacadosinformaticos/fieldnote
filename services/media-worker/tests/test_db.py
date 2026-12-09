@@ -12,18 +12,23 @@ ENTRY_ID = UUID("8a5b6c7d-1e2f-4a3b-9c4d-5e6f7a8b9c0d")
 
 
 class FakeCursor:
-    def __init__(self, row=None, rowcount: int = 1) -> None:
+    def __init__(self, row=None, *, rows=None, rowcount: int = 1) -> None:
         self._row = row
+        self._rows = [] if rows is None else list(rows)
         self.rowcount = rowcount
 
     def fetchone(self):
         return self._row
 
+    def fetchall(self):
+        return list(self._rows)
+
 
 class FakeConnection:
-    def __init__(self, media_row, *, rowcount: int = 1) -> None:
+    def __init__(self, media_row, *, rowcount: int = 1, returned_ids=None) -> None:
         self.media_row = media_row
         self.rowcount = rowcount
+        self.returned_ids = [] if returned_ids is None else list(returned_ids)
         self.calls: list[tuple[str, tuple]] = []
 
     def __enter__(self):
@@ -34,6 +39,8 @@ class FakeConnection:
 
     def execute(self, sql: str, parameters: tuple = ()):
         self.calls.append((sql, parameters))
+        if "RETURNING id" in sql:
+            return FakeCursor(rows=[(item,) for item in self.returned_ids])
         if "SELECT" in sql:
             return FakeCursor(self.media_row)
         return FakeCursor(rowcount=self.rowcount)
@@ -79,6 +86,34 @@ def test_mark_failed_falls_back_to_the_entry_id(monkeypatch) -> None:
 def test_mark_failed_without_a_media_row_writes_no_audit_row(monkeypatch) -> None:
     connection = FakeConnection(None, rowcount=0)
 
-    _repository(monkeypatch, connection).mark_failed(MEDIA_OBJECT_ID, reason="missing")
+    found = _repository(monkeypatch, connection).mark_failed(MEDIA_OBJECT_ID, reason="missing")
 
+    assert found is False
+    assert not any("INSERT INTO audit_log" in call[0] for call in connection.calls)
+
+
+def test_reconcile_stale_uploaded_marks_only_old_uploaded_rows_and_audits(monkeypatch) -> None:
+    connection = FakeConnection((ENTRY_ID, "P-09"), returned_ids=[MEDIA_OBJECT_ID])
+
+    reconciled = _repository(monkeypatch, connection).reconcile_stale_uploaded(
+        older_than_seconds=3600
+    )
+
+    assert reconciled == 1
+    update_sql, update_params = connection.calls[0]
+    assert "status = 'uploaded'::media_status" in update_sql
+    assert "created_at < now() - make_interval(secs => %s)" in update_sql
+    assert update_params == (3600,)
+
+    _audit_sql, audit_params = _audit_call(connection)
+    assert audit_params[0] == "P-09"
+    assert json.loads(audit_params[1]) == {"reason": "lost by the queue"}
+
+
+def test_reconcile_stale_uploaded_is_safe_to_repeat_when_nothing_is_stale(monkeypatch) -> None:
+    connection = FakeConnection((ENTRY_ID, "P-09"), returned_ids=[])
+
+    reconciled = _repository(monkeypatch, connection).reconcile_stale_uploaded()
+
+    assert reconciled == 0
     assert not any("INSERT INTO audit_log" in call[0] for call in connection.calls)

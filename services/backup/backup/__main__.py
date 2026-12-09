@@ -1,17 +1,18 @@
-"""Command line: ``python -m backup run``, ``restore``, ``stats`` and ``download``."""
+"""Command line: ``python -m backup run``, ``prune``, ``restore``, ``stats`` and ``download``."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import signal
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from backup.config import Settings, load_key
 from backup.errors import BackupError
-from backup.job import restore_backup, run_backup, source_stats
+from backup.job import prune_backups, restore_backup, run_backup, source_stats
 from backup.storage import ObjectStorage
 
 logger = logging.getLogger("backup")
@@ -22,6 +23,7 @@ def _parser() -> argparse.ArgumentParser:
     subcommands = parser.add_subparsers(dest="command", required=True)
 
     subcommands.add_parser("run", help="write one encrypted archive and prune old ones")
+    subcommands.add_parser("prune", help="remove expired backup archives without taking a backup")
 
     restore = subcommands.add_parser("restore", help="restore an archive into this stack")
     restore.add_argument("archive", help="local archive path or key in the backups bucket")
@@ -34,6 +36,10 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _handle_sigterm(signum: int, _frame: object) -> None:
+    raise KeyboardInterrupt(f"received signal {signum}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -41,14 +47,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     arguments = _parser().parse_args(argv)
-    settings = Settings()
-    storage = ObjectStorage(settings)
+
+    previous_sigterm = None
+    installed_sigterm = False
+    if hasattr(signal, "SIGTERM"):
+        try:
+            previous_sigterm = signal.signal(signal.SIGTERM, _handle_sigterm)
+            installed_sigterm = True
+        except ValueError:
+            # signal.signal only works from the main thread.
+            installed_sigterm = False
 
     try:
-        key = load_key(settings.backup_key_file)
-        if arguments.command == "stats":
+        settings = Settings()
+        storage = ObjectStorage(settings)
+
+        if arguments.command == "prune":
+            pruned = prune_backups(settings, storage)
+            print(f"pruned: {pruned}")
+        elif arguments.command == "stats":
             print(json.dumps(source_stats(settings, storage), sort_keys=True))
         elif arguments.command == "run":
+            try:
+                key = load_key(settings.backup_key_file)
+            except ValueError:
+                # Still prune expired archives if the key file is missing or unreadable.
+                try:
+                    prune_backups(settings, storage)
+                except Exception as prune_exc:
+                    logger.error("prune after backup key error failed: %s", prune_exc)
+                raise
             result = run_backup(settings, storage, key)
             manifest = result.manifest
             print(
@@ -61,6 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"pruned={result.pruned}"
             )
         elif arguments.command == "restore":
+            key = load_key(settings.backup_key_file)
             result = restore_backup(settings, storage, key, arguments.archive)
             print(
                 "restore: "
@@ -73,9 +102,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             destination.parent.mkdir(parents=True, exist_ok=True)
             storage.download_archive(arguments.archive, destination)
             print(f"downloaded: {destination}")
+    except KeyboardInterrupt as exc:
+        logger.warning("backup interrupted: %s", exc)
+        return 143
     except (BackupError, ValueError, OSError) as exc:
-        logger.error("%s", exc)
+        logger.error("backup command failed: %s", exc)
         return 1
+    finally:
+        if installed_sigterm and previous_sigterm is not None:
+            signal.signal(signal.SIGTERM, previous_sigterm)
     return 0
 
 

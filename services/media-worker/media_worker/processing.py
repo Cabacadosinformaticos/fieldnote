@@ -18,6 +18,37 @@ MediaKind = Literal["photo", "video", "audio"]
 FFMPEG = "ffmpeg"
 FFPROBE = "ffprobe"
 DEFAULT_TIMEOUT_SECONDS = 300
+# Only local files and pipes are allowed so crafted playlists cannot trigger network or subfile I/O.
+PROTOCOL_WHITELIST = "file,pipe"
+
+# Allow-list of ffprobe demuxer names accepted as participant media. Anything else (such as hls
+# or concat playlists) is rejected before ffmpeg ever opens the file.
+ALLOWED_DEMUXERS = frozenset(
+    {
+        "image2",
+        "jpeg",
+        "jpeg_pipe",
+        "mjpeg",
+        "png",
+        "png_pipe",
+        "webp",
+        "webp_pipe",
+        "mov",
+        "mp4",
+        "m4a",
+        "3gp",
+        "3g2",
+        "mj2",
+        "matroska",
+        "webm",
+        "mp3",
+        "ogg",
+        "wav",
+        "aac",
+        "adts",
+        "amr",
+    }
+)
 
 IMAGE_FORMAT_HINTS = (
     "image2",
@@ -111,10 +142,13 @@ def probe_media(path: Path, *, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> MediaI
                 FFPROBE,
                 "-v",
                 "error",
+                "-protocol_whitelist",
+                PROTOCOL_WHITELIST,
                 "-print_format",
                 "json",
                 "-show_format",
                 "-show_streams",
+                "-i",
                 str(path),
             ],
             timeout,
@@ -130,6 +164,9 @@ def probe_media(path: Path, *, timeout: int = DEFAULT_TIMEOUT_SECONDS) -> MediaI
     streams = payload.get("streams") or []
     format_data = payload.get("format") or {}
     format_name = str(format_data.get("format_name") or "").lower()
+    demuxers = {part.strip() for part in format_name.split(",") if part.strip()}
+    if not demuxers or not demuxers.issubset(ALLOWED_DEMUXERS):
+        raise MediaProcessingError("unsupported container")
     kind, stream = _classify(format_name, streams)
 
     width = _optional_int(stream.get("width"))
@@ -208,6 +245,8 @@ def process_photo(
             "-loglevel",
             "error",
             "-y",
+            "-protocol_whitelist",
+            PROTOCOL_WHITELIST,
             "-i",
             str(input_path),
             "-map",
@@ -229,35 +268,7 @@ def process_photo(
         output_path,
         timeout,
     )
-    _encode(
-        [
-            FFMPEG,
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-i",
-            str(input_path),
-            "-map",
-            "0:v:0",
-            "-frames:v",
-            "1",
-            "-vf",
-            THUMBNAIL_SCALE,
-            "-map_metadata",
-            "-1",
-            "-c:v",
-            "mjpeg",
-            "-q:v",
-            "4",
-            "-pix_fmt",
-            "yuvj420p",
-            str(thumbnail_path),
-        ],
-        thumbnail_path,
-        timeout,
-    )
+    _extract_photo_thumbnail(input_path, thumbnail_path, timeout)
 
     return ProcessedMedia(
         kind="photo",
@@ -266,6 +277,26 @@ def process_photo(
         thumbnail_path=thumbnail_path,
         thumbnail_mime_type="image/jpeg",
     )
+
+
+def generate_thumbnail(
+    input_path: Path,
+    thumbnail_path: Path,
+    *,
+    timeout: int = DEFAULT_TIMEOUT_SECONDS,
+) -> Path | None:
+    """Write only a 480 px JPEG thumbnail for a photo or video; return None for audio."""
+    input_path = Path(input_path)
+    thumbnail_path = Path(thumbnail_path)
+    info = probe_media(input_path, timeout=timeout)
+    if info.kind == "audio":
+        return None
+    thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
+    if info.kind == "photo":
+        _extract_photo_thumbnail(input_path, thumbnail_path, timeout)
+    else:
+        _extract_video_thumbnail(input_path, thumbnail_path, timeout)
+    return thumbnail_path
 
 
 def process_video(
@@ -295,6 +326,8 @@ def process_video(
             "-loglevel",
             "error",
             "-y",
+            "-protocol_whitelist",
+            PROTOCOL_WHITELIST,
             "-i",
             str(input_path),
             "-map",
@@ -361,6 +394,8 @@ def process_audio(
             "-loglevel",
             "error",
             "-y",
+            "-protocol_whitelist",
+            PROTOCOL_WHITELIST,
             "-i",
             str(input_path),
             "-map",
@@ -433,6 +468,40 @@ def _audio_mime(format_name: str) -> str:
     return "application/octet-stream"
 
 
+def _extract_photo_thumbnail(input_path: Path, thumbnail_path: Path, timeout: int) -> None:
+    _encode(
+        [
+            FFMPEG,
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            PROTOCOL_WHITELIST,
+            "-i",
+            str(input_path),
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            THUMBNAIL_SCALE,
+            "-map_metadata",
+            "-1",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "4",
+            "-pix_fmt",
+            "yuvj420p",
+            str(thumbnail_path),
+        ],
+        thumbnail_path,
+        timeout,
+    )
+
+
 def _extract_video_thumbnail(input_path: Path, thumbnail_path: Path, timeout: int) -> None:
     last_error: MediaProcessingError | None = None
     for position in ("1", "0"):
@@ -445,6 +514,8 @@ def _extract_video_thumbnail(input_path: Path, thumbnail_path: Path, timeout: in
                     "-loglevel",
                     "error",
                     "-y",
+                    "-protocol_whitelist",
+                    PROTOCOL_WHITELIST,
                     "-ss",
                     position,
                     "-i",
@@ -492,6 +563,7 @@ def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             command,
             check=True,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",

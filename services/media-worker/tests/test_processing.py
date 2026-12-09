@@ -147,3 +147,60 @@ def test_processing_functions_reject_the_wrong_kind(samples: Samples, tmp_path: 
 def test_missing_input_is_reported(tmp_path: Path) -> None:
     with pytest.raises(MediaProcessingError, match="does not exist"):
         probe_media(tmp_path / "missing.jpg")
+
+
+def test_ffprobe_and_ffmpeg_commands_include_protocol_whitelist_and_nostdin(
+    samples: Samples, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from media_worker import processing
+
+    recorded: list[list[str]] = []
+    real_run = processing._run
+
+    def spy_run(command: list[str], timeout: int):
+        recorded.append(list(command))
+        return real_run(command, timeout)
+
+    monkeypatch.setattr(processing, "_run", spy_run)
+
+    process_photo(samples.photo, tmp_path / "p.jpg", tmp_path / "p.thumb.jpg")
+    process_video(samples.video, tmp_path / "v.mp4", tmp_path / "v.thumb.jpg")
+    process_audio(samples.audio, tmp_path / "a.m4a")
+
+    assert recorded
+    for command in recorded:
+        assert "-protocol_whitelist" in command
+        wl_index = command.index("-protocol_whitelist")
+        assert command[wl_index + 1] == "file,pipe"
+        input_index = command.index("-i")
+        assert wl_index < input_index
+        if command[0] == processing.FFMPEG:
+            assert "-nostdin" in command
+
+
+@pytest.mark.parametrize("format_name", ["hls", "hls,applehttp", "concat", "mpegts"])
+def test_probe_rejects_disallowed_demuxer_containers(
+    format_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import subprocess
+
+    from media_worker import processing
+
+    fake_file = tmp_path / "playlist.m3u8"
+    fake_file.write_text("#EXTM3U\n", encoding="utf-8")
+
+    payload = json.dumps(
+        {
+            "format": {"format_name": format_name},
+            "streams": [{"codec_type": "video", "codec_name": "h264"}],
+        }
+    )
+
+    def fake_run(command: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(command, 0, stdout=payload, stderr="")
+
+    monkeypatch.setattr(processing, "_run", fake_run)
+
+    with pytest.raises(MediaProcessingError, match="unsupported container"):
+        probe_media(fake_file)
