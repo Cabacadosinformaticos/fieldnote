@@ -39,6 +39,10 @@ bootstrap:
     - host replication replicator 127.0.0.1/32 scram-sha-256
     - host replication replicator 172.30.0.0/16 scram-sha-256
     - host all all 172.30.0.0/16 scram-sha-256
+    # With one VM per node the containers sit on an overlay network, and a connection to a port
+    # published on the VM's loopback (the demo seed over an SSH tunnel) reaches PostgreSQL from the
+    # address of Docker's docker_gwbridge (172.18.0.0/16 by default), not from 172.30.0.0/16.
+    - host all all 172.18.0.0/16 scram-sha-256
   post_bootstrap: /usr/local/bin/post-bootstrap.sh
 
 postgresql:

@@ -28,6 +28,15 @@ The database URL then lists the three Patroni members on the loopback:
     SEED_DATABASE_URL='postgresql://user:password@127.0.0.1:5441,127.0.0.1:5442,\\
 127.0.0.1:5443/fieldnote?target_session_attrs=read-write' \\
         uv run seed.py reset --yes --target cluster --admin-email <email> --admin-password-stdin
+
+``--target nodes`` fills the cluster that runs one VM per node. Run it on the laptop after
+``infra/deploy/cluster.sh tunnels`` (the gateway, Mailpit and the Patroni ports arrive on
+127.0.0.1 through SSH, at the node port plus 10000: gateway 18090, Mailpit 18026, PostgreSQL
+15441, 15442 and 15443):
+
+    SEED_DATABASE_URL='postgresql://user:password@127.0.0.1:15441,127.0.0.1:15442,\\
+127.0.0.1:15443/fieldnote?target_session_attrs=read-write' \\
+        uv run seed.py reset --yes --target nodes --admin-email <email> --admin-password-stdin
 """
 
 from __future__ import annotations
@@ -41,6 +50,7 @@ import os
 import random
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time as clock
@@ -439,19 +449,34 @@ DATABASE_URL_VARIABLE = "SEED_DATABASE_URL"
 DEFAULT_MAILPIT_URL = "http://127.0.0.1:8025"
 LOCAL_MAIL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-TARGETS = ("dev", "cluster")
-DEFAULT_BASE_URLS = {"dev": "http://127.0.0.1:8080", "cluster": "http://127.0.0.1:8090"}
-DEFAULT_MAILPIT_URLS = {"dev": DEFAULT_MAILPIT_URL, "cluster": "http://127.0.0.1:8026"}
+# "nodes" is the cluster with one VM per node (infra/deploy/cluster.sh). The seed runs on the
+# laptop: the gateway, Mailpit and the three PostgreSQL ports reach it through the SSH tunnels
+# that `cluster.sh tunnels` opens on 127.0.0.1, at the node ports plus 10000 (18090, 18026,
+# 15441-15443) so they never collide with a stack running on the laptop itself; the
+# loopback-only checks keep holding. Only the TOTP and scheduler helpers run remotely, with `docker exec` over SSH on
+# the node that hosts the container (SEED_NODE1_SSH overrides the default `fieldnote-n1`).
+TARGETS = ("dev", "cluster", "nodes")
+DEFAULT_BASE_URLS = {
+    "dev": "http://127.0.0.1:8080",
+    "cluster": "http://127.0.0.1:8090",
+    "nodes": "http://127.0.0.1:18090",
+}
+DEFAULT_MAILPIT_URLS = {
+    "dev": DEFAULT_MAILPIT_URL,
+    "cluster": "http://127.0.0.1:8026",
+    "nodes": "http://127.0.0.1:18026",
+}
 COMPOSE_FILES = {
     "dev": Path("infra") / "deploy" / "compose.yaml",
     "cluster": Path("infra") / "deploy" / "compose.cluster.yaml",
 }
 COMPOSE_PROFILES = {"dev": "dev", "cluster": "cluster"}
-API_SERVICES = {"dev": "api", "cluster": "api1"}
-SCHEDULER_SERVICES = {"dev": "scheduler", "cluster": "scheduler1"}
-DATABASE_WORDS = {"dev": "development", "cluster": "cluster"}
+API_SERVICES = {"dev": "api", "cluster": "api1", "nodes": "api1"}
+SCHEDULER_SERVICES = {"dev": "scheduler", "cluster": "scheduler1", "nodes": "scheduler1"}
+DATABASE_WORDS = {"dev": "development", "cluster": "cluster", "nodes": "cluster"}
 # The Patroni members publish PostgreSQL on the loopback for the seed only.
 CLUSTER_DATABASE_PORTS = frozenset({5441, 5442, 5443})
+NODES_DATABASE_PORTS = frozenset({15441, 15442, 15443})
 PARTICIPANT_STATUSES = ("active", "withdrawn", "removed")  # the states the researcher views count
 
 # The demonstration is always on day 13 of 14: the study began 12 days ago and ends tomorrow.
@@ -721,21 +746,26 @@ def _compose_file(target: str) -> Path:
 
 
 def _compose_exec(python_code: str, *arguments: str, target: str, service: str) -> str:
-    command = [
-        "docker",
-        "compose",
-        "-f",
-        str(_compose_file(target)),
-        "--profile",
-        COMPOSE_PROFILES[target],
-        "exec",
-        "-T",
-        service,
-        "python",
-        "-c",
-        python_code,
-        *arguments,
-    ]
+    if target == "nodes":
+        # Containers live on the node VM; the remote shell re-parses the command line, so quote it.
+        remote = shlex.join(["docker", "exec", service, "python", "-c", python_code, *arguments])
+        command = ["ssh", os.environ.get("SEED_NODE1_SSH", "fieldnote-n1"), remote]
+    else:
+        command = [
+            "docker",
+            "compose",
+            "-f",
+            str(_compose_file(target)),
+            "--profile",
+            COMPOSE_PROFILES[target],
+            "exec",
+            "-T",
+            service,
+            "python",
+            "-c",
+            python_code,
+            *arguments,
+        ]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -1625,8 +1655,10 @@ def _database_url(target: str) -> str:
         )
     if value.startswith("postgresql+psycopg://"):
         value = "postgresql://" + value.removeprefix("postgresql+psycopg://")
-    if target == "cluster":
-        return _cluster_database_url(value)
+    if target in ("cluster", "nodes"):
+        return _cluster_database_url(
+            value, NODES_DATABASE_PORTS if target == "nodes" else CLUSTER_DATABASE_PORTS
+        )
     parts = urlsplit(value)
     if parts.hostname != "127.0.0.1" or parts.port != 5432:
         raise SeedError(
@@ -1636,19 +1668,19 @@ def _database_url(target: str) -> str:
     return value
 
 
-def _cluster_database_url(value: str) -> str:
+def _cluster_database_url(value: str, ports: frozenset[int]) -> str:
     netloc = urlsplit(value).netloc.rsplit("@", 1)[-1]
     hosts = [item for item in netloc.split(",") if item]
     if not hosts:
-        raise _cluster_database_error()
+        raise _cluster_database_error(ports)
     for item in hosts:
         host, separator, port_text = item.partition(":")
         try:
             port = int(port_text)
         except ValueError:
-            raise _cluster_database_error() from None
-        if not separator or host != "127.0.0.1" or port not in CLUSTER_DATABASE_PORTS:
-            raise _cluster_database_error()
+            raise _cluster_database_error(ports) from None
+        if not separator or host != "127.0.0.1" or port not in ports:
+            raise _cluster_database_error(ports)
     attributes = parse_qs(urlsplit(value).query).get("target_session_attrs", [])
     if not attributes or attributes[0].lower() != "read-write":
         raise SeedError(
@@ -1658,10 +1690,11 @@ def _cluster_database_url(value: str) -> str:
     return value
 
 
-def _cluster_database_error() -> SeedError:
+def _cluster_database_error(ports: frozenset[int]) -> SeedError:
+    listed = ", ".join(f"127.0.0.1:{port}" for port in sorted(ports))
     return SeedError(
         f"{DATABASE_URL_VARIABLE} must point only at the cluster databases published on "
-        "127.0.0.1:5441, 127.0.0.1:5442 and 127.0.0.1:5443, never at another host."
+        f"{listed}, never at another host."
     )
 
 

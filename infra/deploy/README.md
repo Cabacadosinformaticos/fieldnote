@@ -196,6 +196,82 @@ Measured with `docker stats --no-stream` on an idle cluster: about 1 GiB in
 total. Per member: etcd ~25 MiB, PostgreSQL ~75-110 MiB, RabbitMQ ~130 MiB,
 Garage ~5 MiB, API ~70 MiB, Traefik ~20 MiB. The dev stack adds about 290 MiB.
 
+## Cluster with one VM per node
+
+`compose.cluster.yaml` keeps the three logical nodes on one Docker host. The deployment of the final
+delivery runs **one VM per node** on the Proxmox host bifrost: `fieldnote-n1` (192.168.1.26, VM 261),
+`fieldnote-n2` (192.168.1.27, VM 262) and `fieldnote-n3` (192.168.1.28, VM 263). Each VM has its own
+Compose file, `compose.node1.yaml`, `compose.node2.yaml` and `compose.node3.yaml`, generated from
+`compose.cluster.yaml` by `gen-node-compose.py` (`python gen-node-compose.py --check` fails when
+they are stale).
+
+| Node | Services |
+|---|---|
+| 1 | etcd1, pg1, rabbitmq1, garage1, migrate, garage-cluster-init, api1, outbox-relay1, erasure-job1, scheduler1, backup1, traefik1, mailpit, ts-gw1 |
+| 2 | etcd2, pg2, rabbitmq2, garage2, media-worker2, api2, outbox-relay2, scheduler2, traefik2, ts-gw2 |
+| 3 | etcd3, pg3, rabbitmq3, garage3, media-worker3, api3, prometheus, grafana |
+
+**Network.** The three VMs form a Docker Swarm used only for its networks (all three are managers, so
+the control plane survives the loss of one VM). `cluster.sh init` creates two attachable overlay
+networks, `fieldnote_cluster` on 172.30.0.0/16 (the subnet that the Patroni `pg_hba` rules allow)
+and `fieldnote_edge` on 172.31.0.0/16. Container names and aliases resolve across the VMs exactly as
+on one host, so `pg1`, `etcd2`, `garage3`, `rabbitmq` and `s3-gateway` keep working. The VMs talk to
+each other on the LAN ports of Swarm: 2377/tcp, 7946/tcp and udp, 4789/udp. The overlay traffic is
+not encrypted: it never leaves the Proxmox bridge of one host. Published ports stay on each VM's
+loopback; the laptop reaches them through SSH tunnels.
+
+**Differences from the single-VM file.**
+
+* `depends_on` only keeps what is on the same VM. The order across VMs is `start-node.sh`: the data
+  services first, then, once Patroni has a leader and a synchronous standby, RabbitMQ has three
+  members and Garage three nodes, the applications (nodes 2 and 3 also wait for `api1`, so the
+  schema is migrated).
+* The PostgreSQL health check is `pg_isready` plus Patroni's `GET :8008/health`; it no longer needs a
+  synchronous standby, so a node is healthy while the others are still down. The RabbitMQ check does not
+  require the whole cluster either, and RabbitMQ keeps trying to find its peers for two minutes.
+* No secret has a development default: `.env` is required (`${NAME:?...}`). `cluster.sh init`
+  generates it once on node 1 with `openssl rand` and copies it to the other VMs. `api.env` (see
+  `api.env.example`) and `secrets/backup.key` are copied from the old deployment with
+  `--secrets-from`, or created by hand.
+* The database URL of the applications has TCP keepalives and `tcp_user_timeout`: a VM that loses power
+  sends no reset, and without them a connection to it hangs for minutes.
+* `pg_hba` also allows 172.18.0.0/16 (docker_gwbridge): a port published on a VM's loopback reaches
+  the container from that address, which is how the demo seed gets in through an SSH tunnel. On a
+  cluster created before this rule, apply it with `patronictl edit-config`.
+
+**Commands, from the laptop** (`ssh fieldnote-n1`, `-n2` and `-n3` in `~/.ssh/config`, ProxyJump over
+the Proxmox host):
+
+```sh
+infra/deploy/cluster.sh init --secrets-from fieldnote-vm   # once: code, Swarm, networks, .env, api.env
+infra/deploy/cluster.sh up              # build everywhere, then start in order
+infra/deploy/cluster.sh status          # containers, Patroni, RabbitMQ, Garage
+infra/deploy/cluster.sh smoke           # smoke.sh --target nodes through both gateways
+infra/deploy/cluster.sh sync            # ship new code (committed state plus uncommitted infra/ files)
+infra/deploy/cluster.sh stop            # stop every container, keep the volumes
+infra/deploy/cluster.sh stop-node 2     # one node down
+infra/deploy/cluster.sh start-node 2    # and back: it rejoins by itself
+infra/deploy/cluster.sh tunnels         # leave running for seed.py and the chaos scripts
+```
+
+On a VM, `./start-node.sh <n> [infra|apps|all]` does the start of one node. The containers restart
+with the Docker daemon, so a VM that boots rejoins the cluster without a command.
+
+Tunnels use the node port plus 10000, so they never collide with a stack on the laptop: gateway 1
+`http://127.0.0.1:18090`, gateway 2 `:18092`, Mailpit `:18026`, PostgreSQL `127.0.0.1:15441-15443`,
+Grafana `:13001`. The demo data is loaded from the laptop with `tools/demo-data/seed.py reset
+--target nodes` (see its README); the load generator takes `FIELDNOTE_LOADGEN_BASE=http://127.0.0.1:18090`,
+`FIELDNOTE_LOADGEN_SECOND_BASE=http://127.0.0.1:18092` and
+`FIELDNOTE_LOADGEN_MAILPIT_URL=http://127.0.0.1:18026`.
+
+**Tailscale.** `ts-gw1` and `ts-gw2` keep their tailnet identities: the state volumes were copied from
+the single-VM deployment (`fieldnote_ts-gw1-state` and `fieldnote_ts-gw2-state`), so `fieldnote-gw1`
+and `fieldnote-gw2` answer from nodes 1 and 2 with no new login. Only one deployment may run the
+gateways at a time.
+
+**Failure tests.** `FIELDNOTE_TARGET=nodes bash infra/chaos/fs<n>-*.sh` runs the scenarios against this
+cluster, and `fs12-stop-vm.sh` powers off a whole VM (see `infra/chaos/README.md`).
+
 ## New variables for .env.example
 
 The cluster file gives each of these a default, so it starts without a `.env`.

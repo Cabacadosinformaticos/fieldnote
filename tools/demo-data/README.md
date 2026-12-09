@@ -29,6 +29,13 @@ people and no text.
   `fieldnote-cluster`) running with the `cluster` profile and `--target cluster`. The API gateway
   is then `http://127.0.0.1:8090`, Mailpit `http://127.0.0.1:8026`, and the TOTP and scheduler
   helpers run in `api1` and `scheduler1`.
+- Or the cluster with one VM per node (`infra/deploy/cluster.sh`): run `cluster.sh tunnels` in another
+  terminal and use `--target nodes`. The seed runs on the laptop; the gateway is
+  `http://127.0.0.1:18090`, Mailpit `http://127.0.0.1:18026`, and `SEED_DATABASE_URL` lists
+  `127.0.0.1:15441`, `127.0.0.1:15442` and `127.0.0.1:15443` with `target_session_attrs=read-write`. The
+  TOTP and scheduler helpers run with `docker exec` over SSH on `fieldnote-n1` (`SEED_NODE1_SSH`
+  overrides the name). The password of the database is in `/srv/fieldnote/repo/infra/deploy/.env` on
+  that VM.
 - `uv` on `PATH`. The project depends on `httpx`, `Pillow` and `psycopg` (the last one only
   for the `history` step).
 - `docker compose` on `PATH`. The administrator has TOTP enabled, so the `seed` step derives

@@ -30,6 +30,16 @@ running Android emulator (or device). On Windows use Git Bash; the scripts avoid
 container-side absolute paths, which Git Bash would rewrite into
 `C:/Program Files/Git/...` before Docker sees them.
 
+## Cluster with one VM per node
+
+Set `FIELDNOTE_TARGET=nodes` and the same scripts run from the laptop against the three VMs
+(`infra/deploy/cluster.sh`). `lib.sh` then turns `docker` and `compose exec|stop|start` into `docker`
+over SSH on the VM that hosts the container, and keeps SSH tunnels on `127.0.0.1:18090` (gateway 1) and
+`127.0.0.1:18092` (gateway 2). `fs9-restore-backup.sh` works on a throwaway stack and does not use the
+cluster. `fs12-stop-vm.sh [node1|node2|node3]` exists only in this mode: it powers a whole VM off with
+`qm stop` on the Proxmox host (`PROXMOX_SSH`, default `bifrost-ts`), measures what the other two nodes
+do, then starts the VM again and measures how long the node needs to rejoin.
+
 ## Scenarios
 
 | Fault model # | Scenario | Script | Runs without a phone |

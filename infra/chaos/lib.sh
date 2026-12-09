@@ -3,7 +3,13 @@
 # Source it from a scenario script; it installs an EXIT trap that calls the
 # scenario's restore() so a failed or interrupted run still puts the cluster back.
 #
-# Everything runs from the host against the Compose project fieldnote-cluster.
+# By default everything runs from the host against the Compose project fieldnote-cluster (all
+# three logical nodes on one Docker host). With FIELDNOTE_TARGET=nodes the cluster is the one with
+# one VM per node (infra/deploy/cluster.sh): the same scenarios run from the laptop, `docker` and
+# `compose` below are shims that run each command on the VM that hosts the container, and the two
+# gateways are reached through SSH tunnels on 127.0.0.1:18090 and 127.0.0.1:18092 (the node
+# ports plus 10000, so they never collide with a stack running on the laptop).
+#
 # The brief for this block asks for health and pg_isready checks only; entry
 # load arrives later with the load generator.
 
@@ -14,6 +20,7 @@ REPO_ROOT="$(cd "$CHAOS_DIR/../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/infra/deploy/compose.cluster.yaml"
 CLUSTER_NETWORK="fieldnote-cluster_cluster"
 
+TARGET_MODE="${FIELDNOTE_TARGET:-single}"
 GATEWAY1="http://127.0.0.1:8090"
 GATEWAY2="http://127.0.0.1:8092"
 
@@ -78,6 +85,7 @@ on_exit() {
   local rc=$?
   trap - EXIT INT TERM
   restore
+  if [ "$TARGET_MODE" = nodes ]; then stop_tunnels; fi
   exit "$rc"
 }
 
@@ -85,9 +93,99 @@ trap on_exit EXIT INT TERM
 
 # ---------------------------------------------------------------- compose
 
-compose() {
-  docker compose -f "$COMPOSE_FILE" "$@"
-}
+if [ "$TARGET_MODE" = nodes ]; then
+  CLUSTER_NETWORK="fieldnote_cluster"
+  GATEWAY1="http://127.0.0.1:18090"
+  GATEWAY2="http://127.0.0.1:18092"
+  read -ra NODE_SSH <<< "${NODE_HOSTS:-fieldnote-n1 fieldnote-n2 fieldnote-n3}"
+  TUNNEL_PIDS=()
+
+  # container_node <container>: the node (1-3) that hosts a container, or fail for any other word.
+  container_node() {
+    case "$1" in
+      prometheus|grafana) echo 3 ;;
+      mailpit-cluster|migrate|garage-cluster-init) echo 1 ;;
+      etcd[123]|pg[123]|rabbitmq[123]|garage[123]|api[123]|traefik[123]|ts-gw[123]|      outbox-relay[123]|media-worker[123]|scheduler[123]|backup[123]|erasure-job[123])
+        echo "${1: -1}" ;;
+      *) return 1 ;;
+    esac
+  }
+
+  # remote_docker <node> <docker arguments...>: run docker on that VM. ssh -n keeps the command
+  # from swallowing the stdin of a script's read loop; a command that needs stdin passes
+  # --password-stdin or -i.
+  remote_docker() {
+    local node=$1 flags=(-n) command
+    shift
+    case " $* " in *" --password-stdin "*|*" -i "*) flags=() ;; esac
+    command="$(printf '%q ' docker "$@")"
+    ssh "${flags[@]}" -o BatchMode=yes -o ConnectTimeout=4 "${NODE_SSH[$((node - 1))]}" "$command"
+  }
+
+  docker() {
+    local node=1 arg found
+    for arg in "$@"; do
+      if found="$(container_node "$arg")"; then node=$found; break; fi
+    done
+    remote_docker "$node" "$@"
+  }
+
+  # compose exec|stop|start|restart: the subset the scenarios use, translated to docker on the VMs.
+  compose() {
+    local verb=$1 service node
+    shift
+    case "$verb" in
+      exec)
+        local -a options=()
+        while [ "$#" -gt 0 ] && [[ "$1" == -* ]]; do
+          [ "$1" = "-T" ] || options+=("$1")
+          shift
+        done
+        service=$1
+        shift
+        docker exec "${options[@]}" "$service" "$@"
+        ;;
+      stop|start|restart)
+        local -a options=() services=()
+        while [ "$#" -gt 0 ]; do
+          case "$1" in
+            -t) options+=("$1" "$2"); shift 2 ;;
+            *) services+=("$1"); shift ;;
+          esac
+        done
+        for node in 1 2 3; do
+          local -a here=()
+          for service in "${services[@]}"; do
+            [ "$(container_node "$service")" = "$node" ] && here+=("$service")
+          done
+          [ "${#here[@]}" -gt 0 ] && remote_docker "$node" "$verb" "${options[@]}" "${here[@]}"
+        done
+        return 0
+        ;;
+      *) echo "infra/chaos: compose $verb is not supported with FIELDNOTE_TARGET=nodes" >&2; return 2 ;;
+    esac
+  }
+
+  # Keep both gateways reachable on loopback; the loop reconnects when a VM comes back.
+  tunnel() {
+    local node=$1 port=$2 local_port=$(($2 + 10000))
+    (
+      while :; do
+        ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=2           -o ServerAliveCountMax=2 -L "$local_port:127.0.0.1:$port" "${NODE_SSH[$((node - 1))]}" 2>/dev/null
+        sleep 1
+      done
+    ) &
+    TUNNEL_PIDS+=($!)
+  }
+  tunnel 1 8090
+  tunnel 2 8092
+  stop_tunnels() { [ "${#TUNNEL_PIDS[@]}" -eq 0 ] || kill "${TUNNEL_PIDS[@]}" 2>/dev/null || true; }
+  sleep 3
+else
+  compose() {
+    docker compose -f "$COMPOSE_FILE" "$@"
+  }
+fi
 
 container_running() {
   [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]
@@ -178,6 +276,7 @@ patroni_json() {
 }
 
 patroni_print() {
+  [ "$#" -eq 0 ] && set -- pg1 pg2 pg3
   local host
   host="$(first_running "$@")" || return 1
   compose exec -T "$host" patronictl list 2>/dev/null | tr -d '\r'
@@ -406,5 +505,5 @@ print_cluster_state() {
   h2="$(gateway_status "$GATEWAY2")"
   log "  patroni: ${members}/3 members, leader ${leader:-none}, sync standby ${sync:-none}"
   log "  rabbitmq: ${rabbit}/3 running, garage: ${garage}/3 healthy"
-  log "  gateway 1 (127.0.0.1:8090): HTTP ${h1}, gateway 2 (127.0.0.1:8092): HTTP ${h2}"
+  log "  gateway 1 (${GATEWAY1#http://}): HTTP ${h1}, gateway 2 (${GATEWAY2#http://}): HTTP ${h2}"
 }

@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# End-to-end smoke test for the development stack: admin, study, participant,
-# signed upload, media processing and researcher read.
+# End-to-end smoke test: admin, study, participant, signed upload, media processing and
+# researcher read.
+#
+#   smoke.sh                  development stack (compose.yaml, gateway on 8080)
+#   smoke.sh --target nodes   cluster with one VM per node: open the SSH tunnels first
+#                             (cluster.sh smoke does it); the commands that need a container run
+#                             with `docker exec` over SSH on node 1 (api1)
 set -euo pipefail
+
+TARGET=dev
+if [ "${1:-}" = "--target" ]; then
+    TARGET="${2:-}"
+    case "$TARGET" in dev | nodes) ;; *) echo "usage: $0 [--target dev|nodes]" >&2; exit 2 ;; esac
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -15,7 +26,16 @@ trap 'rm -rf "$WORK_DIR"' EXIT
 # A 32x32 red JPEG, generated with ffmpeg, small enough to keep in the script.
 JPEG_BASE64='/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjI4LjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABgEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAIAAgAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AiwEm38AAAAAB/9k='
 
-compose() { docker compose --profile dev "$@"; }
+# api_exec <command...>: run a command inside the API container.
+api_exec() {
+    if [ "$TARGET" = nodes ]; then
+        local remote
+        remote="$(printf '%q ' docker exec -i api1 "$@")"
+        ssh "${FIELDNOTE_NODE1_SSH:-fieldnote-n1}" "$remote"
+    else
+        docker compose --profile dev exec -T api "$@"
+    fi
+}
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -50,7 +70,7 @@ request GET /api/v1/health | jq -e '.status == "ok"' >/dev/null || fail "the API
 
 step "Creating administrator $ADMIN_EMAIL with the API CLI"
 printf '%s\n' "$ADMIN_PASSWORD" |
-    compose exec -T api python -m app.cli create-admin \
+    api_exec python -m app.cli create-admin \
         --email "$ADMIN_EMAIL" --password-stdin
 
 step "Enrolling TOTP and signing in"
@@ -60,7 +80,7 @@ enrolment="$(request POST /api/v1/auth/totp/enrolment \
 TOTP_SECRET="$(printf '%s' "$enrolment" | jq -r '.secret')"
 non_empty "$TOTP_SECRET" || fail "TOTP enrolment did not return a secret"
 
-TOTP_CODE="$(compose exec -T api python -c \
+TOTP_CODE="$(api_exec python -c \
     'import sys; from app.security import totp; print(totp.generate_code(sys.argv[1]))' \
     "$TOTP_SECRET" | tr -d '\r\n')"
 non_empty "$TOTP_CODE" || fail "could not generate a TOTP code"
@@ -141,6 +161,10 @@ if [ "$UPLOAD_PORT" = "$UPLOAD_AUTHORITY" ]; then
 fi
 UPLOAD_PATH="${UPLOAD_URL#*://${UPLOAD_AUTHORITY}}"
 UPLOAD_TARGET="http://127.0.0.1:${UPLOAD_PORT}${UPLOAD_PATH}"
+if [ "$TARGET" = nodes ]; then
+    # The signed origin is the public one (the tailnet URL); the request goes through the tunnel.
+    UPLOAD_TARGET="${BASE_URL}${UPLOAD_PATH}"
+fi
 
 step "Uploading the JPEG through the gateway"
 HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT \
@@ -164,7 +188,7 @@ non_empty "$(printf '%s' "$submission" | jq -r '.id')" || fail "the entry was no
 step "Waiting for the media worker to process the photo"
 MEDIA_STATUS=""
 for _ in $(seq 1 60); do
-    MEDIA_STATUS="$(compose exec -T api python -c \
+    MEDIA_STATUS="$(api_exec python -c \
         "import uuid; from app.db import SessionLocal; from app.models import MediaObject; s = SessionLocal(); media = s.get(MediaObject, uuid.UUID('$MEDIA_ID')); print(media.status if media else 'missing'); s.close()" \
         2>/dev/null | tr -d '\r\n')" || MEDIA_STATUS=""
     [ "$MEDIA_STATUS" = "processed" ] && break
