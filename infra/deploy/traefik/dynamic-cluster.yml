@@ -20,6 +20,16 @@ http:
       entryPoints:
         - web
       service: garage
+    # The off-host pull (infra/backup-offsite) reads the backups bucket through an SSH tunnel to
+    # 127.0.0.1:8090. Port-published traffic reaches Traefik from docker_gwbridge (172.18/16), while the
+    # public edge comes in over the overlay, so the allow list keeps this bucket off the internet.
+    backups:
+      rule: "PathPrefix(`/backups`)"
+      entryPoints:
+        - web
+      middlewares:
+        - loopback-only
+      service: garage
     # Lowest priority, so the API and media routers win. Anything else, including the
     # dashboard's client-side routes, is served by the API replicas.
     dashboard:
@@ -28,6 +38,12 @@ http:
         - web
       priority: 1
       service: api
+
+  middlewares:
+    loopback-only:
+      ipAllowList:
+        sourceRange:
+          - "172.18.0.0/16"
 
   services:
     api:
