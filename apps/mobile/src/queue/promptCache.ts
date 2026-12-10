@@ -5,6 +5,24 @@ type PromptRow = {
   payload: string;
 };
 
+export type LocalPlanRecord = {
+  promptId: string;
+  studyId: string;
+  scheduledAt: string;
+  closesAt: string;
+  activity: PromptActivity;
+  notificationId: string | null;
+};
+
+type LocalPlanRow = {
+  prompt_id: string;
+  study_id: string;
+  scheduled_at: string;
+  closes_at: string;
+  payload: string;
+  notification_id: string | null;
+};
+
 let pendingWrite: Promise<void> = Promise.resolve();
 
 export function replaceCachedPrompts(
@@ -175,4 +193,45 @@ export function clearCachedFreeActivity(activityId: string): Promise<void> {
   });
   pendingWrite = write.catch(() => undefined);
   return write;
+}
+
+function parseLocalPlanRow(row: LocalPlanRow): LocalPlanRecord | null {
+  try {
+    const activity = JSON.parse(row.payload) as PromptActivity;
+    return {
+      promptId: row.prompt_id,
+      studyId: row.study_id,
+      scheduledAt: row.scheduled_at,
+      closesAt: row.closes_at,
+      activity: { ...activity, source: 'local_plan' },
+      notificationId: row.notification_id,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function listLocalPlanRecords(): Promise<LocalPlanRecord[]> {
+  const db = await queueDatabase();
+  const rows = await db.getAllAsync<LocalPlanRow>(
+    `SELECT prompt_id, study_id, scheduled_at, closes_at, payload, notification_id
+       FROM local_plan
+       ORDER BY scheduled_at ASC`,
+  );
+  return rows
+    .map(parseLocalPlanRow)
+    .filter((record): record is LocalPlanRecord => record !== null);
+}
+
+export async function getLocalPlanRecord(
+  promptId: string,
+): Promise<LocalPlanRecord | null> {
+  const db = await queueDatabase();
+  const row = await db.getFirstAsync<LocalPlanRow>(
+    `SELECT prompt_id, study_id, scheduled_at, closes_at, payload, notification_id
+       FROM local_plan
+       WHERE prompt_id = ?`,
+    [promptId],
+  );
+  return row ? parseLocalPlanRow(row) : null;
 }

@@ -1,4 +1,13 @@
-import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance,
+  getPermissionsAsync,
+  setNotificationChannelAsync,
+} from 'expo-notifications';
+import { Platform } from 'react-native';
+
+import { td } from '@/i18n/td';
+
+export const DEFAULT_NOTIFICATION_CHANNEL_ID = 'default';
 
 export type NotificationPermissionState = 'enabled' | 'disabled' | 'blocked';
 
@@ -49,6 +58,31 @@ export function notificationActionForState(
 
 /** Reads the current OS notification permission without prompting the participant. */
 export async function readNotificationPermissionState(): Promise<NotificationPermissionState> {
-  const permission = await Notifications.getPermissionsAsync().catch(() => null);
+  const permission = await getPermissionsAsync().catch(() => null);
   return notificationStateFromPermission(permission);
+}
+
+/** True only when the OS currently allows this app to post notifications. */
+export async function hasNotificationPermission(): Promise<boolean> {
+  const permission = await getPermissionsAsync().catch(() => null);
+  return Boolean(permission?.granted);
+}
+
+/**
+ * Ensures the Android notification channel exists with HIGH importance before the first
+ * permission request (required on Android 13+) and before scheduling local notifications.
+ */
+export async function ensureDefaultNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') {
+    return;
+  }
+  await setNotificationChannelAsync(
+    DEFAULT_NOTIFICATION_CHANNEL_ID,
+    {
+      name: td('notification.channelName'),
+      importance: AndroidImportance.HIGH,
+      sound: 'default',
+      vibrationPattern: [0, 250, 250, 250],
+    },
+  ).catch(() => undefined);
 }

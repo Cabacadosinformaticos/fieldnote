@@ -6,6 +6,29 @@ import type { TeamMemberLike } from '@/components/join/format';
 
 export type ParticipationStatus = components['schemas']['ParticipantStatus'];
 
+type ParticipationStatusListener = (
+  studyId: string,
+  status: ParticipationStatus,
+) => void;
+
+const statusListeners = new Set<ParticipationStatusListener>();
+
+/** Notifies subscribers when a participation enters or leaves the active state. */
+export function onParticipationStatusChange(
+  listener: ParticipationStatusListener,
+): () => void {
+  statusListeners.add(listener);
+  return () => {
+    statusListeners.delete(listener);
+  };
+}
+
+function emitStatusChange(studyId: string, status: ParticipationStatus): void {
+  for (const listener of statusListeners) {
+    listener(studyId, status);
+  }
+}
+
 export type TodayFreeEntryDisplay = 'both' | 'request_only' | 'notice';
 
 /** A missing or unknown value is the default, so an older cache or API keeps both cards. */
@@ -184,6 +207,10 @@ export async function getDeviceToken(studyId: string): Promise<string | null> {
 
 export async function saveParticipation(input: ParticipationInput): Promise<void> {
   const db = await database();
+  const previous = await db.getFirstAsync<{ status: ParticipationStatus }>(
+    'SELECT status FROM participations WHERE study_id = ?',
+    input.studyId,
+  );
   await db.runAsync(
     `INSERT INTO participations
        (study_id, title, description, consent_text, team, max_prompts_per_day,
@@ -224,6 +251,9 @@ export async function saveParticipation(input: ParticipationInput): Promise<void
       new Date().toISOString(),
     ],
   );
+  if (previous?.status !== input.status) {
+    emitStatusChange(input.studyId, input.status);
+  }
 }
 
 export async function setTodayFreeEntryDisplay(
@@ -249,6 +279,7 @@ export async function updateParticipationStatus(
      WHERE study_id = ?`,
     [status, alias, new Date().toISOString(), studyId],
   );
+  emitStatusChange(studyId, status);
 }
 
 export async function listParticipations(): Promise<Participation[]> {

@@ -2,6 +2,8 @@ import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 
+import { cancelLocalNotification } from '@/notifications/localPlan';
+
 import { insertOutboxEntry } from './outbox';
 import { flushOutbox, scheduleOutboxRetry } from './sender';
 import { canonicalContent } from './stable';
@@ -307,6 +309,10 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
       }
     }
     throw error;
+  }
+
+  if (activity.promptId) {
+    void cancelLocalNotification(activity.promptId, { removeRow: true });
   }
 
   void flushOutbox().catch(() => undefined);

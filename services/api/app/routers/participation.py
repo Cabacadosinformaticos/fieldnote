@@ -7,7 +7,7 @@ returned once. Every route after that uses ``Authorization: Device <token>``.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -30,6 +30,7 @@ from app.schemas.participation import (
     OpenPromptOut,
     OpenPromptsOut,
     ParticipantMeOut,
+    PlannedPromptsOut,
     PromptEventIn,
     PushTokenUpdate,
     StudyCardOut,
@@ -272,6 +273,35 @@ def list_open_prompts(
     today, prompts = service.open_prompts(session, participant)
     return OpenPromptsOut(
         date=today,
+        prompts=[
+            OpenPromptOut(
+                id=item.prompt.id,
+                activity_id=item.activity.id,
+                title=item.activity.title,
+                instructions=item.activity.instructions,
+                entry_types=list(item.activity.entry_types),
+                options=item.activity.options,
+                expected_minutes=item.activity.expected_minutes,
+                capture_location=item.activity.capture_location,
+                status=item.prompt.status,
+                scheduled_at=item.prompt.scheduled_at,
+                sent_at=item.prompt.sent_at,
+                closes_at=item.closes_at,
+            )
+            for item in prompts
+        ],
+    )
+
+
+@router.get("/me/plan", response_model=PlannedPromptsOut)
+def list_planned_prompts(
+    participant: ParticipantDep,
+    session: SessionDep,
+    hours: Annotated[int, Query(ge=1, le=48)] = 24,
+) -> PlannedPromptsOut:
+    generated_at, prompts = service.planned_prompts(session, participant, hours=hours)
+    return PlannedPromptsOut(
+        generated_at=generated_at,
         prompts=[
             OpenPromptOut(
                 id=item.prompt.id,

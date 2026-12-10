@@ -88,6 +88,9 @@ const daily = {
   'sync.close': 'Fechar',
 
   'banner.close': 'Fechar',
+  'notification.channelName': 'Avisos de atividades',
+  'notification.localTitle': 'Fieldnote',
+  'notification.localBody': 'Tem uma nova atividade disponível.',
   'notification.foregroundTitle': 'Novo pedido',
   'notification.foregroundBody': 'Há um novo pedido à sua espera. Toque para abrir.',
   'notification.open': 'Abrir',

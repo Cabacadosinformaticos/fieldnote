@@ -15,9 +15,17 @@ import {
 import { emitParticipationChanged } from '@/state/participationEvents';
 import {
   listParticipations,
+  onParticipationStatusChange,
   saveParticipation,
 } from '@/state/participations';
 import { focusStudyOutsideReact } from '@/state/studyFocus';
+
+import {
+  cancelLocalNotification,
+  cancelStudyLocalNotifications,
+  syncLocalPlan,
+} from './localPlan';
+import { ensureDefaultNotificationChannel } from './permission';
 
 type EasExtra = {
   eas?: {
@@ -33,6 +41,9 @@ let navigationReady = false;
 let pendingPromptId: string | null = null;
 let pendingDecisionStudyId: string | null = null;
 const handledNotifications = new Set<string>();
+// Tracks prompts already announced in the foreground this session so a push arriving right after
+// a local notification (or vice versa) never flashes a second banner for the same prompt.
+const foregroundNotifiedPrompts = new Set<string>();
 
 function projectId(): string | null {
   const extra = Constants.expoConfig?.extra as EasExtra | undefined;
@@ -91,6 +102,7 @@ async function registerPushTokens(): Promise<void> {
  * returns true so the screen stays there for the participant to try again on the way back.
  */
 export async function enableNotifications(): Promise<boolean> {
+  await ensureDefaultNotificationChannel();
   const permission = await Notifications.getPermissionsAsync().catch(
     () => null,
   );
@@ -110,6 +122,7 @@ export async function enableNotifications(): Promise<boolean> {
   }
 
   await registerPushTokens().catch(() => undefined);
+  void syncLocalPlan({ force: true });
   return false;
 }
 
@@ -312,6 +325,18 @@ function promptIdFrom(data: unknown): string | null {
   return null;
 }
 
+function isReplanNotification(data: unknown): boolean {
+  if (!data || typeof data !== 'object') {
+    return false;
+  }
+  const record = data as Record<string, unknown>;
+  return (
+    record.kind === 'replan' ||
+    record.kind === 'plan_updated' ||
+    record.replan === true
+  );
+}
+
 async function handleResponse(
   response: Notifications.NotificationResponse,
 ): Promise<void> {
@@ -327,6 +352,9 @@ async function handleResponse(
   } else {
     const promptId = promptIdFrom(request.content.data);
     if (promptId) {
+      void cancelLocalNotification(promptId, {
+        excludeNotificationId: request.identifier,
+      });
       await openPrompt(promptId);
     }
   }
@@ -341,6 +369,16 @@ export function startNotifications(): void {
   }
   started = true;
 
+  void ensureDefaultNotificationChannel();
+
+  onParticipationStatusChange((studyId, status) => {
+    if (status === 'active') {
+      void syncLocalPlan({ force: true });
+    } else {
+      void cancelStudyLocalNotifications(studyId);
+    }
+  });
+
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: false,
@@ -353,6 +391,11 @@ export function startNotifications(): void {
   Notifications.addNotificationReceivedListener((notification) => {
     // Only the prompt id is trusted; the banner text is always generic.
     const data = notification.request.content.data;
+    if (isReplanNotification(data)) {
+      void syncLocalPlan({ force: true });
+      return;
+    }
+
     const studyId = decisionStudyIdFrom(data);
     if (studyId) {
       showTopBanner({
@@ -372,6 +415,13 @@ export function startNotifications(): void {
 
     const promptId = promptIdFrom(data);
     if (promptId) {
+      void cancelLocalNotification(promptId, {
+        excludeNotificationId: notification.request.identifier,
+      });
+      if (foregroundNotifiedPrompts.has(promptId)) {
+        return;
+      }
+      foregroundNotifiedPrompts.add(promptId);
       void reportForegroundShown(promptId);
     }
     showTopBanner({
@@ -395,4 +445,5 @@ export function startNotifications(): void {
   });
 
   void registerPushTokens().catch(() => undefined);
+  void syncLocalPlan();
 }

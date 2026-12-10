@@ -14,15 +14,19 @@ import {
   getCachedActivity,
   getCachedActivityByPrompt,
   getCachedFreeActivity,
+  getLocalPlanRecord,
   listCachedFreeActivities,
   listCachedPromptActivities,
+  listLocalPlanRecords,
   replaceCachedFreeActivities,
   replaceCachedPrompts,
+  type LocalPlanRecord,
 } from './promptCache';
 import type {
   CaptureType,
   FreeEntryActivity,
   PromptActivity,
+  PromptSourceKind,
   ScaleConfig,
   ScaleType,
   WarningId,
@@ -129,6 +133,7 @@ function warningsOf(captureTypes: CaptureType[], captureLocation: boolean): Warn
 export function activityFromPrompt(
   prompt: PromptSource,
   participation: Participation,
+  source: PromptSourceKind = 'server',
 ): PromptActivity {
   const scale = scaleConfigOf(prompt.options);
   const choices = choicesOf(prompt.options);
@@ -150,6 +155,7 @@ export function activityFromPrompt(
     scheduledAt: prompt.scheduled_at,
     sentAt: prompt.sent_at,
     closesAt: prompt.closes_at,
+    source,
   };
 }
 
@@ -346,6 +352,70 @@ export type TodayPrompts = {
 };
 
 /**
+ * Merges due locally-planned prompts into Today's open list without ever revealing a future
+ * prompt before its scheduled time. Server (or cached sent) copies always win over local_plan.
+ *
+ * // Examples:
+ * // - scheduledAt <= now < closesAt, unanswered, not in server -> included with source 'local_plan'
+ * // - scheduledAt > now -> excluded (no time reveal before scheduled_at)
+ * // - closesAt <= now -> excluded (activity window closed)
+ * // - promptId already in server -> server copy kept, local_plan ignored
+ * // - promptId in answeredIds or study not in activeStudyIds -> excluded
+ */
+export function mergeTodayPrompts(
+  existing: readonly PromptActivity[],
+  localPlan: readonly LocalPlanRecord[],
+  answeredIds: ReadonlySet<string>,
+  activeStudyIds: ReadonlySet<string>,
+  nowMs: number,
+): PromptActivity[] {
+  const byPrompt = new Map<string, PromptActivity>();
+  for (const activity of existing) {
+    if (activity.promptId && !answeredIds.has(activity.promptId)) {
+      byPrompt.set(activity.promptId, activity);
+    }
+  }
+
+  for (const row of localPlan) {
+    if (!activeStudyIds.has(row.studyId)) {
+      continue;
+    }
+    if (answeredIds.has(row.promptId) || byPrompt.has(row.promptId)) {
+      continue;
+    }
+    const scheduledMs = Date.parse(row.scheduledAt);
+    const closesMs = Date.parse(row.closesAt);
+    if (!Number.isFinite(scheduledMs) || !Number.isFinite(closesMs)) {
+      continue;
+    }
+    if (scheduledMs > nowMs || closesMs <= nowMs) {
+      continue;
+    }
+    byPrompt.set(row.promptId, { ...row.activity, source: 'local_plan' });
+  }
+
+  return [...byPrompt.values()].sort((left, right) =>
+    left.closesAt.localeCompare(right.closesAt),
+  );
+}
+
+async function getDueLocalPlanActivity(
+  promptId: string,
+  nowMs = Date.now(),
+): Promise<PromptActivity | null> {
+  const record = await getLocalPlanRecord(promptId);
+  if (!record) {
+    return null;
+  }
+  const scheduledMs = Date.parse(record.scheduledAt);
+  // Never expose a stored plan row before its scheduled time.
+  if (!Number.isFinite(scheduledMs) || scheduledMs > nowMs) {
+    return null;
+  }
+  return { ...record.activity, source: 'local_plan' };
+}
+
+/**
  * Fetches the open prompts and the free-entry activities of every active participation, then
  * falls back to the last copy saved on the phone for studies whose request failed. A prompt
  * with an outbox entry is not shown again, even if it has not reached the server yet.
@@ -409,9 +479,14 @@ export async function loadTodayPrompts(
   }
 
   const answered = await listAnsweredPromptIds();
-  const activities = [...byPrompt.values()]
-    .filter((activity) => !activity.promptId || !answered.has(activity.promptId))
-    .sort((left, right) => left.closesAt.localeCompare(right.closesAt));
+  const localPlan = await listLocalPlanRecords().catch(() => []);
+  const activities = mergeTodayPrompts(
+    [...byPrompt.values()],
+    localPlan,
+    answered,
+    activeStudyIds,
+    Date.now(),
+  );
 
   return {
     activities,
@@ -431,6 +506,10 @@ export async function cachedActivity(
     const prompted = await getCachedActivityByPrompt(promptId);
     if (prompted) {
       return prompted;
+    }
+    const localDue = await getDueLocalPlanActivity(promptId);
+    if (localDue) {
+      return localDue;
     }
   }
 
@@ -455,7 +534,11 @@ export async function forgetFreeEntry(activityId: string): Promise<void> {
 export async function cachedActivityForPrompt(
   promptId: string,
 ): Promise<PromptActivity | null> {
-  return getCachedActivityByPrompt(promptId);
+  const cached = await getCachedActivityByPrompt(promptId);
+  if (cached) {
+    return cached;
+  }
+  return getDueLocalPlanActivity(promptId);
 }
 
 /**

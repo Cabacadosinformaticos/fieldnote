@@ -59,7 +59,12 @@
           "locationWhenInUsePermission": "A localização só é recolhida quando guarda um registo de uma atividade que a pede."
         }
       ],
-      "expo-notifications"
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "extra": {
       "apiBaseUrls": ["http://10.0.2.2:8080/api/v1"],

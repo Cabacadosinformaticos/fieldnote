@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 
 import { accountClient, api, poolClient, type components } from '@/api/client';
+import { cancelStudyLocalNotifications } from '@/notifications/localPlan';
 import { queueDatabase } from '@/queue/database';
 import { deleteStudyMedia, notifyOutbox } from '@/queue/outbox';
 import { clearCachedStudy } from '@/queue/promptCache';
@@ -238,6 +239,7 @@ export async function clearStudyQueue(studyId: string): Promise<void> {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       await deleteStudyMedia(studyId);
+      await cancelStudyLocalNotifications(studyId);
       const db = await queueDatabase();
       await db.runAsync('DELETE FROM outbox WHERE study_id = ?', [studyId]);
       await clearCachedStudy(studyId);

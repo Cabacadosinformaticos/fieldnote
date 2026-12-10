@@ -19,6 +19,8 @@ export type ScaleShown = {
   labels?: string[];
 };
 
+export type PromptSourceKind = 'server' | 'local_plan';
+
 export type PromptActivity = {
   id: string;
   promptId: string | null;
@@ -35,6 +37,7 @@ export type PromptActivity = {
   scheduledAt: string | null;
   sentAt: string | null;
   closesAt: string;
+  source?: PromptSourceKind;
 };
 
 /** An activity the study lets participants use without a request (FR-13). */

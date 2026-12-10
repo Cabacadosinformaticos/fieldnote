@@ -948,6 +948,53 @@ def open_prompts(session: Session, participant: Participant) -> tuple[date, list
     ]
 
 
+def planned_prompts(
+    session: Session,
+    participant: Participant,
+    *,
+    hours: int = 24,
+) -> tuple[datetime, list[OpenPrompt]]:
+    """Return this participant's future planned prompts inside the next ``hours`` (FR-08, D4).
+
+    The phone caches this window only to schedule neutral local notifications and release due
+    prompts when offline; it never exposes future times in the UI.
+    """
+    if participant.status != ParticipantStatus.ACTIVE:
+        raise ApiError(
+            403,
+            "participant_not_active",
+            "Only an active participant can fetch the prompt plan.",
+        )
+    now = datetime.now(UTC)
+    study = get_study(session, participant)
+    if study.status != StudyStatus.RUNNING:
+        return now, []
+    zone = study_timezone(study)
+    horizon = now + timedelta(hours=hours)
+    rows = session.execute(
+        select(Prompt, Activity)
+        .join(Activity, Prompt.activity_id == Activity.id)
+        .where(
+            Prompt.participant_id == participant.id,
+            Prompt.status == PromptStatus.PLANNED,
+            Prompt.scheduled_at.is_not(None),
+            Prompt.scheduled_at >= now,
+            Prompt.scheduled_at <= horizon,
+        )
+        .order_by(Prompt.scheduled_at, Prompt.occurrence, Prompt.id)
+    ).all()
+    # Combine each prompt's own plan_date with the activity window end so prompts after midnight
+    # close on tomorrow's window rather than today's.
+    return now, [
+        OpenPrompt(
+            prompt=prompt,
+            activity=activity,
+            closes_at=datetime.combine(prompt.plan_date, activity.window_end, tzinfo=zone),
+        )
+        for prompt, activity in rows
+    ]
+
+
 def free_entry_activities(session: Session, participant: Participant) -> list[FreeEntryActivity]:
     """The activities of the study with what is left of each daily free-entry cap (FR-13)."""
     if participant.status != ParticipantStatus.ACTIVE:

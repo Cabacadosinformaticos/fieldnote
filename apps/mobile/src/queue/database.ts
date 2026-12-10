@@ -124,6 +124,26 @@ const CREATE_PROMPT_EVENTS_INDEX = `
     ON prompt_events (study_id);
 `;
 
+// Upcoming prompts synced for offline local notifications (FR-08, D4). Never exposed in the UI
+// before scheduled_at; rows that become due are merged into Today when offline.
+const CREATE_LOCAL_PLAN = `
+  CREATE TABLE IF NOT EXISTS local_plan (
+    prompt_id TEXT PRIMARY KEY NOT NULL,
+    study_id TEXT NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    closes_at TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    notification_id TEXT
+  );
+`;
+
+const CREATE_LOCAL_PLAN_INDEXES = `
+  CREATE INDEX IF NOT EXISTS local_plan_study
+    ON local_plan (study_id);
+  CREATE INDEX IF NOT EXISTS local_plan_scheduled
+    ON local_plan (scheduled_at);
+`;
+
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 export function queueDatabase(): Promise<SQLite.SQLiteDatabase> {
@@ -139,6 +159,8 @@ export function queueDatabase(): Promise<SQLite.SQLiteDatabase> {
       await db.execAsync(CREATE_FREE_CACHE_INDEX);
       await db.execAsync(CREATE_PROMPT_EVENTS);
       await db.execAsync(CREATE_PROMPT_EVENTS_INDEX);
+      await db.execAsync(CREATE_LOCAL_PLAN);
+      await db.execAsync(CREATE_LOCAL_PLAN_INDEXES);
       return db;
     })();
   }

@@ -28,6 +28,7 @@ import {
   notificationNavigationReady,
   startNotifications,
 } from '@/notifications';
+import { syncLocalPlan } from '@/notifications/localPlan';
 import { startQueue } from '@/queue';
 import { recordPromptShown } from '@/queue/promptEvents';
 import { cacheFreeEntry, forgetFreeEntry, loadTodayPrompts } from '@/queue/prompts';
@@ -105,6 +106,9 @@ export default function TodayScreen() {
       setFreeActivities(result.freeActivities);
       setParticipations(result.participations);
       setStudyStatuses(result.studyStatuses);
+      if (!result.offline) {
+        void syncLocalPlan();
+      }
     } catch {
       // The cached request stays on screen; the sync indicator reports the connection.
     } finally {

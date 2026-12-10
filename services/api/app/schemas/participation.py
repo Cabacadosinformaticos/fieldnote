@@ -214,6 +214,13 @@ class OpenPromptsOut(BaseModel):
     prompts: list[OpenPromptOut]
 
 
+class PlannedPromptsOut(BaseModel):
+    """Upcoming planned prompts for offline local notification scheduling (FR-08, D4)."""
+
+    generated_at: datetime
+    prompts: list[OpenPromptOut]
+
+
 class PromptEventIn(BaseModel):
     """When the phone showed and opened a prompt.
 
