@@ -85,6 +85,7 @@ export type SaveEntryInput = {
   body?: string;
   value?: number;
   scaleShown?: ScaleShown;
+  choice?: string;
   mediaUris?: MediaSource[];
 };
 
@@ -242,6 +243,9 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
   if (type === 'scale' && input.value === undefined) {
     throw new Error('value_required');
   }
+  if (type === 'choice' && !input.choice?.trim()) {
+    throw new Error('choice_required');
+  }
 
   const sources = input.mediaUris ?? [];
   if (
@@ -266,7 +270,7 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
       body,
       value: type === 'scale' ? (input.value ?? null) : null,
       scaleShown: type === 'scale' ? (input.scaleShown ?? null) : null,
-      choice: null,
+      choice: type === 'choice' ? (input.choice?.trim() ?? null) : null,
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,
     };

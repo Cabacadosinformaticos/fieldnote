@@ -13,9 +13,9 @@ from app.models import (
     Consent,
     Entry,
     InviteCode,
+    OutboxEvent,
     Participant,
     ParticipantIdentity,
-    OutboxEvent,
     Prompt,
     StudyMember,
 )

@@ -8,7 +8,7 @@ export type ActivityCreate = components['schemas']['ActivityCreate']
 export type ActivityUpdate = components['schemas']['ActivityUpdate']
 export type ActivityOptions = components['schemas']['ActivityOptions']
 
-export type CaptureType = 'photo' | 'text' | 'video' | 'audio' | 'scale'
+export type CaptureType = 'photo' | 'text' | 'video' | 'audio' | 'scale' | 'choice'
 export type ScaleKind = 'number' | 'faces' | 'text' | 'bar'
 
 export type ActivityScaleDraft = {
@@ -25,6 +25,7 @@ export type ActivityDraft = {
   instruction: string
   types: CaptureType[]
   scale: ActivityScaleDraft
+  choices: string[]
   effortMinutes: number
   locationRequested: boolean
   freeEntriesEnabled: boolean
@@ -95,7 +96,7 @@ const scaleKindToApi: Record<ScaleKind, NonNullable<ActivityOptions['scale_type'
   bar: 'slider',
 }
 
-const captureTypes: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale']
+const captureTypes: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale', 'choice']
 
 function isCaptureType(value: string): value is CaptureType {
   return (captureTypes as string[]).includes(value)
@@ -123,6 +124,7 @@ export function newActivityDraft(): ActivityDraft {
       highLabel: 'Muito bem',
       midLabel: '',
     },
+    choices: ['', ''],
     effortMinutes: 1,
     locationRequested: false,
     freeEntriesEnabled: false,
@@ -144,12 +146,13 @@ export function draftFromActivity(activity: Activity): ActivityDraft {
     instruction: activity.instructions ?? '',
     types: types.length > 0 ? types : ['text'],
     scale: {
-      kind: options ? scaleKindFromApi[options.scale_type] : 'number',
+      kind: options?.scale_type ? scaleKindFromApi[options.scale_type] : 'number',
       points: options?.points ?? 7,
       lowLabel: options?.start_label ?? 'Muito mal',
       highLabel: options?.end_label ?? 'Muito bem',
       midLabel: options?.middle_label ?? '',
     },
+    choices: options?.choices?.length ? [...options.choices] : ['', ''],
     effortMinutes: activity.expected_minutes,
     locationRequested: activity.capture_location,
     freeEntriesEnabled: activity.allow_free_entries,
@@ -161,7 +164,16 @@ export function draftFromActivity(activity: Activity): ActivityDraft {
   }
 }
 
-function buildOptions(scale: ActivityScaleDraft): ActivityOptions {
+function buildOptions(draft: ActivityDraft): ActivityOptions {
+  const options: ActivityOptions = {}
+  if (draft.types.includes('choice')) {
+    options.choices = draft.choices.map((choice) => choice.trim())
+  }
+  if (!draft.types.includes('scale')) {
+    return options
+  }
+
+  const scale = draft.scale
   const kind = scale.kind
   const start = scale.lowLabel.trim()
   const end = scale.highLabel.trim()
@@ -169,6 +181,7 @@ function buildOptions(scale: ActivityScaleDraft): ActivityOptions {
 
   if (kind === 'bar') {
     return {
+      ...options,
       scale_type: scaleKindToApi[kind],
       points: null,
       start_label: start || null,
@@ -179,6 +192,7 @@ function buildOptions(scale: ActivityScaleDraft): ActivityOptions {
 
   if (kind === 'faces') {
     return {
+      ...options,
       scale_type: scaleKindToApi[kind],
       points: scale.points,
       start_label: start || null,
@@ -188,6 +202,7 @@ function buildOptions(scale: ActivityScaleDraft): ActivityOptions {
   }
 
   return {
+    ...options,
     scale_type: scaleKindToApi[kind],
     points: scale.points,
     start_label: start || null,
@@ -201,7 +216,10 @@ export function draftToBody(draft: ActivityDraft): ActivityCreate {
     title: draft.title.trim(),
     instructions: draft.instruction.trim() || null,
     entry_types: draft.types,
-    options: draft.types.includes('scale') ? buildOptions(draft.scale) : null,
+    options:
+      draft.types.includes('scale') || draft.types.includes('choice')
+        ? buildOptions(draft)
+        : null,
     prompts_per_day: draft.requestsPerDay,
     window_start: apiTime(draft.windowStart),
     window_end: apiTime(draft.windowEnd),
@@ -223,6 +241,24 @@ export function draftValidationError(draft: ActivityDraft): string | null {
   if (draft.types.includes('scale') && (draft.scale.kind === 'number' || draft.scale.kind === 'text')) {
     if (!draft.scale.lowLabel.trim() || !draft.scale.highLabel.trim()) {
       return t('edit.error.labels')
+    }
+  }
+  if (draft.types.includes('choice')) {
+    if (draft.choices.length < 2) {
+      return t('edit.choice.min')
+    }
+    if (draft.choices.length > 12) {
+      return t('edit.choice.max')
+    }
+    const normalized = draft.choices.map((choice) => choice.trim())
+    if (normalized.some((choice) => !choice)) {
+      return t('edit.choice.empty')
+    }
+    if (normalized.some((choice) => choice.length > 80)) {
+      return t('edit.choice.length')
+    }
+    if (new Set(normalized.map((choice) => choice.toLowerCase())).size !== normalized.length) {
+      return t('edit.choice.duplicate')
     }
   }
   return null

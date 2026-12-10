@@ -778,6 +778,77 @@
   color: var(--fn-color-primary-strong);
 }
 
+/* Choice editor and preview */
+
+.ac-choice-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-12);
+}
+
+.ac-choice-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-6);
+}
+
+.ac-choice-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-8);
+}
+
+.ac-choice-input-row > .ac-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-choice-actions {
+  display: flex;
+  gap: var(--fn-space-4);
+}
+
+.ac-choice-count {
+  color: var(--fn-color-text-muted);
+  font-size: var(--fn-text-12);
+}
+
+.ac-choice-error {
+  margin: 0;
+  color: var(--fn-color-danger-text);
+  font-size: var(--fn-text-12);
+}
+
+.ac-choice-add {
+  align-self: flex-start;
+}
+
+.ac-choice-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-8);
+}
+
+.ac-choice-preview-option {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-10);
+  min-height: 48px;
+  padding: 0 var(--fn-space-12);
+  border: 1px solid var(--fn-color-border-input);
+  border-radius: var(--fn-radius-md);
+  color: var(--fn-color-text);
+  font-size: var(--fn-text-14);
+}
+
+.ac-choice-radio {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  border: 2px solid var(--fn-color-border-input);
+  border-radius: 50%;
+}
+
 .ac-scale-bar {
   position: relative;
   height: 44px;

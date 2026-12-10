@@ -1,4 +1,5 @@
 import { td, type DailyTranslationKey } from '@/i18n/td';
+import type { OutboxEntry } from '@/queue/types';
 
 const MONTHS_SHORT = [
   'jan.',
@@ -104,6 +105,10 @@ export function formatReceived(iso: string): string {
     date: shortDateOf(iso),
     time: clockOf(iso),
   });
+}
+
+export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
+  return entry.entryType === 'choice' ? entry.payload.choice : null;
 }
 
 export function groupIdOf(iso: string): string {

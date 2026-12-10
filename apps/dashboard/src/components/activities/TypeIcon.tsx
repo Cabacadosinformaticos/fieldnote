@@ -3,6 +3,7 @@ import type { CaptureType } from '../../api/activities'
 import {
   AudioIcon,
   CameraIcon,
+  ChoiceIcon,
   ScaleIcon,
   TextTypeIcon,
   VideoIcon,
@@ -14,6 +15,7 @@ const icons: Record<CaptureType, ComponentType<SVGProps<SVGSVGElement>>> = {
   video: VideoIcon,
   audio: AudioIcon,
   scale: ScaleIcon,
+  choice: ChoiceIcon,
 }
 
 export default function TypeIcon({ type, size = 16 }: { type: CaptureType; size?: number }) {

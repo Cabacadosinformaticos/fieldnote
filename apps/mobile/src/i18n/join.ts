@@ -188,7 +188,7 @@ const join = {
   'entryType.video': 'vídeo',
   'entryType.audio': 'áudio',
   'entryType.scale': 'uma escala de 1 a 7',
-  'entryType.choice': 'escolhas',
+  'entryType.choice': 'uma escolha',
   'entryType.empty': 'Ainda não definido',
 
   'date.unknown': 'Datas a anunciar',

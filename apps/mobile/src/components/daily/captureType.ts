@@ -12,6 +12,7 @@ export const captureTypeLabelKeys: Record<CaptureType, DailyTranslationKey> = {
   video: 'type.video',
   audio: 'type.audio',
   scale: 'type.scale',
+  choice: 'type.choice',
 };
 
 export const captureTypeIcons: Record<CaptureType, IoniconName> = {
@@ -20,4 +21,5 @@ export const captureTypeIcons: Record<CaptureType, IoniconName> = {
   video: 'videocam-outline',
   audio: 'mic-outline',
   scale: 'analytics-outline',
+  choice: 'list-outline',
 };

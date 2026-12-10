@@ -335,8 +335,8 @@ export interface paths {
          * @description FR-44 and UC17: erase one participant from the live system, immediately.
          *
          *     The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in
-         *     account with the same helper as the sign-in. A wrong or missing code erases nothing and leaves
-         *     an ``erasure_failed`` row in the audit log.
+         *     account with the same helper as the sign-in. A wrong code erases nothing and leaves
+         *     an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
          */
         post: operations["erase_participant_api_v1_admin_participants__participant_id__erasure_post"];
         delete?: never;
@@ -717,6 +717,23 @@ export interface paths {
         get: operations["get_availability_api_v1_participation_me_availability_get"];
         /** Set Availability */
         put: operations["set_availability_api_v1_participation_me_availability_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/participation/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Consent */
+        get: operations["get_my_consent_api_v1_participation_me_consent_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1207,6 +1224,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studies/{study_id}/export/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Export Columns */
+        get: operations["list_export_columns_api_v1_studies__study_id__export_columns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/export/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Export */
+        get: operations["download_export_api_v1_studies__study_id__export_download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/export/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Ticket */
+        post: operations["create_ticket_api_v1_studies__study_id__export_ticket_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studies/{study_id}/exports": {
         parameters: {
             query?: never;
@@ -1511,6 +1579,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/studies/{study_id}/prompt-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prompt Requests */
+        get: operations["list_prompt_requests_api_v1_studies__study_id__prompt_requests_get"];
+        put?: never;
+        /** Create Prompt Requests */
+        post: operations["create_prompt_requests_api_v1_studies__study_id__prompt_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/studies/{study_id}/questions": {
         parameters: {
             query?: never;
@@ -1637,6 +1723,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcceptedConsentOut
+         * @description The consent text and version accepted by the participant.
+         */
+        AcceptedConsentOut: {
+            /**
+             * Accepted At
+             * Format: date-time
+             */
+            accepted_at: string;
+            /** Is Snapshot */
+            is_snapshot: boolean;
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /** Study Title */
+            study_title: string;
+            /** Text */
+            text: string | null;
+            /** Version */
+            version: string;
+        };
         /** AccountConfirmRequest */
         AccountConfirmRequest: {
             /** Device Tokens */
@@ -1774,20 +1884,19 @@ export interface components {
         };
         /**
          * ActivityOptions
-         * @description The response scale of an activity that accepts the scale entry type (FR-111).
+         * @description Response settings for scale and choice activities.
          */
         ActivityOptions: {
+            /** Choices */
+            choices?: string[] | null;
             /** End Label */
             end_label?: string | null;
             /** Middle Label */
             middle_label?: string | null;
             /** Points */
             points?: number | null;
-            /**
-             * Scale Type
-             * @enum {string}
-             */
-            scale_type: "numbers" | "faces" | "text" | "slider";
+            /** Scale Type */
+            scale_type?: ("numbers" | "faces" | "text" | "slider") | null;
             /** Start Label */
             start_label?: string | null;
         };
@@ -2219,10 +2328,29 @@ export interface components {
         };
         /** EntryListResponse */
         EntryListResponse: {
+            /**
+             * Free Total
+             * @default 0
+             */
+            free_total: number;
             /** Items */
             items: components["schemas"]["EntryOut"][];
+            /**
+             * Late Total
+             * @default 0
+             */
+            late_total: number;
             /** Next Cursor */
             next_cursor?: string | null;
+            /** Tag Totals */
+            tag_totals?: {
+                [key: string]: number;
+            };
+            /**
+             * Tagged Total
+             * @default 0
+             */
+            tagged_total: number;
             /** Total */
             total: number;
             /** Type Totals */
@@ -2261,6 +2389,18 @@ export interface components {
             participant_id: string;
             /** Prompt Id */
             prompt_id: string | null;
+            /** Prompt Occurrence */
+            prompt_occurrence?: number | null;
+            /** Prompt Opened At */
+            prompt_opened_at?: string | null;
+            /** Prompt Plan Date */
+            prompt_plan_date?: string | null;
+            /** Prompt Scheduled At */
+            prompt_scheduled_at?: string | null;
+            /** Prompt Sent At */
+            prompt_sent_at?: string | null;
+            /** Prompt Shown At */
+            prompt_shown_at?: string | null;
             /**
              * Received At
              * Format: date-time
@@ -2364,7 +2504,7 @@ export interface components {
             /** Completed */
             completed: components["schemas"]["CompletedErasureOut"][];
             /** Next Cursor */
-            next_cursor?: number | null;
+            next_cursor?: string | null;
             /** Scheduled */
             scheduled: components["schemas"]["ScheduledErasureOut"][];
         };
@@ -2462,6 +2602,11 @@ export interface components {
             erasure_due_at: string | null;
             status: components["schemas"]["ParticipantStatus"];
         };
+        /** ExportColumnsResponse */
+        ExportColumnsResponse: {
+            /** Columns */
+            columns?: string[];
+        };
         /** ExportHistoryItem */
         ExportHistoryItem: {
             /** Entry Count */
@@ -2511,6 +2656,70 @@ export interface components {
         ExportHistoryResponse: {
             /** Items */
             items?: components["schemas"]["ExportHistoryItem"][];
+        };
+        /** ExportTicketRequest */
+        ExportTicketRequest: {
+            /** Activity Id */
+            activity_id?: string | null;
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            entry_type?: components["schemas"]["EntryType"] | null;
+            /**
+             * Free Only
+             * @default false
+             */
+            free_only: boolean;
+            /**
+             * Include Csv
+             * @default true
+             */
+            include_csv: boolean;
+            /**
+             * Include Identity
+             * @default false
+             */
+            include_identity: boolean;
+            /**
+             * Include Location
+             * @default false
+             */
+            include_location: boolean;
+            /**
+             * Include Media
+             * @default false
+             */
+            include_media: boolean;
+            /**
+             * Late Only
+             * @default false
+             */
+            late_only: boolean;
+            /** Media Types */
+            media_types?: components["schemas"]["EntryType"][];
+            /** Participant Id */
+            participant_id?: string | null;
+            /** Q */
+            q?: string | null;
+            /**
+             * Scope
+             * @default all
+             * @enum {string}
+             */
+            scope: "all" | "filtered";
+            /** Tag Id */
+            tag_id?: string | null;
+        };
+        /** ExportTicketResponse */
+        ExportTicketResponse: {
+            /**
+             * Expires In
+             * @default 60
+             */
+            expires_in: number;
+            /** Url */
+            url: string;
         };
         /**
          * FreeEntryActivityOut
@@ -2746,6 +2955,31 @@ export interface components {
             /** Prompts */
             prompts: components["schemas"]["OpenPromptOut"][];
         };
+        /** OverviewActivityEntries */
+        OverviewActivityEntries: {
+            /**
+             * Activity Id
+             * Format: uuid
+             */
+            activity_id: string;
+            /**
+             * Free
+             * @default 0
+             */
+            free: number;
+            /**
+             * Late
+             * @default 0
+             */
+            late: number;
+            /** Title */
+            title: string;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
         /** OverviewAdherence */
         OverviewAdherence: {
             /**
@@ -2786,22 +3020,69 @@ export interface components {
         };
         /** OverviewAlert */
         OverviewAlert: {
+            /** Activity Title */
+            activity_title?: string | null;
             /** Alias */
-            alias: string | null;
+            alias?: string | null;
+            /** Code Name */
+            code_name?: string | null;
+            /** Count */
+            count?: number | null;
+            /** Ends At */
+            ends_at?: string | null;
             /** Entered At */
             entered_at?: string | null;
+            /** Entry Id */
+            entry_id?: string | null;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "pending_approval" | "no_entries";
+            kind: "pending_approval" | "no_entries" | "failed_media" | "unplanned_prompts" | "code_ending" | "invitation_expiring";
             /** Last Entry At */
             last_entry_at?: string | null;
+            /** Participant Id */
+            participant_id?: string | null;
+            /** Waiting Count */
+            waiting_count?: number | null;
+        };
+        /** OverviewDay */
+        OverviewDay: {
             /**
-             * Participant Id
-             * Format: uuid
+             * Answered
+             * @default 0
              */
-            participant_id: string;
+            answered: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Expired
+             * @default 0
+             */
+            expired: number;
+            /**
+             * Free Entries
+             * @default 0
+             */
+            free_entries: number;
+            /**
+             * Planned
+             * @default 0
+             */
+            planned: number;
+            /**
+             * Sent Pending
+             * @default 0
+             */
+            sent_pending: number;
+            /**
+             * Unplanned
+             * @default 0
+             */
+            unplanned: number;
         };
         /** OverviewEntry */
         OverviewEntry: {
@@ -3023,6 +3304,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Erasure Due At */
+            erasure_due_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -3359,6 +3642,63 @@ export interface components {
             /** Shown At */
             shown_at?: string | null;
         };
+        /** PromptRequestCreate */
+        PromptRequestCreate: {
+            /**
+             * Activity Id
+             * Format: uuid
+             */
+            activity_id: string;
+            /** Participant Ids */
+            participant_ids: string[];
+        };
+        /** PromptRequestOut */
+        PromptRequestOut: {
+            /**
+             * Activity Id
+             * Format: uuid
+             */
+            activity_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Participant Alias */
+            participant_alias?: string | null;
+            /**
+             * Participant Id
+             * Format: uuid
+             */
+            participant_id: string;
+            /** Processed At */
+            processed_at?: string | null;
+            /** Prompt Id */
+            prompt_id?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Scheduled At */
+            scheduled_at?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "planned" | "unplanned";
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+        };
         /**
          * PromptStatus
          * @enum {string}
@@ -3648,6 +3988,7 @@ export interface components {
             max_prompts_per_day: number;
             /** Max Prompts Per Slot */
             max_prompts_per_slot: number;
+            my_role?: components["schemas"]["StudyRole"] | null;
             /** Participant Count */
             participant_count: number;
             schedule_style: components["schemas"]["ScheduleStyle"];
@@ -3721,9 +4062,22 @@ export interface components {
              * Format: date
              */
             date: string;
+            /** Days */
+            days?: components["schemas"]["OverviewDay"][];
             entries: components["schemas"]["OverviewEntryCounts"];
+            /** Entries By Activity */
+            entries_by_activity?: components["schemas"]["OverviewActivityEntries"][];
+            /** Entries By Type */
+            entries_by_type?: {
+                [key: string]: number;
+            };
             /** Last Entries */
             last_entries?: components["schemas"]["OverviewEntry"][];
+            /**
+             * Late Total
+             * @default 0
+             */
+            late_total: number;
             participants: components["schemas"]["OverviewParticipantCounts"];
             /**
              * Study Id
@@ -4635,7 +4989,7 @@ export interface operations {
     list_erasures_api_v1_admin_erasures_get: {
         parameters: {
             query?: {
-                cursor?: number | null;
+                cursor?: string | null;
                 limit?: number;
             };
             header?: never;
@@ -5313,6 +5667,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AvailabilityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_my_consent_api_v1_participation_me_consent_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedConsentOut"];
                 };
             };
             /** @description Validation Error */
@@ -6478,6 +6863,109 @@ export interface operations {
             };
         };
     };
+    list_export_columns_api_v1_studies__study_id__export_columns_get: {
+        parameters: {
+            query?: {
+                include_location?: boolean;
+                include_identity?: boolean;
+                include_media?: boolean;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportColumnsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_export_api_v1_studies__study_id__export_download_get: {
+        parameters: {
+            query: {
+                ticket: string;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_ticket_api_v1_studies__study_id__export_ticket_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportTicketRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportTicketResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_exports_api_v1_studies__study_id__exports_get: {
         parameters: {
             query?: never;
@@ -7218,6 +7706,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PoolSendOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prompt_requests_api_v1_studies__study_id__prompt_requests_get: {
+        parameters: {
+            query?: {
+                activity_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRequestOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_prompt_requests_api_v1_studies__study_id__prompt_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRequestOut"][];
                 };
             };
             /** @description Validation Error */

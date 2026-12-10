@@ -149,6 +149,37 @@ def test_create_an_activity_with_each_response_scale(
     assert slider.json()["options"]["points"] is None
 
 
+def test_create_choice_activity_with_options(
+    client: TestClient, study: Study, designer: UserAccount, bearer_headers
+) -> None:
+    response = client.post(
+        f"/api/v1/studies/{study.id}/activities",
+        headers=bearer_headers(designer),
+        json=_payload(entry_types=["choice"], options={"choices": ["  Park  ", "Street"]}),
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["options"]["choices"] == ["Park", "Street"]
+    assert response.json()["options"]["scale_type"] is None
+
+
+def test_create_mixed_scale_and_choice_activity(
+    client: TestClient, study: Study, designer: UserAccount, bearer_headers
+) -> None:
+    response = client.post(
+        f"/api/v1/studies/{study.id}/activities",
+        headers=bearer_headers(designer),
+        json=_payload(
+            entry_types=["scale", "choice"],
+            options={**NUMBER_SCALE, "choices": ["Park", "Street"]},
+        ),
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["options"]["scale_type"] == "numbers"
+    assert response.json()["options"]["choices"] == ["Park", "Street"]
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -177,6 +208,20 @@ def test_create_an_activity_with_each_response_scale(
             "options": {"scale_type": "numbers", "points": 5, "start_label": "Low"},
         },
         {"entry_types": ["scale"], "options": {"scale_type": "slider", "points": 5}},
+        {"entry_types": ["choice"]},
+        {"entry_types": ["choice"], "options": {"choices": ["Only one"]}},
+        {
+            "entry_types": ["choice"],
+            "options": {"choices": [f"Option {index}" for index in range(13)]},
+        },
+        {"entry_types": ["choice"], "options": {"choices": ["Park", " park "]}},
+        {"entry_types": ["choice"], "options": {"choices": ["Park", "  "]}},
+        {"entry_types": ["choice"], "options": {"choices": ["Park", "x" * 81]}},
+        {"entry_types": ["text"], "options": {"choices": ["Park", "Street"]}},
+        {
+            "entry_types": ["choice"],
+            "options": {"choices": ["Park", "Street"], "points": 5},
+        },
         {
             "entry_types": ["scale"],
             "options": {"scale_type": "slider", "middle_label": "Middle"},

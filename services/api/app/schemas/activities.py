@@ -12,15 +12,16 @@ ScaleType = Literal["numbers", "faces", "text", "slider"]
 
 
 class ActivityOptions(BaseModel):
-    """The response scale of an activity that accepts the scale entry type (FR-111)."""
+    """Response settings for scale and choice activities."""
 
     model_config = ConfigDict(extra="forbid")
 
-    scale_type: ScaleType
+    scale_type: ScaleType | None = None
     points: int | None = None
     start_label: str | None = None
     end_label: str | None = None
     middle_label: str | None = None
+    choices: list[str] | None = None
 
     @field_validator("start_label", "end_label", "middle_label")
     @classmethod
@@ -30,14 +31,49 @@ class ActivityOptions(BaseModel):
         stripped = value.strip()
         return stripped or None
 
+    @field_validator("choices")
+    @classmethod
+    def _strip_choices(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return [choice.strip() for choice in value]
+
 
 def validate_options(entry_types: list[EntryType], options: ActivityOptions | None) -> None:
-    """Check the response scale against FR-111."""
-    if EntryType.SCALE not in entry_types:
+    """Check response settings against the accepted entry types."""
+    accepts_scale = EntryType.SCALE in entry_types
+    accepts_choice = EntryType.CHOICE in entry_types
+    if options is None:
+        if accepts_scale:
+            raise ValueError("a response scale is required when the scale entry type is accepted")
+        if accepts_choice:
+            raise ValueError("choices are required when the choice entry type is accepted")
+        return
+
+    scale_fields = {"scale_type", "points", "start_label", "end_label", "middle_label"}
+    supplied = options.model_fields_set
+    if not accepts_scale and scale_fields.intersection(supplied):
+        raise ValueError("options are only allowed when the scale entry type is accepted")
+    if not accepts_choice and "choices" in supplied:
+        raise ValueError("choices are only allowed when the choice entry type is accepted")
+    if not accepts_scale and not accepts_choice:
         if options is not None:
             raise ValueError("options are only allowed when the scale entry type is accepted")
+
+    if accepts_choice:
+        choices = options.choices
+        if choices is None or not 2 <= len(choices) <= 12:
+            raise ValueError("a choice activity requires 2 to 12 choices")
+        if any(not choice for choice in choices):
+            raise ValueError("choice options must not be empty")
+        if any(len(choice) > 80 for choice in choices):
+            raise ValueError("choice options must be at most 80 characters")
+        if len({choice.casefold() for choice in choices}) != len(choices):
+            raise ValueError("choice options must be unique")
+
+    if not accepts_scale:
         return
-    if options is None:
+    if options.scale_type is None:
         raise ValueError("a response scale is required when the scale entry type is accepted")
 
     points = options.points

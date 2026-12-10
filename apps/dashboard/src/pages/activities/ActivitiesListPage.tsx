@@ -18,6 +18,7 @@ const typeLabels: Record<Exclude<CaptureType, 'scale'>, ActivitiesKey> = {
   text: 'type.text',
   video: 'type.video',
   audio: 'type.audio',
+  choice: 'type.choice',
 }
 
 const tones = ['blue', 'teal', 'amber'] as const
@@ -27,7 +28,14 @@ function toneClass(index: number) {
 }
 
 function isCaptureType(value: string): value is CaptureType {
-  return value === 'photo' || value === 'text' || value === 'video' || value === 'audio' || value === 'scale'
+  return (
+    value === 'photo' ||
+    value === 'text' ||
+    value === 'video' ||
+    value === 'audio' ||
+    value === 'scale' ||
+    value === 'choice'
+  )
 }
 
 function typeLabel(activity: Activity, type: CaptureType): string {

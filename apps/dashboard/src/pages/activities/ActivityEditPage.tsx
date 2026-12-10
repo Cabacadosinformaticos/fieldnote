@@ -11,6 +11,8 @@ import {
   WarningIcon,
 } from '../../components/activities/ActivityIcons'
 import PromptRequestList from '../../components/activities/PromptRequestList'
+import ChoiceEditor from '../../components/activities/ChoiceEditor'
+import ChoicePreview from '../../components/activities/ChoicePreview'
 import ScalePreview from '../../components/activities/ScalePreview'
 import Toggle from '../../components/activities/Toggle'
 import TypeIcon from '../../components/activities/TypeIcon'
@@ -32,7 +34,7 @@ import { studiesErrorMessage, useStudy, useStudyRole } from '../../api/studies'
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
-const typeOrder: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale']
+const typeOrder: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale', 'choice']
 
 const typeLabelKeys: Record<CaptureType, ActivitiesKey> = {
   photo: 'type.photo',
@@ -40,6 +42,7 @@ const typeLabelKeys: Record<CaptureType, ActivitiesKey> = {
   video: 'type.video',
   audio: 'type.audio',
   scale: 'type.scale',
+  choice: 'type.choice',
 }
 
 const scaleKinds: ScaleKind[] = ['number', 'faces', 'text', 'bar']
@@ -594,6 +597,26 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
             </section>
           ) : null}
 
+          {draft.types.includes('choice') ? (
+            <section className="card ac-section" aria-label={t('edit.choice.section')}>
+              <div className="ac-section-heading">
+                <h2 className="h2">{t('edit.choice.section')}</h2>
+                <p className="ac-sub">{t('edit.choice.subtitle')}</p>
+              </div>
+              <ChoiceEditor
+                choices={draft.choices}
+                onChange={(choices) => patch({ choices })}
+              />
+              <div className="ac-preview-box">
+                <span className="ac-preview-label">{t('edit.choice.previewLabel')}</span>
+                <div className="ac-preview-card">
+                  <span className="ac-preview-question">{title}</span>
+                  <ChoicePreview choices={draft.choices} />
+                </div>
+              </div>
+            </section>
+          ) : null}
+
           <section className="card ac-section" aria-label={t('edit.free.section')}>
             <div className="ac-section-head">
               <div className="ac-section-heading">
@@ -826,6 +849,13 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   {active === 'scale' ? (
                     <div className="ac-phone-scale">
                       <ScalePreview scale={scale} />
+                    </div>
+                  ) : null}
+
+                  {active === 'choice' ? (
+                    <div className="ac-phone-scale">
+                      <span className="ac-preview-question">{t('edit.choice.previewLabel')}</span>
+                      <ChoicePreview choices={draft.choices} />
                     </div>
                   ) : null}
                 </>

@@ -455,8 +455,22 @@
       },
       "ActivityOptions": {
         "additionalProperties": false,
-        "description": "The response scale of an activity that accepts the scale entry type (FR-111).",
+        "description": "Response settings for scale and choice activities.",
         "properties": {
+          "choices": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choices"
+          },
           "end_label": {
             "anyOf": [
               {
@@ -491,14 +505,21 @@
             "title": "Points"
           },
           "scale_type": {
-            "enum": [
-              "numbers",
-              "faces",
-              "text",
-              "slider"
+            "anyOf": [
+              {
+                "enum": [
+                  "numbers",
+                  "faces",
+                  "text",
+                  "slider"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Scale Type",
-            "type": "string"
+            "title": "Scale Type"
           },
           "start_label": {
             "anyOf": [
@@ -512,9 +533,6 @@
             "title": "Start Label"
           }
         },
-        "required": [
-          "scale_type"
-        ],
         "title": "ActivityOptions",
         "type": "object"
       },

@@ -343,11 +343,15 @@ def _validate_scale(payload: EntrySubmitRequest, activity: Activity) -> None:
 
 
 def _validate_choice(payload: EntrySubmitRequest, activity: Activity) -> None:
-    if payload.choice is None or not payload.choice.strip():
+    choice = payload.choice.strip() if payload.choice is not None else ""
+    if not choice:
         raise ApiError(422, "choice_required", "A choice entry needs the chosen option.")
-    choices = (activity.options or {}).get("choices")
-    if isinstance(choices, list) and payload.choice not in choices:
+    if len(choice) > 80:
         raise ApiError(422, "choice_invalid", "The chosen option is not part of the activity.")
+    choices = (activity.options or {}).get("choices")
+    if isinstance(choices, list) and choice not in choices:
+        raise ApiError(422, "choice_invalid", "The chosen option is not part of the activity.")
+    payload.choice = choice
 
 
 def _validate_location(payload: EntrySubmitRequest, activity: Activity) -> None:

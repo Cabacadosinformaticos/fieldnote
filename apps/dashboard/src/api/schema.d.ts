@@ -1884,20 +1884,19 @@ export interface components {
         };
         /**
          * ActivityOptions
-         * @description The response scale of an activity that accepts the scale entry type (FR-111).
+         * @description Response settings for scale and choice activities.
          */
         ActivityOptions: {
+            /** Choices */
+            choices?: string[] | null;
             /** End Label */
             end_label?: string | null;
             /** Middle Label */
             middle_label?: string | null;
             /** Points */
             points?: number | null;
-            /**
-             * Scale Type
-             * @enum {string}
-             */
-            scale_type: "numbers" | "faces" | "text" | "slider";
+            /** Scale Type */
+            scale_type?: ("numbers" | "faces" | "text" | "slider") | null;
             /** Start Label */
             start_label?: string | null;
         };

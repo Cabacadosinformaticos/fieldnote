@@ -226,6 +226,13 @@ export default function EntryDetailScreen() {
           </View>
         ) : null}
 
+        {entry.entryType === 'choice' && entry.payload.choice ? (
+          <View style={styles.contentCard}>
+            <Text style={styles.contentLabel}>{td('entry.choiceValue')}</Text>
+            <Text style={styles.contentValue}>{entry.payload.choice}</Text>
+          </View>
+        ) : null}
+
         {body ? (
           <View style={styles.contentCard}>
             <Text style={styles.contentLabel}>

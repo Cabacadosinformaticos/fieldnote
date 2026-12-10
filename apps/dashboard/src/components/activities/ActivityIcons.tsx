@@ -55,6 +55,17 @@ export function ScaleIcon(props: IconProps) {
   )
 }
 
+export function ChoiceIcon(props: IconProps) {
+  return (
+    <svg width={18} height={18} {...stroke} {...props}>
+      <circle cx="6" cy="6" r="2" />
+      <path d="M12 6h7M12 12h7M12 18h7" />
+      <path d="m4.5 12 1.5 1.5 3-3" />
+      <path d="m4.5 18 1.5 1.5 3-3" />
+    </svg>
+  )
+}
+
 export function PencilIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>

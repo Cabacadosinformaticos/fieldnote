@@ -7,17 +7,6 @@ import { td } from '@/i18n/td';
 import type { CaptureType } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
 
-const recordRoutes: Record<
-  CaptureType,
-  '/record/photo' | '/record/text' | '/record/video' | '/record/audio' | '/record/scale'
-> = {
-  photo: '/record/photo',
-  text: '/record/text',
-  video: '/record/video',
-  audio: '/record/audio',
-  scale: '/record/scale',
-};
-
 type CaptureTypeTabsProps = {
   active: CaptureType;
   types: CaptureType[];
@@ -47,12 +36,11 @@ export function CaptureTypeTabs({
             key={type}
             onPress={() => {
               if (!selected) {
-                router.replace({
-                  pathname: recordRoutes[type],
-                  params: promptId
-                    ? { activityId, promptId }
-                    : { activityId },
-                });
+                router.replace(
+                  `/record/${type}?activityId=${encodeURIComponent(activityId)}${
+                    promptId ? `&promptId=${encodeURIComponent(promptId)}` : ''
+                  }`,
+                );
               }
             }}
             style={({ pressed }) => [

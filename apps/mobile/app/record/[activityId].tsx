@@ -8,19 +8,7 @@ import { RecordHeader } from '@/components/daily/RecordHeader';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { recordPromptOpened } from '@/queue/promptEvents';
-import type { CaptureType } from '@/queue/types';
 import { colors, fonts, spacing } from '@/theme';
-
-const recordRoutes: Record<
-  CaptureType,
-  '/record/photo' | '/record/text' | '/record/video' | '/record/audio' | '/record/scale'
-> = {
-  photo: '/record/photo',
-  text: '/record/text',
-  video: '/record/video',
-  audio: '/record/audio',
-  scale: '/record/scale',
-};
 
 // No screen of its own: an activity opens directly on its first capture type, with the instruction
 // and warnings on top and tabs for the other types.
@@ -82,12 +70,9 @@ export default function ActivityScreen() {
 
   return (
     <Redirect
-      href={{
-        pathname: recordRoutes[firstType],
-        params: activity.promptId
-          ? { activityId: activity.id, promptId: activity.promptId }
-          : { activityId: activity.id },
-      }}
+      href={`/record/${firstType}?activityId=${encodeURIComponent(activity.id)}${
+        activity.promptId ? `&promptId=${encodeURIComponent(activity.promptId)}` : ''
+      }`}
     />
   );
 }

@@ -13,6 +13,7 @@ const daily = {
   'type.video': 'Vídeo',
   'type.audio': 'Áudio',
   'type.scale': 'Escala',
+  'type.choice': 'Escolha',
 
   'today.studyDay': '{study} · Dia {day} de {total}',
   'today.studyLine': '{study}',
@@ -154,6 +155,10 @@ const daily = {
   'record.text.label': 'A sua resposta',
   'record.text.placeholder': 'Escreva aqui a sua resposta',
   'record.text.toAudio': 'Gravar áudio em vez disso',
+  'record.choice.title': 'Escolha uma opção',
+  'record.choice.help': 'Escolha uma opção para continuar.',
+  'record.choice.save': 'Guardar',
+  'record.choice.continue': 'Escolha uma opção para continuar',
 
   'record.video.recording': 'A gravar',
   'record.video.limit': 'O vídeo pára sozinho aos 2 minutos.',
@@ -250,6 +255,7 @@ const daily = {
   'entry.audioSent':
     'O áudio foi enviado para a equipa do estudo. Já não está guardado neste telemóvel.',
   'entry.scaleValue': '{value} de {max}',
+  'entry.choiceValue': 'Opção escolhida',
   'entry.notFound': 'Registo não encontrado.',
   'entry.failedTitle': 'Problema no envio',
   'entry.failed.session':

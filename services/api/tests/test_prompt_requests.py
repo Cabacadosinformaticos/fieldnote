@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.models import (
     Activity,
     AuditLog,
-    Participant,
     Prompt,
     PromptRequest,
     Study,

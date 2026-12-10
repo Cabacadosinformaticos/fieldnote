@@ -1,4 +1,4 @@
-export type CaptureType = 'text' | 'photo' | 'video' | 'audio' | 'scale';
+export type CaptureType = 'text' | 'photo' | 'video' | 'audio' | 'scale' | 'choice';
 export type ScaleType = 'numbers' | 'faces' | 'text' | 'slider';
 export type WarningId = 'privacy' | 'locationOn' | 'locationOff';
 
@@ -31,6 +31,7 @@ export type PromptActivity = {
   expectedMinutes: number;
   captureLocation: boolean;
   scale: ScaleConfig | null;
+  choices: string[] | null;
   scheduledAt: string | null;
   sentAt: string | null;
   closesAt: string;
@@ -47,6 +48,7 @@ export type FreeEntryActivity = {
   warnings: WarningId[];
   captureLocation: boolean;
   scale: ScaleConfig | null;
+  choices: string[] | null;
   maxFreeEntriesPerDay: number | null;
   freeEntriesUsedToday: number;
 };

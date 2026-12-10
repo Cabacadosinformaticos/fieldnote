@@ -566,6 +566,57 @@ def test_scale_value_must_fit_the_scale(
     assert response.json()["error"]["code"] == "scale_value_out_of_range"
 
 
+def test_choice_entry_must_match_configured_option(
+    client: TestClient, session: Session, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("choice",), options={"choices": ["Park", "Street"]})
+    payload = entry_payload(activity, entry_type="choice", body=None, choice="  Park  ")
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 200
+    entry = session.get(Entry, uuid.UUID(str(payload["id"])))
+    assert entry is not None
+    assert entry.choice == "Park"
+
+
+def test_choice_entry_outside_configured_options_is_refused(
+    client: TestClient, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("choice",), options={"choices": ["Park", "Street"]})
+
+    response = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, entry_type="choice", body=None, choice="Beach"),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "choice_invalid"
+
+
+def test_legacy_choice_activity_accepts_non_empty_text_up_to_80_characters(
+    client: TestClient, session: Session, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("choice",))
+    too_long = entry_payload(
+        activity,
+        entry_type="choice",
+        body=None,
+        choice=" " + "x" * 81 + " ",
+    )
+    refused = client.post(ENTRIES, headers=device_headers(), json=too_long)
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "choice_invalid"
+
+    payload = entry_payload(activity, entry_type="choice", body=None, choice=" legacy ")
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+    assert response.status_code == 200
+    entry = session.get(Entry, uuid.UUID(str(payload["id"])))
+    assert entry is not None
+    assert entry.choice == "legacy"
+
+
 def test_prompt_of_another_participant_is_refused(
     client: TestClient,
     study,

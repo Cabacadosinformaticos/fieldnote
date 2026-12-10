@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeIcons } from '@/components/daily/captureType';
-import { failureReason, formatRecorded } from '@/components/daily/entryFormat';
+import { entryAnswer, failureReason, formatRecorded } from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import type { OutboxEntry } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -17,6 +17,7 @@ export function EntryRow({ entry }: EntryRowProps) {
   const isPhoto = entry.entryType === 'photo';
   const failed = entry.state === 'failed';
   const scaleValue = entry.payload.value;
+  const answer = entryAnswer(entry);
 
   return (
     <View style={[styles.card, failed && styles.cardFailed]}>
@@ -43,6 +44,11 @@ export function EntryRow({ entry }: EntryRowProps) {
           <Text numberOfLines={1} style={styles.title}>
             {entry.activityTitle}
           </Text>
+          {answer ? (
+            <Text numberOfLines={1} style={styles.answer}>
+              {answer}
+            </Text>
+          ) : null}
           <View style={styles.metaRow}>
             <Text numberOfLines={1} style={styles.when}>
               {formatRecorded(entry.recordedAt)}
@@ -114,6 +120,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
     color: colors.text,
+  },
+  answer: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 19,
+    color: colors.textBody,
   },
   metaRow: {
     flexDirection: 'row',

@@ -42,7 +42,7 @@ type PromptSource = {
   closes_at: string;
 };
 
-const CAPTURE_TYPES: CaptureType[] = ['text', 'photo', 'video', 'audio', 'scale'];
+const CAPTURE_TYPES: CaptureType[] = ['text', 'photo', 'video', 'audio', 'scale', 'choice'];
 const SCALE_TYPES: ScaleType[] = ['numbers', 'faces', 'text', 'slider'];
 
 function captureTypeOf(value: string): CaptureType | null {
@@ -86,6 +86,20 @@ export function scaleConfigOf(options: Record<string, unknown> | null): ScaleCon
   };
 }
 
+function choicesOf(options: Record<string, unknown> | null): string[] | null {
+  const choices = options?.choices;
+  if (
+    !Array.isArray(choices) ||
+    choices.length < 2 ||
+    !choices.every(
+      (choice): choice is string => typeof choice === 'string' && choice.trim().length > 0,
+    )
+  ) {
+    return null;
+  }
+  return choices.map((choice) => choice.trim());
+}
+
 function supportedCaptureTypes(
   entryTypes: string[],
   scale: ScaleConfig | null,
@@ -117,6 +131,7 @@ export function activityFromPrompt(
   participation: Participation,
 ): PromptActivity {
   const scale = scaleConfigOf(prompt.options);
+  const choices = choicesOf(prompt.options);
   const captureTypes = supportedCaptureTypes(prompt.entry_types, scale);
 
   return {
@@ -131,6 +146,7 @@ export function activityFromPrompt(
     expectedMinutes: prompt.expected_minutes,
     captureLocation: prompt.capture_location,
     scale,
+    choices,
     scheduledAt: prompt.scheduled_at,
     sentAt: prompt.sent_at,
     closesAt: prompt.closes_at,
@@ -153,6 +169,7 @@ export function activityFromFreeEntry(
   participation: Participation,
 ): FreeEntryActivity {
   const scale = scaleConfigOf(activity.options);
+  const choices = choicesOf(activity.options);
   const captureTypes = supportedCaptureTypes(activity.entry_types, scale);
 
   return {
@@ -165,6 +182,7 @@ export function activityFromFreeEntry(
     warnings: warningsOf(captureTypes, activity.capture_location),
     captureLocation: activity.capture_location,
     scale,
+    choices,
     maxFreeEntriesPerDay: activity.max_free_entries_per_day,
     freeEntriesUsedToday: activity.free_entries_used_today,
   };
@@ -183,6 +201,7 @@ export function promptActivityOf(free: FreeEntryActivity): PromptActivity {
     expectedMinutes: 0,
     captureLocation: free.captureLocation,
     scale: free.scale,
+    choices: free.choices,
     scheduledAt: null,
     sentAt: null,
     closesAt: '',
