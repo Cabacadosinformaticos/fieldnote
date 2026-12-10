@@ -7,7 +7,7 @@ import {
   updateParticipationStatus,
 } from '@/state/participations';
 
-import { listAnsweredPromptIds } from './outbox';
+import { listAnsweredPromptIds, listOutboxEntries } from './outbox';
 import {
   cacheFreeActivity,
   clearCachedFreeActivity,
@@ -25,6 +25,7 @@ import {
 import type {
   CaptureType,
   FreeEntryActivity,
+  OutboxEntry,
   PromptActivity,
   PromptSourceKind,
   ScaleConfig,
@@ -415,6 +416,47 @@ async function getDueLocalPlanActivity(
   return { ...record.activity, source: 'local_plan' };
 }
 
+function isSameLocalDay(iso: string, reference: Date): boolean {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return false;
+  }
+  return (
+    parsed.getFullYear() === reference.getFullYear() &&
+    parsed.getMonth() === reference.getMonth() &&
+    parsed.getDate() === reference.getDate()
+  );
+}
+
+// Adds today's unsent free entries (local day of recordedAt) to the server count.
+// Examples:
+//   usedToday(1, [{ promptId: null, state: 'queued', recordedAt: '2026-12-09T10:00:00' }], new Date('2026-12-09T12:00:00')) => 2
+//   usedToday(1, [{ promptId: null, state: 'failed', recordedAt: '2026-12-09T10:00:00' }], new Date('2026-12-09T12:00:00')) => 1
+//   usedToday(1, [{ promptId: 'p1', state: 'queued', recordedAt: '2026-12-09T10:00:00' }], new Date('2026-12-09T12:00:00')) => 1
+export function usedToday(
+  serverCount: number,
+  queued: readonly Pick<OutboxEntry, 'promptId' | 'recordedAt' | 'state'>[],
+  now: Date | number = new Date(),
+): number {
+  const reference = now instanceof Date ? now : new Date(now);
+  let pending = 0;
+
+  for (const entry of queued) {
+    if (entry.promptId !== null) {
+      continue;
+    }
+    // Sent rows are already in serverCount; failed rows were rejected or dropped.
+    if (entry.state !== 'queued' && entry.state !== 'sending') {
+      continue;
+    }
+    if (isSameLocalDay(entry.recordedAt, reference)) {
+      pending += 1;
+    }
+  }
+
+  return serverCount + pending;
+}
+
 /**
  * Fetches the open prompts and the free-entry activities of every active participation, then
  * falls back to the last copy saved on the phone for studies whose request failed. A prompt
@@ -478,6 +520,17 @@ export async function loadTodayPrompts(
     }
   }
 
+  const outboxEntries = await listOutboxEntries().catch(() => []);
+  const now = new Date();
+  const adjustedFreeActivities = [...freeActivities.values()].map((activity) => ({
+    ...activity,
+    freeEntriesUsedToday: usedToday(
+      activity.freeEntriesUsedToday,
+      outboxEntries.filter((entry) => entry.activityId === activity.id),
+      now,
+    ),
+  }));
+
   const answered = await listAnsweredPromptIds();
   const localPlan = await listLocalPlanRecords().catch(() => []);
   const activities = mergeTodayPrompts(
@@ -490,7 +543,7 @@ export async function loadTodayPrompts(
 
   return {
     activities,
-    freeActivities: [...freeActivities.values()],
+    freeActivities: adjustedFreeActivities,
     participations: await listParticipations(),
     studyStatuses,
     offline,
@@ -523,7 +576,11 @@ export async function cachedActivity(
 
 /** Prepares the recording flow for a free entry, which carries no prompt. */
 export async function cacheFreeEntry(activity: FreeEntryActivity): Promise<void> {
-  await cacheFreeActivity(activity);
+  // Keep the cached server count untouched so opening a free entry offline never stacks outbox counts.
+  const cached = await getCachedFreeActivity(activity.id).catch(() => null);
+  await cacheFreeActivity(
+    cached ? { ...activity, freeEntriesUsedToday: cached.freeEntriesUsedToday } : activity,
+  );
 }
 
 /** A prompt answer must be recorded against the prompt, not as a free entry. */

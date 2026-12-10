@@ -96,7 +96,7 @@ export default function PhotoRecordScreen() {
     setError(null);
     try {
       const result: CameraCapturedPicture | undefined =
-        await cameraRef.current.takePictureAsync({ quality: 0.8 });
+        await cameraRef.current.takePictureAsync({ quality: 0.7 });
       if (!result?.uri) {
         throw new Error('photo_missing');
       }

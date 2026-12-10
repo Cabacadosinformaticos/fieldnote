@@ -23,7 +23,7 @@ import {
   updateEntryMedia,
 } from './outbox';
 import { sendPendingPromptEvents } from './promptEvents';
-import { backoffMs } from './stable';
+import { backoffMs, needsSecondFlushPass, uploadTimeoutMs } from './stable';
 import type { MediaAttachment, OutboxEntry } from './types';
 
 type DeviceClient = NonNullable<
@@ -144,13 +144,27 @@ async function uploadMedia(
     throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
   }
 
+  const controller = new AbortController();
+  const timeoutMs = uploadTimeoutMs(media.sizeBytes);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new SendError('upload_timeout', 'transient'));
+    }, timeoutMs);
+  });
+
   try {
-    const uploaded = await file.upload(ticket.upload_url, {
-      httpMethod: uploadMethod(ticket.method),
-      uploadType: UploadType.BINARY_CONTENT,
-      headers: ticket.headers,
-      mimeType: media.mimeType,
-    });
+    const uploaded = await Promise.race([
+      file.upload(ticket.upload_url, {
+        httpMethod: uploadMethod(ticket.method),
+        uploadType: UploadType.BINARY_CONTENT,
+        headers: ticket.headers,
+        mimeType: media.mimeType,
+        signal: controller.signal,
+      }),
+      timeoutPromise,
+    ]);
     if (uploaded.status < 200 || uploaded.status >= 300) {
       // Signed upload URLs expire; retrying asks the API for a fresh ticket.
       throw new SendError(`upload_http_${uploaded.status}`, 'transient');
@@ -160,6 +174,10 @@ async function uploadMedia(
       throw error;
     }
     throw new SendError('upload_failed', 'transient');
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
   }
 
   return { ...media, mediaObjectId: ticket.media_object_id };
@@ -171,11 +189,18 @@ async function sendEntry(
 ): Promise<string> {
   const media = [...entry.media];
   for (let index = 0; index < media.length; index += 1) {
+    if (isStudyClearing(entry.studyId)) {
+      throw new SendError('study_clearing', 'transient');
+    }
     const uploaded = await uploadMedia(client, entry, media[index]);
     if (uploaded.mediaObjectId !== media[index].mediaObjectId) {
       media[index] = uploaded;
       await updateEntryMedia(entry.id, media);
     }
+  }
+
+  if (isStudyClearing(entry.studyId)) {
+    throw new SendError('study_clearing', 'transient');
   }
 
   let result;
@@ -244,6 +269,9 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
   let failed = 0;
 
   for (const entry of pending) {
+    if (isStudyClearing(entry.studyId)) {
+      continue;
+    }
     // Count every attempt up front so repeated SecureStore misses also hit their attempt cap.
     const attemptCount = entry.attempts + 1;
     await markEntrySending(entry.id);
@@ -258,10 +286,16 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
       }
 
       const receivedAt = await sendEntry(client, entry);
+      if (isStudyClearing(entry.studyId)) {
+        continue;
+      }
       await markEntrySent(entry.id, receivedAt);
       await deleteLocalMedia(entry);
       sent += 1;
     } catch (error) {
+      if (isStudyClearing(entry.studyId)) {
+        continue;
+      }
       const failure =
         error instanceof SendError
           ? error
@@ -292,7 +326,34 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
 }
 
 let activeFlush: Promise<FlushReport> | null = null;
+let activeIncludeBackoff = false;
+let pendingBackoffPass = false;
 let onScheduleRetry: (() => void) | null = null;
+const clearingStudies = new Map<string, number>();
+
+export function isStudyClearing(studyId: string): boolean {
+  return (clearingStudies.get(studyId) ?? 0) > 0;
+}
+
+/** Marks a study as clearing so in-flight flushes skip it while erasure wipes its queue. */
+export function beginClearingStudy(studyId: string): void {
+  clearingStudies.set(studyId, (clearingStudies.get(studyId) ?? 0) + 1);
+}
+
+export function endClearingStudy(studyId: string): void {
+  const next = (clearingStudies.get(studyId) ?? 0) - 1;
+  if (next > 0) {
+    clearingStudies.set(studyId, next);
+  } else {
+    clearingStudies.delete(studyId);
+  }
+}
+
+export async function waitForActiveFlush(): Promise<void> {
+  while (activeFlush) {
+    await activeFlush.catch(() => undefined);
+  }
+}
 
 /** Registers the queue timer callback so index.ts can re-arm after every flush without a cycle. */
 export function registerRetryScheduler(callback: () => void): void {
@@ -304,12 +365,34 @@ export function scheduleOutboxRetry(): void {
   onScheduleRetry?.();
 }
 
+async function runFlushLoop(initialIncludeBackoff: boolean): Promise<FlushReport> {
+  let report = await runFlush(initialIncludeBackoff);
+  while (pendingBackoffPass) {
+    pendingBackoffPass = false;
+    const second = await runFlush(true);
+    report = {
+      sent: report.sent + second.sent,
+      failed: report.failed + second.failed,
+      offline: second.offline,
+    };
+  }
+  return report;
+}
+
 export function flushOutbox(includeBackoff = false): Promise<FlushReport> {
   if (!activeFlush) {
-    activeFlush = runFlush(includeBackoff).finally(() => {
+    activeIncludeBackoff = includeBackoff;
+    pendingBackoffPass = false;
+    activeFlush = runFlushLoop(includeBackoff).finally(() => {
       activeFlush = null;
+      activeIncludeBackoff = false;
+      pendingBackoffPass = false;
       onScheduleRetry?.();
     });
+  } else if (needsSecondFlushPass(activeIncludeBackoff, includeBackoff)) {
+    // Flip activeIncludeBackoff too so repeated retry taps do not queue extra passes.
+    pendingBackoffPass = true;
+    activeIncludeBackoff = true;
   }
   return activeFlush;
 }

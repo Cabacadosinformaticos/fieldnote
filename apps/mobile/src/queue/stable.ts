@@ -2,6 +2,9 @@ import type { EntryPayload, OutboxEntry } from './types';
 
 const MIN_RETRY_DELAY_MS = 5_000;
 const MAX_RETRY_DELAY_MS = 60_000;
+const MIN_UPLOAD_TIMEOUT_MS = 30_000;
+const MAX_UPLOAD_TIMEOUT_MS = 600_000;
+const UPLOAD_BYTES_PER_MS = 100; // 100 kB/s budget before capping at 10 minutes.
 
 type JsonObject = Record<string, unknown>;
 
@@ -88,4 +91,29 @@ export function nextRetryDelay(
 
   const remaining = earliest - now;
   return Math.min(MAX_RETRY_DELAY_MS, Math.max(MIN_RETRY_DELAY_MS, remaining));
+}
+
+// Timeout for a media upload: max(30 s, size / 100 kB/s), capped at 10 minutes.
+// Examples:
+//   uploadTimeoutMs(0) => 30000
+//   uploadTimeoutMs(5_000_000) => 50000
+//   uploadTimeoutMs(100_000_000) => 600000
+export function uploadTimeoutMs(sizeBytes: number): number {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return MIN_UPLOAD_TIMEOUT_MS;
+  }
+  const scaled = Math.ceil(sizeBytes / UPLOAD_BYTES_PER_MS);
+  return Math.min(MAX_UPLOAD_TIMEOUT_MS, Math.max(MIN_UPLOAD_TIMEOUT_MS, scaled));
+}
+
+// Whether a forced retry needs a second pass because the running flush skipped backoff entries.
+// Examples:
+//   needsSecondFlushPass(false, true) => true
+//   needsSecondFlushPass(true, true) => false
+//   needsSecondFlushPass(false, false) => false
+export function needsSecondFlushPass(
+  runningIncludeBackoff: boolean,
+  requestedIncludeBackoff: boolean,
+): boolean {
+  return !runningIncludeBackoff && requestedIncludeBackoff;
 }

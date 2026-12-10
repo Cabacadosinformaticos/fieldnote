@@ -8,6 +8,11 @@ import { deleteStudyMedia, notifyOutbox } from '@/queue/outbox';
 import { clearCachedStudy } from '@/queue/promptCache';
 import { clearStudyPromptEvents } from '@/queue/promptEvents';
 import {
+  beginClearingStudy,
+  endClearingStudy,
+  waitForActiveFlush,
+} from '@/queue/sender';
+import {
   deviceTokenKey,
   getDeviceToken,
   listParticipations,
@@ -233,28 +238,35 @@ export async function setErasureDue(
  * reject a write while another screen is reading, so the wipe is retried before it is reported.
  */
 export async function clearStudyQueue(studyId: string): Promise<void> {
-  const attempts = 3;
-  let lastError: unknown = null;
+  // Mark clearing before waiting so an in-flight flush skips entries of this study.
+  beginClearingStudy(studyId);
+  try {
+    await waitForActiveFlush();
+    const attempts = 3;
+    let lastError: unknown = null;
 
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      await deleteStudyMedia(studyId);
-      await cancelStudyLocalNotifications(studyId);
-      const db = await queueDatabase();
-      await db.runAsync('DELETE FROM outbox WHERE study_id = ?', [studyId]);
-      await clearCachedStudy(studyId);
-      await clearStudyPromptEvents(studyId);
-      notifyOutbox();
-      return;
-    } catch (error) {
-      lastError = error;
-      if (attempt < attempts - 1) {
-        await new Promise((resolve) => setTimeout(resolve, 150));
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        await deleteStudyMedia(studyId);
+        await cancelStudyLocalNotifications(studyId);
+        const db = await queueDatabase();
+        await db.runAsync('DELETE FROM outbox WHERE study_id = ?', [studyId]);
+        await clearCachedStudy(studyId);
+        await clearStudyPromptEvents(studyId);
+        notifyOutbox();
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt < attempts - 1) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
       }
     }
-  }
 
-  throw lastError instanceof Error ? lastError : new Error('queue_wipe_failed');
+    throw lastError instanceof Error ? lastError : new Error('queue_wipe_failed');
+  } finally {
+    endClearingStudy(studyId);
+  }
 }
 
 async function deleteCachedParticipation(studyId: string): Promise<void> {

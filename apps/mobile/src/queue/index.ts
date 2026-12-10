@@ -85,9 +85,13 @@ export function startQueue(): void {
 
 export { classifyFailure, flushOutbox, retryOutbox, type FailureClass } from './sender';
 export { deleteOutboxEntry, requeueEntry } from './outbox';
-export { nextRetryDelay } from './stable';
+export {
+  needsSecondFlushPass,
+  nextRetryDelay,
+  uploadTimeoutMs,
+} from './stable';
 export { useCachedActivity, useOutboxEntries, useOutboxEntry, useOutboxSummary } from './hooks';
-export { loadTodayPrompts } from './prompts';
+export { loadTodayPrompts, usedToday } from './prompts';
 export { saveEntry, type MediaSource, type SaveEntryInput } from './save';
 export { scaleShownFor } from './scale';
 export type {

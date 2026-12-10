@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -27,6 +28,7 @@ import { mimeTypeForUri, saveEntry } from '@/queue/save';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const LIMIT_MS = 120_000;
+const VIDEO_BITRATE_BPS = 2_500_000;
 
 type Phase = 'idle' | 'recording' | 'recorded';
 
@@ -150,7 +152,12 @@ export default function VideoRecordScreen() {
     setPhase('recording');
 
     try {
-      const result = await cameraRef.current.recordAsync({ maxDuration: 120 });
+      // iOS requires an explicit codec on recordAsync for videoBitrate to take effect.
+      const result = await cameraRef.current.recordAsync(
+        Platform.OS === 'ios'
+          ? { maxDuration: 120, codec: 'avc1' }
+          : { maxDuration: 120 },
+      );
       if (!result?.uri) {
         throw new Error('video_missing');
       }
@@ -280,6 +287,8 @@ export default function VideoRecordScreen() {
                 onMountError={() => setError(td('record.camera.error'))}
                 ref={cameraRef}
                 style={StyleSheet.absoluteFill}
+                videoBitrate={VIDEO_BITRATE_BPS}
+                videoQuality="720p"
               />
             ) : (
               <ActivityIndicator color={colors.white} />

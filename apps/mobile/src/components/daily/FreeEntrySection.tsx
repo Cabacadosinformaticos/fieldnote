@@ -22,6 +22,7 @@ type Availability = {
 };
 
 function availabilityOf(activity: FreeEntryActivity): Availability {
+  // freeEntriesUsedToday already includes today's queued outbox entries from loadTodayPrompts.
   const capReached =
     activity.maxFreeEntriesPerDay !== null &&
     activity.freeEntriesUsedToday >= activity.maxFreeEntriesPerDay;

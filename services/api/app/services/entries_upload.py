@@ -8,7 +8,7 @@ tell a duplicate resend (200) from a UUID collision (409).
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -53,6 +53,7 @@ MAX_MEDIA_PER_ENTRY = 10
 # A phone with the day's plan cached can fire a local notification right on time before the
 # scheduler marks the prompt sent (D4), so a small clock-skew grace is allowed on planned prompts.
 PLANNED_PROMPT_GRACE = timedelta(minutes=2)
+MAX_RECORDED_AGE = timedelta(days=7)
 
 
 @dataclass(frozen=True)
@@ -140,14 +141,19 @@ def submit_entry(
             )
         _ensure_prompt_open(prompt, datetime.now(UTC))
     _validate_fields(payload, activity)
+    recorded_at = payload.recorded_at
     if prompt is None:
         # Serialise the free-entry count and insert for this participant: two submissions that
         # read the count together would both pass the cap. The lock lasts until this entry's
-        # commit. The day comes from the server clock, never from the phone's ``recorded_at``.
+        # commit.
         session.execute(
             select(Participant.id).where(Participant.id == participant.id).with_for_update()
         )
-        _check_free_entry(session, participant, activity, datetime.now(UTC))
+        now = datetime.now(UTC)
+        _check_free_entry(session, participant, activity, payload.recorded_at, now)
+        # Future timestamps are clamped to now so a clock ahead cannot skip today's count.
+        if payload.recorded_at > now:
+            recorded_at = now
     media_objects = _validate_media(session, participant, payload)
 
     statement = (
@@ -159,7 +165,7 @@ def submit_entry(
             activity_id=activity.id,
             entry_type=payload.entry_type,
             content_sha256=content_sha256,
-            recorded_at=payload.recorded_at,
+            recorded_at=recorded_at,
             body=payload.body,
             value=payload.value,
             scale_shown=payload.scale_shown,
@@ -196,7 +202,7 @@ def submit_entry(
         participant_id=participant.id,
         study_id=participant.study_id,
         entry_type=payload.entry_type.value,
-        recorded_at=payload.recorded_at,
+        recorded_at=recorded_at,
         received_at=received_at,
     )
     record(
@@ -361,19 +367,33 @@ def _validate_location(payload: EntrySubmitRequest, activity: Activity) -> None:
         raise ApiError(422, "location_not_requested", "The activity does not request location.")
 
 
+def _study_timezone(session: Session, participant: Participant) -> ZoneInfo:
+    study = session.get(Study, participant.study_id)
+    try:
+        return ZoneInfo(study.timezone if study is not None else "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
+
+
+def _plausible_recorded_at(recorded_at: datetime, now: datetime) -> datetime:
+    """Clamp ``recorded_at`` to [now - 7 days, now] for daily cap checks."""
+    value = recorded_at if recorded_at.tzinfo is not None else recorded_at.replace(tzinfo=UTC)
+    if value > now:
+        return now
+    earliest = now - MAX_RECORDED_AGE
+    if value < earliest:
+        return earliest
+    return value
+
+
 def free_entries_used_today(
     session: Session,
     participant: Participant,
     activity: Activity,
     at: datetime,
 ) -> int:
-    """Free entries of this activity in the local day of ``at`` (FR-13).
-
-    ``received_at`` is set by the server, so a phone cannot move an entry into or out of today
-    by changing ``recorded_at``.
-    """
-    study = session.get(Study, participant.study_id)
-    timezone = ZoneInfo(study.timezone if study is not None else "UTC")
+    """Free entries of this activity in the local day of ``at`` (FR-13)."""
+    timezone = _study_timezone(session, participant)
     local_day: date = at.astimezone(timezone).date()
     day_start = datetime.combine(local_day, time.min, tzinfo=timezone)
     day_end = day_start + timedelta(days=1)
@@ -384,8 +404,8 @@ def free_entries_used_today(
             Entry.participant_id == participant.id,
             Entry.activity_id == activity.id,
             Entry.prompt_id.is_(None),
-            Entry.received_at >= day_start,
-            Entry.received_at < day_end,
+            Entry.recorded_at >= day_start,
+            Entry.recorded_at < day_end,
         )
     )
     return used or 0
@@ -395,13 +415,20 @@ def _check_free_entry(
     session: Session,
     participant: Participant,
     activity: Activity,
-    at: datetime,
+    recorded_at: datetime,
+    now: datetime,
 ) -> None:
     if not activity.allow_free_entries:
         raise ApiError(403, "free_entries_not_allowed", "The activity does not allow free entries.")
     if activity.max_free_entries_per_day is None:
         return
-    used = free_entries_used_today(session, participant, activity, at)
+    timezone = _study_timezone(session, participant)
+    today_local = now.astimezone(timezone).date()
+    clamped = _plausible_recorded_at(recorded_at, now)
+    if clamped.astimezone(timezone).date() < today_local:
+        # Late arrival from an earlier local day is never rejected for exceeding the cap (FR-57).
+        return
+    used = free_entries_used_today(session, participant, activity, clamped)
     if used >= activity.max_free_entries_per_day:
         raise ApiError(409, "free_entry_limit_reached", "The daily limit of free entries is used.")
 

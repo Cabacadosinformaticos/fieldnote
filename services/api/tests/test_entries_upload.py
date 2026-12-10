@@ -648,18 +648,31 @@ def test_free_entries_respect_the_daily_cap(
         allow_free_entries=True,
         max_free_entries_per_day=1,
     )
+    now_iso = datetime.now(UTC).isoformat()
 
-    accepted = client.post(ENTRIES, headers=device_headers(), json=entry_payload(activity))
-    refused = client.post(ENTRIES, headers=device_headers(), json=entry_payload(activity))
+    first_payload = entry_payload(activity, recorded_at=now_iso)
+    accepted = client.post(ENTRIES, headers=device_headers(), json=first_payload)
+    refused = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, recorded_at=now_iso),
+    )
 
     assert accepted.status_code == 200
     assert refused.status_code == 409
     assert refused.json()["error"]["code"] == "free_entry_limit_reached"
 
+    # Idempotent resend of the accepted entry still succeeds once today's cap is full.
+    resend = client.post(ENTRIES, headers=device_headers(), json=first_payload)
+    assert resend.status_code == 200
+    assert resend.json()["duplicate"] is True
 
-def test_backdating_recorded_at_does_not_bypass_the_free_cap(
+
+def test_late_free_entry_for_yesterday_is_accepted_over_the_cap(
     client: TestClient,
+    study,
     participant: Participant,
+    make_participant,
     make_activity,
 ) -> None:
     activity = make_activity(
@@ -667,26 +680,38 @@ def test_backdating_recorded_at_does_not_bypass_the_free_cap(
         allow_free_entries=True,
         max_free_entries_per_day=1,
     )
+    other = make_participant(study, device_token="other-free-token", alias="P02")
+    now = datetime.now(UTC)
 
-    accepted = client.post(
+    today_entry = client.post(
         ENTRIES,
         headers=device_headers(),
-        json=entry_payload(activity, recorded_at=datetime.now(UTC).isoformat()),
+        json=entry_payload(activity, recorded_at=now.isoformat()),
     )
-    backdated = client.post(
+    yesterday_first = client.post(
         ENTRIES,
         headers=device_headers(),
-        json=entry_payload(
-            activity, recorded_at=(datetime.now(UTC) - timedelta(days=1)).isoformat()
-        ),
+        json=entry_payload(activity, recorded_at=(now - timedelta(days=1)).isoformat()),
+    )
+    yesterday_second = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, recorded_at=(now - timedelta(days=1)).isoformat()),
+    )
+    other_today = client.post(
+        ENTRIES,
+        headers=device_headers("other-free-token"),
+        json=entry_payload(activity, recorded_at=now.isoformat()),
     )
 
-    assert accepted.status_code == 200, accepted.text
-    assert backdated.status_code == 409
-    assert backdated.json()["error"]["code"] == "free_entry_limit_reached"
+    assert today_entry.status_code == 200, today_entry.text
+    assert yesterday_first.status_code == 200, yesterday_first.text
+    assert yesterday_second.status_code == 200, yesterday_second.text
+    assert other_today.status_code == 200, other_today.text
+    assert other.id != participant.id
 
 
-def test_the_free_cap_uses_the_server_receipt_day(
+def test_future_recorded_at_is_clamped_to_today_for_the_free_cap(
     client: TestClient,
     session: Session,
     participant: Participant,
@@ -698,6 +723,9 @@ def test_the_free_cap_uses_the_server_receipt_day(
         max_free_entries_per_day=1,
     )
     now = datetime.now(UTC)
+    future = now + timedelta(days=3)
+
+    # An earlier receipt day does not exclude today's recorded_at from today's cap.
     session.add(
         Entry(
             participant_id=participant.id,
@@ -706,18 +734,38 @@ def test_the_free_cap_uses_the_server_receipt_day(
             content_sha256=SHA_B,
             recorded_at=now,
             received_at=now - timedelta(days=1),
-            body="Yesterday on the server",
+            body="Recorded today, arrived early",
         )
     )
     session.commit()
 
-    response = client.post(
+    clamped_refused = client.post(
         ENTRIES,
         headers=device_headers(),
-        json=entry_payload(activity, recorded_at=now.isoformat()),
+        json=entry_payload(activity, recorded_at=future.isoformat()),
     )
+    assert clamped_refused.status_code == 409
+    assert clamped_refused.json()["error"]["code"] == "free_entry_limit_reached"
 
-    assert response.status_code == 200, response.text
+    # A future timestamp accepted first is stored as today and blocks a second entry today.
+    second_activity = make_activity(
+        ("text",),
+        allow_free_entries=True,
+        max_free_entries_per_day=1,
+    )
+    future_accepted = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(second_activity, recorded_at=future.isoformat()),
+    )
+    today_after_future = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(second_activity, recorded_at=now.isoformat()),
+    )
+    assert future_accepted.status_code == 200, future_accepted.text
+    assert today_after_future.status_code == 409
+    assert today_after_future.json()["error"]["code"] == "free_entry_limit_reached"
 
 
 def test_free_entries_are_refused_when_the_activity_does_not_allow_them(
