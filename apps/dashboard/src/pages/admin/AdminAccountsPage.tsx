@@ -5,6 +5,7 @@ import {
   useAccounts,
   useCreateAccount,
   useLockAccount,
+  useResetAccountTotp,
   useSendAccountLink,
   useUnlockAccount,
   useUpdateAccount,
@@ -13,6 +14,7 @@ import {
   type UserRole,
 } from '../../api/admin'
 import AccountDialog, { type AccountDraft } from '../../components/admin/AccountDialog'
+import ConfirmDialog from '../../components/admin/ConfirmDialog'
 import {
   formatDateTime,
   formatDay,
@@ -72,6 +74,7 @@ function accountErrorText(error: unknown): string {
       return t('acct.error.invalidEmail')
     case 'cannot_lock_own_account':
     case 'cannot_change_own_role':
+    case 'cannot_reset_own_totp':
       return t('acct.error.self')
     case 'account_not_found':
       return t('acct.error.notFound')
@@ -94,6 +97,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
   const lockAccount = useLockAccount()
   const unlockAccount = useUnlockAccount()
   const sendLink = useSendAccountLink()
+  const resetTotp = useResetAccountTotp()
 
   const [createOpen, setCreateOpen] = useState(newAccountOpen)
   const [created, setCreated] = useState<CreatedAccount | null>(() => {
@@ -101,6 +105,12 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     return state?.createdAccount ?? null
   })
   const [editing, setEditing] = useState<AdminAccount | null>(null)
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    account: AdminAccount
+    draft: AccountDraft
+  } | null>(null)
+  const [confirmDeactivate, setConfirmDeactivate] = useState<AdminAccount | null>(null)
+  const [confirmTotpReset, setConfirmTotpReset] = useState<AdminAccount | null>(null)
   const [filter, setFilter] = useState<FilterKey>('all')
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState(() => {
@@ -155,25 +165,60 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }
 
-  function handleUpdate(draft: AccountDraft) {
-    if (!editing) {
-      return
-    }
+  function commitUpdate(target: AdminAccount, draft: AccountDraft) {
     updateAccount.mutate(
-      { userId: editing.id, role: draft.role, name: draft.name },
+      { userId: target.id, role: draft.role, name: draft.name },
       {
         onSuccess: () => {
-          setNotice(t('acct.updated', { email: editing.email }))
+          setNotice(t('acct.updated', { email: target.email }))
+          setActionError('')
+          setPendingRoleChange(null)
           setEditing(null)
         },
       },
     )
   }
 
-  function handleLock(account: AdminAccount) {
+  function handleUpdate(draft: AccountDraft) {
+    if (!editing) {
+      return
+    }
+    if (draft.role !== editing.role) {
+      setPendingRoleChange({ account: editing, draft })
+      return
+    }
+    commitUpdate(editing, draft)
+  }
+
+  function handleConfirmDeactivate() {
+    if (!confirmDeactivate) {
+      return
+    }
+    const target = confirmDeactivate
     setActionError('')
-    lockAccount.mutate(account.id, {
-      onSuccess: () => setNotice(t('acct.locked', { email: account.email })),
+    lockAccount.mutate(target.id, {
+      onSuccess: () => {
+        setConfirmDeactivate(null)
+        setNotice(t('acct.locked', { email: target.email }))
+      },
+      onError: (error) => {
+        setNotice('')
+        setActionError(accountErrorText(error))
+      },
+    })
+  }
+
+  function handleConfirmTotpReset() {
+    if (!confirmTotpReset) {
+      return
+    }
+    const target = confirmTotpReset
+    setActionError('')
+    resetTotp.mutate(target.id, {
+      onSuccess: () => {
+        setConfirmTotpReset(null)
+        setNotice(t('acct.totpReset', { email: target.email }))
+      },
       onError: (error) => {
         setNotice('')
         setActionError(accountErrorText(error))
@@ -183,8 +228,10 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
 
   function handleUnlock(account: AdminAccount) {
     setActionError('')
+    const wasLocked = account.state === 'locked'
     unlockAccount.mutate(account.id, {
-      onSuccess: () => setNotice(t('acct.unlocked', { email: account.email })),
+      onSuccess: () =>
+        setNotice(t(wasLocked ? 'acct.unblocked' : 'acct.unlocked', { email: account.email })),
       onError: (error) => {
         setNotice('')
         setActionError(accountErrorText(error))
@@ -448,6 +495,21 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
                             {t('acct.sendLink')}
                           </button>
 
+                          {account.role === 'admin' && !isSelf ? (
+                            <button
+                              type="button"
+                              className="ad-btn-sm"
+                              aria-label={t('acct.resetTotpAria', { email: account.email })}
+                              onClick={() => {
+                                resetTotp.reset()
+                                setConfirmTotpReset(account)
+                              }}
+                              disabled={resetTotp.isPending}
+                            >
+                              {t('acct.resetTotp')}
+                            </button>
+                          ) : null}
+
                           {account.state === 'locked' ? (
                             <button
                               type="button"
@@ -463,7 +525,10 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
                               type="button"
                               className={isSelf ? 'ad-btn-sm ad-btn-muted' : 'ad-btn-sm ad-btn-danger'}
                               aria-label={isSelf ? t('acct.selfAria') : t('acct.lockAria', { email: account.email })}
-                              onClick={() => handleLock(account)}
+                              onClick={() => {
+                                lockAccount.reset()
+                                setConfirmDeactivate(account)
+                              }}
                               disabled={isSelf || lockAccount.isPending}
                             >
                               {t('acct.lock')}
@@ -527,13 +592,70 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
           mode="edit"
           account={editing}
           submitting={updateAccount.isPending}
-          error={updateAccount.error ? accountErrorText(updateAccount.error) : ''}
+          error={!pendingRoleChange && updateAccount.error ? accountErrorText(updateAccount.error) : ''}
           onClose={() => {
             updateAccount.reset()
+            setPendingRoleChange(null)
             setEditing(null)
           }}
           onSubmit={handleUpdate}
         />
+      ) : null}
+
+      {pendingRoleChange ? (
+        <ConfirmDialog
+          title={t('acct.confirm.roleTitle')}
+          confirmLabel={t('acct.confirm.roleSubmit')}
+          submitting={updateAccount.isPending}
+          error={updateAccount.error ? accountErrorText(updateAccount.error) : ''}
+          onClose={() => {
+            updateAccount.reset()
+            setPendingRoleChange(null)
+          }}
+          onConfirm={() => commitUpdate(pendingRoleChange.account, pendingRoleChange.draft)}
+        >
+          <p>
+            {t(
+              pendingRoleChange.draft.role === 'admin'
+                ? 'acct.confirm.roleToAdminBody'
+                : 'acct.confirm.roleToResearcherBody',
+              { email: pendingRoleChange.account.email },
+            )}
+          </p>
+        </ConfirmDialog>
+      ) : null}
+
+      {confirmDeactivate ? (
+        <ConfirmDialog
+          title={t('acct.confirm.deactivateTitle')}
+          confirmLabel={t('acct.confirm.deactivateSubmit')}
+          tone="danger"
+          submitting={lockAccount.isPending}
+          error={lockAccount.error ? accountErrorText(lockAccount.error) : ''}
+          onClose={() => {
+            lockAccount.reset()
+            setConfirmDeactivate(null)
+          }}
+          onConfirm={handleConfirmDeactivate}
+        >
+          <p>{t('acct.confirm.deactivateBody', { email: confirmDeactivate.email })}</p>
+        </ConfirmDialog>
+      ) : null}
+
+      {confirmTotpReset ? (
+        <ConfirmDialog
+          title={t('acct.confirm.resetTotpTitle')}
+          confirmLabel={t('acct.confirm.resetTotpSubmit')}
+          submitting={resetTotp.isPending}
+          error={resetTotp.error ? accountErrorText(resetTotp.error) : ''}
+          onClose={() => {
+            resetTotp.reset()
+            setConfirmTotpReset(null)
+          }}
+          onConfirm={handleConfirmTotpReset}
+        >
+          <p>{t('acct.confirm.resetTotpBody', { email: confirmTotpReset.email })}</p>
+        </ConfirmDialog>
       ) : null}
     </div>
   )

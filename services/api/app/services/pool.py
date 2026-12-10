@@ -358,7 +358,8 @@ def admin_overview(session: Session) -> dict[str, object]:
     """Aggregates for the administrator pool screen; no member row ever leaves this function.
 
     A concelho below ``MINIMUM_GROUP_SIZE`` is never returned as its own row: its members are
-    folded into ``Outros`` (which is itself omitted while below the threshold).
+    folded into an ``is_other`` row (which is itself omitted while below the threshold). Field
+    counts are suppressed whenever the pool has fewer than ``MINIMUM_GROUP_SIZE`` members.
     """
     members_total = session.scalar(select(func.count()).select_from(PoolMember)) or 0
     members_paused = (
@@ -370,6 +371,14 @@ def admin_overview(session: Session) -> dict[str, object]:
         or 0
     )
     invitations_sent = session.scalar(select(func.count()).select_from(PoolInvitation)) or 0
+    invitations_pending = (
+        session.scalar(
+            select(func.count())
+            .select_from(PoolInvitation)
+            .where(PoolInvitation.status == PoolInvitationStatus.SENT)
+        )
+        or 0
+    )
     invitations_accepted = (
         session.scalar(
             select(func.count())
@@ -384,36 +393,43 @@ def admin_overview(session: Session) -> dict[str, object]:
         .group_by(PoolMember.concelho)
         .order_by(func.count().desc(), PoolMember.concelho)
     ).all()
-    visible = [
-        {"concelho": concelho, "members": count}
+    eligible_concelhos = [
+        {"concelho": concelho, "members": count, "is_other": False}
         for concelho, count in concelho_rows
         if count >= MINIMUM_GROUP_SIZE
-    ][:8]
+    ]
+    visible = eligible_concelhos[:8]
     shown = {row["concelho"] for row in visible}
     others = sum(count for concelho, count in concelho_rows if concelho not in shown)
     if others >= MINIMUM_GROUP_SIZE:
-        visible.append({"concelho": "Outros", "members": others})
-    top_concelhos = sum(count for _concelho, count in concelho_rows[:3])
+        visible.append({"concelho": None, "members": others, "is_other": True})
+    top_concelhos = (
+        sum(int(row["members"]) for row in eligible_concelhos[:3])
+        if eligible_concelhos
+        else None
+    )
 
-    field_counts = session.execute(
-        select(
-            func.count().filter(PoolMember.freguesia.is_not(None)),
-            func.count().filter(PoolMember.age_band.is_not(None)),
-            func.count().filter(PoolMember.gender.is_not(None)),
-            func.count().filter(PoolMember.occupation.is_not(None)),
-            func.count().filter(PoolMember.usual_transport.is_not(None)),
-            func.count().filter(func.cardinality(PoolMember.languages) > 0),
-        ).select_from(PoolMember)
-    ).one()
-    fields = {
-        "concelho": members_total,
-        "freguesia": field_counts[0],
-        "age_band": field_counts[1],
-        "gender": field_counts[2],
-        "occupation": field_counts[3],
-        "usual_transport": field_counts[4],
-        "languages": field_counts[5],
-    }
+    fields: dict[str, int] | None = None
+    if members_total >= MINIMUM_GROUP_SIZE:
+        field_counts = session.execute(
+            select(
+                func.count().filter(PoolMember.freguesia.is_not(None)),
+                func.count().filter(PoolMember.age_band.is_not(None)),
+                func.count().filter(PoolMember.gender.is_not(None)),
+                func.count().filter(PoolMember.occupation.is_not(None)),
+                func.count().filter(PoolMember.usual_transport.is_not(None)),
+                func.count().filter(func.cardinality(PoolMember.languages) > 0),
+            ).select_from(PoolMember)
+        ).one()
+        fields = {
+            "concelho": members_total,
+            "freguesia": field_counts[0],
+            "age_band": field_counts[1],
+            "gender": field_counts[2],
+            "occupation": field_counts[3],
+            "usual_transport": field_counts[4],
+            "languages": field_counts[5],
+        }
 
     status_counts: dict[uuid.UUID, dict[str, int]] = {}
     for study_id, status, count in session.execute(
@@ -427,17 +443,23 @@ def admin_overview(session: Session) -> dict[str, object]:
             select(Study.id, Study.title).where(Study.id.in_(list(status_counts)))
         ).all()
     )
-    results = [
-        {
-            "study_id": study_id,
-            "study_title": titles.get(study_id, ""),
-            "sent": counts.get(PoolInvitationStatus.SENT.value, 0),
-            "accepted": counts.get(PoolInvitationStatus.ACCEPTED.value, 0),
-            "declined": counts.get(PoolInvitationStatus.DECLINED.value, 0),
-            "expired": counts.get(PoolInvitationStatus.EXPIRED.value, 0),
-        }
-        for study_id, counts in status_counts.items()
-    ]
+    results = []
+    for study_id, counts in status_counts.items():
+        pending = counts.get(PoolInvitationStatus.SENT.value, 0)
+        accepted = counts.get(PoolInvitationStatus.ACCEPTED.value, 0)
+        declined = counts.get(PoolInvitationStatus.DECLINED.value, 0)
+        expired = counts.get(PoolInvitationStatus.EXPIRED.value, 0)
+        results.append(
+            {
+                "study_id": study_id,
+                "study_title": titles.get(study_id, ""),
+                "total_sent": pending + accepted + declined + expired,
+                "pending": pending,
+                "accepted": accepted,
+                "declined": declined,
+                "expired": expired,
+            }
+        )
     results.sort(key=lambda row: (row["study_title"], str(row["study_id"])))
 
     return {
@@ -445,6 +467,7 @@ def admin_overview(session: Session) -> dict[str, object]:
         "members_paused": members_paused,
         "top_concelhos": top_concelhos,
         "invitations_sent": invitations_sent,
+        "invitations_pending": invitations_pending,
         "invitations_accepted": invitations_accepted,
         "concelhos": visible,
         "fields": fields,

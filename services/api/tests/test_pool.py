@@ -660,11 +660,11 @@ def test_admin_pool_overview_aggregates_and_hides_small_groups(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["members_total"] == 18
-    assert body["top_concelhos"] == 15
+    assert body["top_concelhos"] == 11
     assert body["concelhos"] == [
-        {"concelho": "Lisboa", "members": 6},
-        {"concelho": "Porto", "members": 5},
-        {"concelho": "Outros", "members": 7},
+        {"concelho": "Lisboa", "members": 6, "is_other": False},
+        {"concelho": "Porto", "members": 5, "is_other": False},
+        {"concelho": None, "members": 7, "is_other": True},
     ]
     assert body["fields"] == {
         "concelho": 18,
@@ -676,17 +676,63 @@ def test_admin_pool_overview_aggregates_and_hides_small_groups(
         "languages": 0,
     }
     assert body["invitations_sent"] == 10
+    assert body["invitations_pending"] == 6
     assert body["invitations_accepted"] == 2
     assert body["invitation_results"] == [
         {
             "study_id": str(study.id),
             "study_title": "Diary",
-            "sent": 6,
+            "total_sent": 10,
+            "pending": 6,
             "accepted": 2,
             "declined": 1,
             "expired": 1,
         }
     ]
+
+
+def test_admin_pool_overview_enforces_minimum_group_size_thresholds(
+    client: TestClient, session: Session, make_user, bearer_headers
+) -> None:
+    admin = make_user(email="pool-threshold-admin@example.org", role=UserRole.ADMIN)
+    headers = bearer_headers(admin)
+
+    for _ in range(2):
+        _add_member(session, concelho="Lisboa", freguesia="Alvalade")
+        _add_member(session, concelho="Porto", gender="female")
+
+    four = client.get("/api/v1/admin/pool/overview", headers=headers)
+    assert four.status_code == 200, four.text
+    four_body = four.json()
+    assert four_body["members_total"] == 4
+    assert four_body["top_concelhos"] is None
+    assert four_body["concelhos"] == []
+    assert four_body["fields"] is None
+
+    _add_member(session, concelho="Lisboa")
+    five = client.get("/api/v1/admin/pool/overview", headers=headers)
+    assert five.status_code == 200, five.text
+    five_body = five.json()
+    assert five_body["members_total"] == 5
+    assert five_body["top_concelhos"] is None
+    assert five_body["concelhos"] == [{"concelho": None, "members": 5, "is_other": True}]
+    assert five_body["fields"] == {
+        "concelho": 5,
+        "freguesia": 2,
+        "age_band": 0,
+        "gender": 2,
+        "occupation": 0,
+        "usual_transport": 0,
+        "languages": 0,
+    }
+
+    for _ in range(2):
+        _add_member(session, concelho="Lisboa")
+    five_lisboa = client.get("/api/v1/admin/pool/overview", headers=headers)
+    assert five_lisboa.status_code == 200, five_lisboa.text
+    lisboa_body = five_lisboa.json()
+    assert lisboa_body["top_concelhos"] == 5
+    assert lisboa_body["concelhos"] == [{"concelho": "Lisboa", "members": 5, "is_other": False}]
 
 
 def test_a_closed_study_cannot_send_invitations(

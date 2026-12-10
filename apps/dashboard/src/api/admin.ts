@@ -24,6 +24,7 @@ export type AuditEvent = components['schemas']['AuditEventOut'] & {
   actor_study_title: string | null
   target_kind: 'account' | 'study' | 'participant' | null
   target_name: string | null
+  target_label?: string | null
   origin_client: 'portal' | 'app_android' | 'app_ios' | 'scheduled_task' | 'automatic_task' | null
   origin_ip: string | null
   origin_browser: string | null
@@ -37,7 +38,10 @@ export type AuditPage = Omit<components['schemas']['AuditLogPage'], 'items'> & {
 export type ErasureList = Omit<components['schemas']['ErasureListOut'], 'completed'> & {
   completed: CompletedErasure[]
 }
-export type ScheduledErasure = components['schemas']['ScheduledErasureOut']
+export type ScheduledErasure = components['schemas']['ScheduledErasureOut'] & {
+  study_status?: 'draft' | 'running' | 'closed' | null
+  study_ends_on?: string | null
+}
 export type CompletedErasure = {
   participant_id: string | null
   alias: string | null
@@ -150,6 +154,22 @@ export function unlockAccount(userId: string): Promise<AdminAccount> {
 
 export async function sendAccountLink(userId: string): Promise<AccountLinkResult> {
   const { data, error, response } = await client.POST('/admin/accounts/{user_id}/send-link', {
+    params: { path: { user_id: userId } },
+  })
+  if (data) {
+    return data
+  }
+  throw await toAdminError(error, response)
+}
+
+type ResetTotpPost = (
+  path: '/admin/accounts/{user_id}/reset-totp',
+  options: { params: { path: { user_id: string } } },
+) => Promise<{ data?: AdminAccount; error?: unknown; response: Response }>
+
+export async function resetAccountTotp(userId: string): Promise<AdminAccount> {
+  const postReset = client.POST as unknown as ResetTotpPost
+  const { data, error, response } = await postReset('/admin/accounts/{user_id}/reset-totp', {
     params: { path: { user_id: userId } },
   })
   if (data) {
@@ -312,6 +332,10 @@ export function useUnlockAccount() {
 
 export function useSendAccountLink() {
   return useAccountMutation((userId: string) => sendAccountLink(userId))
+}
+
+export function useResetAccountTotp() {
+  return useAccountMutation((userId: string) => resetAccountTotp(userId))
 }
 
 export function useEraseParticipant() {

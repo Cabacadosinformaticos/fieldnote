@@ -141,10 +141,17 @@ def list_pending_erasure_requests(
             created_at=item.request.created_at,
             alias=(
                 item.participant.alias
-                if item.participant is not None and item.participant.alias is not None
-                else item.request.participant_alias
+                if item.participant is not None
+                else (
+                    item.request.participant_alias
+                    if item.request.participant_alias != str(item.request.participant_id)
+                    else None
+                )
             ),
             study_title=item.study.title if item.study is not None else "",
+            study_status=item.study.status if item.study is not None else None,
+            study_ends_on=item.study.ends_on if item.study is not None else None,
+            study_timezone=item.study.timezone if item.study is not None else None,
             requested_by_role=item.requested_by_role,
             erasure_due_at=(
                 item.participant.erasure_due_at

@@ -5,7 +5,8 @@ import secrets
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
     BigInteger,
@@ -281,6 +282,30 @@ def update_account(
     return user
 
 
+def reset_totp(session: Session, actor: UserAccount, user_id: uuid.UUID) -> UserAccount:
+    """Clear TOTP enrolment so an administrator who lost their device can enrol again."""
+    user = _get_account(session, user_id)
+    if user.id == actor.id:
+        raise ApiError(409, "cannot_reset_own_totp", "You cannot reset your own TOTP.")
+    user.totp_secret = None
+    user.totp_confirmed_at = None
+    user.last_totp_step = None
+    session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    record(
+        session,
+        actor,
+        "totp_reset",
+        target=str(user.id),
+        details={"email": user.email},
+    )
+    session.commit()
+    return user
+
+
 def lock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> UserAccount:
     """Deactivate an account: block sign-in and revoke every refresh token."""
     user = _get_account(session, user_id)
@@ -295,7 +320,7 @@ def lock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> Us
     record(
         session,
         actor,
-        "account_locked",
+        "account_deactivated",
         target=str(user.id),
         details={"email": user.email},
     )
@@ -305,12 +330,13 @@ def lock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> Us
 
 def unlock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> UserAccount:
     user = _get_account(session, user_id)
+    was_deactivated = is_deactivated(user)
     user.locked_until = None
     user.failed_logins = 0
     record(
         session,
         actor,
-        "account_unlocked",
+        "account_reactivated" if was_deactivated else "account_unlocked",
         target=str(user.id),
         details={"email": user.email},
     )
@@ -449,8 +475,8 @@ def list_audit(
     action: str | None = None,
     q: str | None = None,
     study_id: uuid.UUID | None = None,
-    since: datetime | None = None,
-    until: datetime | None = None,
+    since: datetime | date | None = None,
+    until: datetime | date | None = None,
     cursor: int | None = None,
     limit: int = 50,
 ) -> AuditPage:
@@ -475,9 +501,9 @@ def list_audit(
             )
         )
     if since is not None:
-        conditions.append(AuditLog.at >= _as_utc(since))
+        conditions.append(AuditLog.at >= _bound_as_utc(since, end_of_day=False))
     if until is not None:
-        conditions.append(AuditLog.at <= _as_utc(until))
+        conditions.append(AuditLog.at <= _bound_as_utc(until, end_of_day=True))
 
     total = session.scalar(select(func.count()).select_from(AuditLog).where(*conditions)) or 0
     if cursor is not None:
@@ -856,6 +882,38 @@ def study_titles(session: Session, study_ids: set[uuid.UUID]) -> dict[uuid.UUID,
     if not study_ids:
         return {}
     return dict(session.execute(select(Study.id, Study.title).where(Study.id.in_(study_ids))).all())
+
+
+def study_metadata(
+    session: Session, study_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, tuple[str, StudyStatus, date | None]]:
+    if not study_ids:
+        return {}
+    rows = session.execute(
+        select(Study.id, Study.title, Study.status, Study.ends_on).where(Study.id.in_(study_ids))
+    ).all()
+    return {study_id: (title, status, ends_on) for study_id, title, status, ends_on in rows}
+
+
+def detail_study_titles(session: Session, events: list[AuditLog]) -> dict[str, str]:
+    """Batch-resolve study_id values in audit details for events without a resolved target."""
+    ids: set[uuid.UUID] = set()
+    for event in events:
+        if isinstance(event.details, dict):
+            study_id = _uuid_or_none(event.details.get("study_id"))
+            if study_id is not None:
+                ids.add(study_id)
+    if not ids:
+        return {}
+    return {str(study_id): title for study_id, title in study_titles(session, ids).items()}
+
+
+def _bound_as_utc(value: datetime | date, *, end_of_day: bool) -> datetime:
+    if isinstance(value, datetime):
+        return _as_utc(value)
+    # Date-only bounds come from the Lisbon calendar day filter, not UTC midnight.
+    boundary = time.max if end_of_day else time.min
+    return datetime.combine(value, boundary, tzinfo=ZoneInfo("Europe/Lisbon")).astimezone(UTC)
 
 
 def _as_utc(value: datetime) -> datetime:

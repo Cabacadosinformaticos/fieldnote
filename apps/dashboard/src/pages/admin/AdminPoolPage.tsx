@@ -8,6 +8,9 @@ function percent(value: number, total: number) {
 }
 
 function fieldRows(data: PoolOverview): { labelKey: AdminKey; count: number }[] {
+  if (!data.fields) {
+    return []
+  }
   return [
     { labelKey: 'pool.field.town', count: data.fields.concelho },
     { labelKey: 'pool.field.parish', count: data.fields.freguesia },
@@ -59,13 +62,13 @@ export default function AdminPoolPage() {
   const total = data.members_total
   const townRows = data.concelhos
   const maxTown = Math.max(1, ...townRows.map((town) => town.members))
-  const fields = fieldRows(data)
+  const fields = data.fields ? fieldRows(data) : null
   const topNames = townRows
-    .filter((town) => town.concelho !== 'Outros')
+    .filter((town) => !town.is_other && Boolean(town.concelho))
     .slice(0, 3)
-    .map((town) => town.concelho)
-  const others = townRows.find((town) => town.concelho === 'Outros')
-  const pendingInvites = Math.max(0, data.invitations_sent - data.invitations_accepted)
+    .map((town) => town.concelho as string)
+  const others = townRows.find((town) => town.is_other)
+  const pendingInvites = data.invitations_pending
 
   const kpis: { labelKey: AdminKey; value: string; note: string }[] = [
     {
@@ -75,9 +78,9 @@ export default function AdminPoolPage() {
     },
     {
       labelKey: 'pool.kpi.topTowns',
-      value: String(data.top_concelhos),
+      value: data.top_concelhos === null ? '—' : String(data.top_concelhos),
       note:
-        topNames.length > 0
+        data.top_concelhos !== null && topNames.length > 0
           ? t('pool.kpi.topTownsNote', { names: topNames.join(', ') })
           : t('pool.kpi.topTownsNoteEmpty'),
     },
@@ -121,31 +124,38 @@ export default function AdminPoolPage() {
             <span className="ad-card-lead">{t('pool.townsNote', { total })}</span>
           </div>
 
-          <ul className="ad-bars ad-town-bars">
-            {townRows.map((town) => (
-              <li key={town.concelho}>
-                <span className="ad-bar-name">{town.concelho}</span>
-                <div className="ad-bar ad-bar-lg">
-                  <div
-                    className={town.concelho === 'Outros' ? 'ad-bar-fill is-muted' : 'ad-bar-fill'}
-                    style={{ width: `${(town.members * 100) / maxTown}%` }}
-                  />
-                </div>
-                <span className="ad-bar-value">
-                  {town.members}{' '}
-                  <span className="ad-bar-pct">{percent(town.members, total)} %</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {townRows.length === 0 ? (
+            <p className="ad-card-footnote">{t('pool.townsEmpty')}</p>
+          ) : (
+            <>
+              <ul className="ad-bars ad-town-bars">
+                {townRows.map((town) => {
+                  const label = town.is_other ? t('pool.town.other') : (town.concelho ?? '')
+                  return (
+                    <li key={town.is_other ? '__other__' : label}>
+                      <span className="ad-bar-name">{label}</span>
+                      <div className="ad-bar ad-bar-lg">
+                        <div
+                          className={town.is_other ? 'ad-bar-fill is-muted' : 'ad-bar-fill'}
+                          style={{ width: `${(town.members * 100) / maxTown}%` }}
+                        />
+                      </div>
+                      <span className="ad-bar-value">
+                        {town.members}{' '}
+                        <span className="ad-bar-pct">{percent(town.members, total)} %</span>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
 
-          {townRows.length > 0 ? (
-            <p className="ad-card-footnote">
-              {others
-                ? t('pool.townsFootnote', { others: others.members })
-                : t('pool.townsFootnoteEmpty')}
-            </p>
-          ) : null}
+              <p className="ad-card-footnote">
+                {others
+                  ? t('pool.townsFootnote', { others: others.members })
+                  : t('pool.townsFootnoteEmpty')}
+              </p>
+            </>
+          )}
         </section>
 
         <section className="ad-chart-card">
@@ -154,25 +164,31 @@ export default function AdminPoolPage() {
             <span className="ad-card-lead">{t('pool.fieldsNote', { total })}</span>
           </div>
 
-          <ul className="ad-bars ad-field-bars">
-            {fields.map((field, index) => (
-              <li key={field.labelKey}>
-                <span className="ad-bar-name">{t(field.labelKey)}</span>
-                <div className="ad-bar ad-bar-sm">
-                  <div
-                    className={index === 0 ? 'ad-bar-fill is-strong' : 'ad-bar-fill'}
-                    style={{ width: `${percent(field.count, total)}%` }}
-                  />
-                </div>
-                <span className="ad-bar-value">
-                  {field.count}{' '}
-                  <span className="ad-bar-pct">{percent(field.count, total)} %</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          {fields === null ? (
+            <p className="ad-card-footnote">{t('pool.fieldsEmpty')}</p>
+          ) : (
+            <>
+              <ul className="ad-bars ad-field-bars">
+                {fields.map((field, index) => (
+                  <li key={field.labelKey}>
+                    <span className="ad-bar-name">{t(field.labelKey)}</span>
+                    <div className="ad-bar ad-bar-sm">
+                      <div
+                        className={index === 0 ? 'ad-bar-fill is-strong' : 'ad-bar-fill'}
+                        style={{ width: `${percent(field.count, total)}%` }}
+                      />
+                    </div>
+                    <span className="ad-bar-value">
+                      {field.count}{' '}
+                      <span className="ad-bar-pct">{percent(field.count, total)} %</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
 
-          <p className="ad-card-footnote">{t('pool.fieldsFootnote')}</p>
+              <p className="ad-card-footnote">{t('pool.fieldsFootnote')}</p>
+            </>
+          )}
         </section>
       </div>
 
@@ -186,13 +202,13 @@ export default function AdminPoolPage() {
           <p className="ad-card-footnote">{t('pool.invitesEmpty')}</p>
         ) : (
           data.invitation_results.map((invite) => {
-            const outcomes = invite.accepted + invite.declined + invite.expired
+            const totalSent = invite.total_sent
             return (
               <div className="ad-invites" key={invite.study_id}>
                 <div className="ad-invites-head">
                   <span className="ad-invites-title">{invite.study_title}</span>
                   <span className="ad-invites-meta">
-                    {t('pool.invitesMeta', { count: invite.sent })}
+                    {t('pool.invitesMeta', { count: totalSent })}
                   </span>
                 </div>
 
@@ -200,48 +216,70 @@ export default function AdminPoolPage() {
                   className="ad-invites-bar"
                   role="img"
                   aria-label={t('pool.invitesBarAria', {
-                    total: outcomes,
+                    total: totalSent,
                     accepted: invite.accepted,
                     refused: invite.declined,
                     expired: invite.expired,
+                    pending: invite.pending,
                   })}
                 >
-                  <div
-                    className="ad-invites-seg is-accepted"
-                    style={{ width: `${percent(invite.accepted, outcomes)}%` }}
-                  >
-                    {invite.accepted}
-                  </div>
-                  <div
-                    className="ad-invites-seg is-refused"
-                    style={{ width: `${percent(invite.declined, outcomes)}%` }}
-                  >
-                    {invite.declined}
-                  </div>
-                  <div
-                    className="ad-invites-seg is-expired"
-                    style={{ width: `${percent(invite.expired, outcomes)}%` }}
-                  >
-                    {invite.expired}
-                  </div>
+                  {invite.accepted > 0 ? (
+                    <div
+                      className="ad-invites-seg is-accepted"
+                      style={{ width: `${percent(invite.accepted, totalSent)}%` }}
+                    >
+                      {invite.accepted}
+                    </div>
+                  ) : null}
+                  {invite.declined > 0 ? (
+                    <div
+                      className="ad-invites-seg is-refused"
+                      style={{ width: `${percent(invite.declined, totalSent)}%` }}
+                    >
+                      {invite.declined}
+                    </div>
+                  ) : null}
+                  {invite.expired > 0 ? (
+                    <div
+                      className="ad-invites-seg is-expired"
+                      style={{ width: `${percent(invite.expired, totalSent)}%` }}
+                    >
+                      {invite.expired}
+                    </div>
+                  ) : null}
+                  {invite.pending > 0 ? (
+                    <div
+                      className="ad-invites-seg is-pending"
+                      style={{ width: `${percent(invite.pending, totalSent)}%` }}
+                    >
+                      {invite.pending}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="ad-invites-legend">
                   <span>
                     <span className="ad-swatch is-accepted" aria-hidden="true" />
                     <strong>{invite.accepted}</strong> {t('pool.legend.accepted')} (
-                    {percent(invite.accepted, outcomes)} %)
+                    {percent(invite.accepted, totalSent)} %)
                   </span>
                   <span>
                     <span className="ad-swatch is-refused" aria-hidden="true" />
                     <strong>{invite.declined}</strong> {t('pool.legend.refused')} (
-                    {percent(invite.declined, outcomes)} %)
+                    {percent(invite.declined, totalSent)} %)
                   </span>
                   <span>
                     <span className="ad-swatch is-expired" aria-hidden="true" />
                     <strong>{invite.expired}</strong> {t('pool.legend.expired')} (
-                    {percent(invite.expired, outcomes)} %)
+                    {percent(invite.expired, totalSent)} %)
                   </span>
+                  {invite.pending > 0 ? (
+                    <span>
+                      <span className="ad-swatch is-pending" aria-hidden="true" />
+                      <strong>{invite.pending}</strong> {t('pool.legend.pending')} (
+                      {percent(invite.pending, totalSent)} %)
+                    </span>
+                  ) : null}
                 </div>
               </div>
             )

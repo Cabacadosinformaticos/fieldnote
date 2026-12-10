@@ -11,9 +11,11 @@ import {
 } from '../../api/erasureRequests'
 import {
   formatDateOnly,
-  formatDateTime,
+  formatDateTimeInZone,
   formatDay,
+  formatDayWithYear,
   formatHourMinute,
+  isUuid,
   shortId,
 } from '../../components/admin/format'
 import {
@@ -60,23 +62,73 @@ function requesterText(request: PendingErasureRequest): string {
   return `${name}, ${t(`studies.role.${request.requested_by_role}` as AdminKey)}`
 }
 
-function PendingRequestCard({ request }: { request: PendingErasureRequest }) {
-  const alias = request.alias ?? shortId(request.participant_id)
+// Examples:
+// erasureConfirmationTarget({ alias: 'P-05', participant_id: '12345678-0000-0000-0000-000000000000' }) -> { value: 'P-05', hasAlias: true }
+// erasureConfirmationTarget({ alias: null, participant_id: '12345678-0000-0000-0000-000000000000' }) -> { value: '12345678', hasAlias: false }
+function erasureConfirmationTarget(
+  request: Pick<PendingErasureRequest, 'alias' | 'participant_id'>,
+): { value: string; hasAlias: boolean } {
+  const clean = request.alias?.trim()
+  if (clean && !isUuid(clean)) {
+    return { value: clean, hasAlias: true }
+  }
+  return { value: request.participant_id.slice(0, 8), hasAlias: false }
+}
+
+function studyMetaLine(
+  status: 'draft' | 'running' | 'closed' | null | undefined,
+  endsOn: string | null | undefined,
+): string {
+  const statusKey: Record<'draft' | 'running' | 'closed', AdminKey> = {
+    draft: 'erasure.studyMeta.draft',
+    running: 'erasure.studyMeta.running',
+    closed: 'erasure.studyMeta.closed',
+  }
+  const stateLabel = status ? t(statusKey[status]) : null
+  let endLabel: string | null = null
+  if (endsOn) {
+    const formatted = formatDateOnly(endsOn)
+    endLabel =
+      status === 'closed'
+        ? t('erasure.studyMeta.endedOn', { date: formatted })
+        : t('erasure.studyMeta.endsOn', { date: formatted })
+  } else if (status) {
+    endLabel = t('erasure.studyMeta.noEnd')
+  }
+  return [stateLabel, endLabel].filter(Boolean).join(' · ') || '—'
+}
+
+function PendingRequestCard({
+  request,
+  index,
+  total,
+}: {
+  request: PendingErasureRequest
+  index: number
+  total: number
+}) {
+  const target = erasureConfirmationTarget(request)
+  const alias = target.hasAlias ? target.value : shortId(request.participant_id)
   const remaining = Math.max(0, request.counts.study_entries - request.counts.entries)
   const breakdown = entryBreakdown(request)
+  const studySummary = studyMetaLine(request.study_status, request.study_ends_on)
 
   return (
     <>
       <section className="ad-pending-card" aria-labelledby={`ad-pending-title-${request.id}`}>
         <div className="ad-pending-head">
           <div className="ad-pending-copy">
-            <span className="ad-eyebrow">{t('erasure.pending.eyebrow')}</span>
+            <span className="ad-eyebrow">
+              {t('erasure.pending.eyebrow')}
+              {total > 1 ? ` · ${t('erasure.pending.counter', { index: index + 1, total })}` : ''}
+            </span>
             <h2 id={`ad-pending-title-${request.id}`} className="ad-pending-title">
               {t('erasure.pending.title', {
                 alias,
                 study: request.study_title,
               })}
             </h2>
+            <span className="ad-cell-note">{studySummary}</span>
           </div>
           <span className="ad-warning-pill">{t('erasure.pending.status')}</span>
         </div>
@@ -88,14 +140,14 @@ function PendingRequestCard({ request }: { request: PendingErasureRequest }) {
           <div>
             <span className="ad-meta-key">{t('erasure.pending.receivedAt')}</span>
             <span className="ad-meta-value">
-              {formatDateOnly(request.received_at.slice(0, 10))}
+              {formatDateTimeInZone(request.received_at, request.study_timezone)}
             </span>
           </div>
           <div>
             <span className="ad-meta-key">{t('erasure.pending.decision')}</span>
             <span className="ad-meta-value">
               {t('erasure.pending.acceptedAt', {
-                date: formatDateTime(request.created_at),
+                date: formatDateTimeInZone(request.created_at, request.study_timezone),
               })}
             </span>
           </div>
@@ -192,6 +244,8 @@ function erasureErrorText(error: unknown): string {
       return t('erasure.error.totpInvalid')
     case 'totp_enrolment_required':
       return t('erasure.error.totpNotEnrolled')
+    case 'account_locked':
+      return t('erasure.error.accountLocked')
     default:
       return t('erasure.error.generic', { code: error.code })
   }
@@ -239,8 +293,12 @@ export default function AdminErasurePage() {
   const pendingRequests = pendingQuery.data ?? []
   const selected =
     pendingRequests.find((request) => request.id === selectedId) ?? pendingRequests[0] ?? null
+  const selectedIndex = selected
+    ? pendingRequests.findIndex((request) => request.id === selected.id)
+    : -1
 
-  const expected = selected ? (selected.alias ?? selected.participant_id) : ''
+  const confirmationTarget = selected ? erasureConfirmationTarget(selected) : null
+  const expected = confirmationTarget?.value ?? ''
   const canErase =
     selected !== null &&
     confirmation.trim() === expected &&
@@ -252,7 +310,8 @@ export default function AdminErasurePage() {
     if (!selected || !canErase) {
       return
     }
-    const alias = selected.alias ?? shortId(selected.participant_id)
+    const target = erasureConfirmationTarget(selected)
+    const alias = target.hasAlias ? target.value : shortId(selected.participant_id)
     setLastResult(null)
     eraseParticipant.mutate(
       { participantId: selected.participant_id, totpCode: totpCode.trim() },
@@ -346,6 +405,7 @@ export default function AdminErasurePage() {
             <span>{t('erasure.col.study')}</span>
             <span>{t('erasure.col.asked')}</span>
             <span>{t('erasure.col.auto')}</span>
+            <span>{t('erasure.col.backups')}</span>
             <span>{t('erasure.col.state')}</span>
           </div>
 
@@ -370,10 +430,21 @@ export default function AdminErasurePage() {
                   <span className="ad-mono ad-cell-strong">{row.alias ?? shortId(row.participant_id)}</span>
                   <div className="ad-stack">
                     <span className="ad-cell-strong">{row.study_title ?? '—'}</span>
-                    <span className="ad-cell-note ad-mono">{shortId(row.study_id)}</span>
+                    <span className="ad-cell-note">
+                      {studyMetaLine(row.study_status, row.study_ends_on)}
+                    </span>
                   </div>
-                  <span className="ad-cell-strong">{formatDateTime(row.requested_at)}</span>
-                  <span className="ad-cell-strong">{formatDateTime(row.due_at)}</span>
+                  <span className="ad-cell-strong">
+                    {formatDateTimeInZone(row.requested_at, 'Europe/Lisbon')}
+                  </span>
+                  <span className="ad-cell-strong">
+                    {formatDateTimeInZone(row.due_at, 'Europe/Lisbon')}
+                  </span>
+                  <span className="ad-cell-note">
+                    {row.due_at
+                      ? t('erasure.backupsUntil', { date: formatDayWithYear(row.due_at) })
+                      : '—'}
+                  </span>
                   <div>
                     <span className="ad-warning-pill">{t('erasure.scheduledState')}</span>
                   </div>
@@ -408,9 +479,13 @@ export default function AdminErasurePage() {
             </section>
           ) : null}
 
-          {pendingRequests.map((request) => (
-            <PendingRequestCard key={request.id} request={request} />
-          ))}
+          {selected ? (
+            <PendingRequestCard
+              request={selected}
+              index={selectedIndex}
+              total={pendingRequests.length}
+            />
+          ) : null}
 
           {!pendingQuery.isPending && !pendingQuery.isError && pendingRequests.length === 0 ? (
             <section className="ad-pending-card">
@@ -461,6 +536,7 @@ export default function AdminErasurePage() {
                       onChange={(event) => {
                         setSelectedId(event.target.value)
                         setConfirmation('')
+                        setTotpCode('')
                         eraseParticipant.reset()
                       }}
                       disabled={eraseParticipant.isPending}
@@ -482,9 +558,9 @@ export default function AdminErasurePage() {
 
                 <div className="ad-field">
                   <label className="ad-label" htmlFor="ad-erasure-confirm">
-                    {t('erasure.confirm.alias', {
-                      alias: selected.alias ?? selected.participant_id,
-                    })}
+                    {confirmationTarget?.hasAlias
+                      ? t('erasure.confirm.alias', { alias: expected })
+                      : t('erasure.confirm.idPrefix', { prefix: expected })}
                   </label>
                   <input
                     id="ad-erasure-confirm"

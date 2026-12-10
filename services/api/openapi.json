@@ -1029,8 +1029,20 @@
       "AdminPoolConcelhoOut": {
         "properties": {
           "concelho": {
-            "title": "Concelho",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concelho"
+          },
+          "is_other": {
+            "default": false,
+            "title": "Is Other",
+            "type": "boolean"
           },
           "members": {
             "title": "Members",
@@ -1038,7 +1050,6 @@
           }
         },
         "required": [
-          "concelho",
           "members"
         ],
         "title": "AdminPoolConcelhoOut",
@@ -1101,8 +1112,8 @@
             "title": "Expired",
             "type": "integer"
           },
-          "sent": {
-            "title": "Sent",
+          "pending": {
+            "title": "Pending",
             "type": "integer"
           },
           "study_id": {
@@ -1113,12 +1124,17 @@
           "study_title": {
             "title": "Study Title",
             "type": "string"
+          },
+          "total_sent": {
+            "title": "Total Sent",
+            "type": "integer"
           }
         },
         "required": [
           "study_id",
           "study_title",
-          "sent",
+          "total_sent",
+          "pending",
           "accepted",
           "declined",
           "expired"
@@ -1136,7 +1152,14 @@
             "type": "array"
           },
           "fields": {
-            "$ref": "#/components/schemas/AdminPoolFieldsOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminPoolFieldsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "invitation_results": {
             "items": {
@@ -1147,6 +1170,10 @@
           },
           "invitations_accepted": {
             "title": "Invitations Accepted",
+            "type": "integer"
+          },
+          "invitations_pending": {
+            "title": "Invitations Pending",
             "type": "integer"
           },
           "invitations_sent": {
@@ -1162,8 +1189,15 @@
             "type": "integer"
           },
           "top_concelhos": {
-            "title": "Top Concelhos",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top Concelhos"
           }
         },
         "required": [
@@ -1171,6 +1205,7 @@
           "members_paused",
           "top_concelhos",
           "invitations_sent",
+          "invitations_pending",
           "invitations_accepted",
           "concelhos",
           "fields",
@@ -1534,6 +1569,17 @@
               }
             ],
             "title": "Target Kind"
+          },
+          "target_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Label"
           },
           "target_name": {
             "anyOf": [
@@ -4613,10 +4659,43 @@
             "title": "Status",
             "type": "string"
           },
+          "study_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Ends On"
+          },
           "study_id": {
             "format": "uuid",
             "title": "Study Id",
             "type": "string"
+          },
+          "study_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "study_timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Timezone"
           },
           "study_title": {
             "title": "Study Title",
@@ -4850,6 +4929,29 @@
           "created_at"
         ],
         "title": "PlanRunOut",
+        "type": "object"
+      },
+      "PlannedPromptsOut": {
+        "description": "Upcoming planned prompts for offline local notification scheduling (FR-08, D4).",
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/OpenPromptOut"
+            },
+            "title": "Prompts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "prompts"
+        ],
+        "title": "PlannedPromptsOut",
         "type": "object"
       },
       "PoolCountOut": {
@@ -5915,10 +6017,32 @@
             ],
             "title": "Requested At"
           },
+          "study_ends_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Study Ends On"
+          },
           "study_id": {
             "format": "uuid",
             "title": "Study Id",
             "type": "string"
+          },
+          "study_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "study_title": {
             "anyOf": [
@@ -8581,6 +8705,55 @@
         ]
       }
     },
+    "/api/v1/admin/accounts/{user_id}/reset-totp": {
+      "post": {
+        "description": "Clear TOTP enrolment and revoke refresh tokens for another administrator.",
+        "operationId": "reset_account_totp_api_v1_admin_accounts__user_id__reset_totp_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__schemas__admin__AccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reset Account Totp",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/admin/accounts/{user_id}/send-link": {
       "post": {
         "description": "FR-41: send a fresh single-use link for the person to choose a password.",
@@ -8761,6 +8934,10 @@
                   "type": "string"
                 },
                 {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
                   "type": "null"
                 }
               ],
@@ -8775,6 +8952,10 @@
               "anyOf": [
                 {
                   "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "format": "date",
                   "type": "string"
                 },
                 {
@@ -10060,6 +10241,67 @@
           }
         },
         "summary": "Leave Study",
+        "tags": [
+          "participation"
+        ]
+      }
+    },
+    "/api/v1/participation/me/plan": {
+      "get": {
+        "operationId": "list_planned_prompts_api_v1_participation_me_plan_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 48,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannedPromptsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Planned Prompts",
         "tags": [
           "participation"
         ]

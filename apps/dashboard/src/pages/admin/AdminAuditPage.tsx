@@ -5,7 +5,14 @@ import {
   type AuditActorType,
   type AuditEvent,
 } from '../../api/admin'
-import { formatDay, formatTime, isUuid, shortId } from '../../components/admin/format'
+import {
+  formatDateTime,
+  formatDayWithYear,
+  formatTime,
+  isUuid,
+  lisbonDayToIso,
+  shortId,
+} from '../../components/admin/format'
 import { LockIcon, SearchIcon } from '../../components/admin/icons'
 import { t, type AdminKey } from '../../i18n/admin'
 import '../../styles/admin.css'
@@ -54,6 +61,9 @@ function originLines(item: AuditEvent): { address: string | null; via: string } 
 }
 
 function actorName(item: AuditEvent): string {
+  if (item.actor_type === 'system') {
+    return t('audit.actor.system')
+  }
   if (item.actor_name) {
     return item.actor_name
   }
@@ -71,11 +81,14 @@ const auditActions: { codes: string[]; labelKey: AdminKey }[] = [
   { codes: ['refresh_reuse_detected'], labelKey: 'audit.action.refresh_reuse_detected' },
   { codes: ['totp_enrolment'], labelKey: 'audit.action.totp_enrolment' },
   { codes: ['totp_enrolment_confirmed'], labelKey: 'audit.action.totp_enrolment_confirmed' },
+  { codes: ['totp_reset'], labelKey: 'audit.action.totp_reset' },
   { codes: ['account_created'], labelKey: 'audit.action.account_created' },
   { codes: ['account_link_sent'], labelKey: 'audit.action.account_link_sent' },
   { codes: ['account_link_failed'], labelKey: 'audit.action.account_link_failed' },
   { codes: ['account_role_changed'], labelKey: 'audit.action.account_role_changed' },
   { codes: ['account_updated'], labelKey: 'audit.action.account_updated' },
+  { codes: ['account_deactivated'], labelKey: 'audit.action.account_deactivated' },
+  { codes: ['account_reactivated'], labelKey: 'audit.action.account_reactivated' },
   { codes: ['account_locked'], labelKey: 'audit.action.account_locked' },
   { codes: ['account_unlocked'], labelKey: 'audit.action.account_unlocked' },
   { codes: ['account_deleted'], labelKey: 'audit.action.account_deleted' },
@@ -143,7 +156,7 @@ function actionValue(item: { codes: string[] }): string {
   return item.codes.join(',')
 }
 
-const failedActions = new Set(['login_failed', 'refresh_reuse_detected'])
+const failedActions = new Set(['login_failed', 'refresh_reuse_detected', 'erasure_failed'])
 
 const detailLabels: Record<string, AdminKey> = {
   email: 'audit.detail.email',
@@ -218,16 +231,14 @@ const entryTypeLabels: Record<string, AdminKey> = {
   choice: 'audit.detail.entry_type.choice',
 }
 
-const hiddenDetailKeys = new Set([
-  'invite_code_id',
-  'request_id',
-  'entry_id',
-  'prompt_id',
-  'participant_id',
-  'object_key',
-])
-
 type DetailRow = { label: string; value: string }
+
+function formatObjectValue(value: Record<string, unknown>): string {
+  const parts = Object.entries(value)
+    .filter(([, item]) => item !== null && item !== undefined && item !== '')
+    .map(([key, item]) => `${key}: ${Array.isArray(item) ? item.join(', ') : String(item)}`)
+  return parts.length > 0 ? parts.join(', ') : JSON.stringify(value)
+}
 
 function detailValue(
   key: string,
@@ -251,7 +262,7 @@ function detailValue(
     if (value === 'cut') {
       return t('audit.detail.value.cut')
     }
-    return null
+    return value
   }
   if (key === 'seconds' && typeof value === 'number') {
     return `${value.toLocaleString('pt-PT', { maximumFractionDigits: 1 })} s`
@@ -263,46 +274,48 @@ function detailValue(
     if (value === 'researcher') {
       return t('acct.role.researcher')
     }
-    return null
+    return value
   }
   if (key === 'format' && value === 'zip') {
     return t('audit.detail.value.zip')
   }
   if (key === 'kind' && typeof value === 'string') {
     const label = kindLabels[value]
-    return label ? t(label) : null
+    return label ? t(label) : value
   }
   if (key === 'entry_type' && typeof value === 'string') {
     const label = entryTypeLabels[value]
-    return label ? t(label) : null
+    return label ? t(label) : value
   }
   if (key === 'study_id' && typeof value === 'string') {
-    return studyTitles.get(value) ?? null
+    return studyTitles.get(value) ?? shortId(value)
   }
-  if (key === 'due_at' && typeof value === 'string') {
-    const parsed = new Date(value)
-    return Number.isNaN(parsed.getTime())
-      ? null
-      : `${formatDay(value)} ${formatTime(value)}`
+  if ((key === 'due_at' || key === 'received_at' || key === 'done_at') && typeof value === 'string') {
+    return formatDateTime(value)
   }
   if (key === 'fields' && Array.isArray(value)) {
-    const labels = value.map((item) =>
-      typeof item === 'string' ? fieldLabels[item] : undefined,
-    )
-    return labels.every(Boolean)
-      ? labels.map((label) => t(label as AdminKey)).join(', ')
-      : null
+    const labels = value.map((item) => {
+      if (typeof item !== 'string') {
+        return String(item)
+      }
+      const label = fieldLabels[item]
+      return label ? t(label) : item
+    })
+    return labels.join(', ')
   }
   if (key === 'size_bytes' && typeof value === 'number') {
-    return `${value} bytes`
+    return `${value.toLocaleString('pt-PT')} bytes`
   }
-  if (hiddenDetailKeys.has(key) || (typeof value === 'string' && isUuid(value))) {
-    return null
+  if (Array.isArray(value)) {
+    return value.map((item) => (typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item))).join(', ')
+  }
+  if (typeof value === 'object') {
+    return formatObjectValue(value as Record<string, unknown>)
   }
   if (typeof value === 'string' || typeof value === 'number') {
     return String(value)
   }
-  return null
+  return String(value)
 }
 
 function detailRows(event: AuditEvent, studyTitles: Map<string, string>): DetailRow[] {
@@ -311,12 +324,261 @@ function detailRows(event: AuditEvent, studyTitles: Map<string, string>): Detail
   }
   return Object.entries(event.details).flatMap(([key, value]) => {
     const labelKey = detailLabels[key]
-    if (!labelKey) {
-      return []
-    }
+    const label = labelKey ? t(labelKey) : key
     const formatted = detailValue(key, value, studyTitles)
-    return formatted === null ? [] : [{ label: t(labelKey), value: formatted }]
+    return formatted === null ? [] : [{ label, value: formatted }]
   })
+}
+
+function roleText(role: unknown): string | null {
+  if (role === 'admin') {
+    return t('acct.role.admin')
+  }
+  if (role === 'researcher') {
+    return t('acct.role.researcher')
+  }
+  if (typeof role === 'string' && role) {
+    return role
+  }
+  return null
+}
+
+function fileLabel(details: Record<string, unknown>): string | null {
+  const objectKey = typeof details.object_key === 'string' ? details.object_key : null
+  if (objectKey) {
+    const parts = objectKey.split('/')
+    return parts[parts.length - 1] || objectKey
+  }
+  if (typeof details.mime_type === 'string') {
+    return details.mime_type
+  }
+  return null
+}
+
+// Examples:
+// describeEvent({ action: 'login', details: { role: 'admin' }, ... }, map) -> 'Sessão iniciada com perfil Administrador.'
+// describeEvent({ action: 'totp_reset', details: { email: 'a@b.pt' }, ... }, map) -> 'Código TOTP reposto para a@b.pt.'
+// describeEvent({ action: 'custom_action', details: { note: 'ok' }, ... }, map) -> 'note: ok'
+function describeEvent(event: AuditEvent, studyTitles: Map<string, string>): string {
+  const d = (event.details ?? {}) as Record<string, unknown>
+  const email = typeof d.email === 'string' ? d.email : null
+  const title = typeof d.title === 'string' ? d.title : null
+  const name = typeof d.name === 'string' ? d.name : null
+  const study =
+    typeof d.study_id === 'string' ? (studyTitles.get(d.study_id) ?? shortId(d.study_id)) : null
+  const target = event.target_label ?? event.target_name
+
+  switch (event.action) {
+    case 'login': {
+      const role = roleText(d.role)
+      return role ? `Sessão iniciada com perfil ${role}.` : 'Sessão iniciada no portal.'
+    }
+    case 'login_failed': {
+      const reason = detailValue('reason', d.reason, studyTitles)
+      const who = email ? ` para ${email}` : ''
+      return reason ? `Início de sessão falhado${who}: ${reason}.` : `Início de sessão falhado${who}.`
+    }
+    case 'logout':
+      return 'Sessão terminada.'
+    case 'refresh_reuse_detected':
+      return 'Reutilização de token de atualização detetada; família revogada.'
+    case 'totp_enrolment':
+      return 'Configuração do código TOTP iniciada.'
+    case 'totp_enrolment_confirmed':
+      return 'Código TOTP confirmado e ativado.'
+    case 'totp_reset':
+      return email
+        ? `Código TOTP reposto para ${email}; novo registo exigido no próximo acesso.`
+        : 'Código TOTP reposto; novo registo exigido no próximo acesso.'
+    case 'account_created': {
+      const role = roleText(d.role)
+      return email
+        ? `Conta criada para ${email}${role ? ` (${role})` : ''}.`
+        : 'Nova conta criada.'
+    }
+    case 'account_link_sent':
+      return email ? `Ligação de definição de palavra-passe enviada para ${email}.` : 'Ligação de conta enviada.'
+    case 'account_link_failed':
+      return email ? `Falha ao enviar ligação de palavra-passe para ${email}.` : 'Falha no envio da ligação.'
+    case 'account_role_changed': {
+      const role = roleText(d.role)
+      return `Perfil alterado${role ? ` para ${role}` : ''}${email ? ` em ${email}` : ''}.`
+    }
+    case 'account_updated':
+      return name ? `Nome da conta alterado para ${name}.` : 'Dados da conta atualizados.'
+    case 'account_deactivated':
+      return email ? `Conta de ${email} desativada.` : 'Conta desativada.'
+    case 'account_reactivated':
+      return email ? `Conta de ${email} reativada.` : 'Conta reativada.'
+    case 'account_locked':
+      return email ? `Conta de ${email} bloqueada.` : 'Conta bloqueada.'
+    case 'account_unlocked':
+      return email ? `Conta de ${email} desbloqueada.` : 'Conta desbloqueada.'
+    case 'account_deleted':
+      return 'Conta eliminada.'
+    case 'account_signed_in':
+      return 'Início de sessão na aplicação móvel.'
+    case 'account_method_added':
+      return 'Método de início de sessão adicionado.'
+    case 'account_method_removed':
+      return 'Método de início de sessão removido.'
+    case 'unconfirmed_accounts_deleted': {
+      const count = typeof d.count === 'number' ? d.count : 0
+      return `${count} contas por confirmar apagadas pelo sistema.`
+    }
+    case 'study_created':
+      return title ? `Estudo «${title}» criado.` : 'Estudo criado.'
+    case 'study_updated': {
+      const fields = detailValue('fields', d.fields, studyTitles)
+      return fields ? `Campos alterados: ${fields}.` : 'Definições do estudo atualizadas.'
+    }
+    case 'study_started':
+      return 'Estudo iniciado.'
+    case 'study_closed':
+      return 'Estudo terminado.'
+    case 'study_member_added':
+    case 'study_member_removed':
+    case 'study_member_role_changed': {
+      const verb =
+        event.action === 'study_member_added'
+          ? 'adicionado à equipa'
+          : event.action === 'study_member_removed'
+            ? 'removido da equipa'
+            : 'com perfil alterado'
+      const role = roleText(d.role)
+      return `${email ?? 'Membro'} ${verb}${role ? ` (${role})` : ''}.`
+    }
+    case 'study_question_created':
+    case 'study_question_updated':
+    case 'study_question_deleted':
+    case 'study_questions_reordered': {
+      const kind = detailValue('kind', d.kind, studyTitles)
+      const count = typeof d.count === 'number' ? d.count : null
+      if (event.action === 'study_questions_reordered') {
+        return count !== null ? `${count} perguntas reordenadas.` : 'Perguntas reordenadas.'
+      }
+      const verb =
+        event.action === 'study_question_created'
+          ? 'Pergunta criada'
+          : event.action === 'study_question_updated'
+            ? 'Pergunta alterada'
+            : 'Pergunta eliminada'
+      return kind ? `${verb} (${kind}).` : `${verb}.`
+    }
+    case 'study_code_created':
+    case 'study_code_regenerated':
+    case 'study_code_entry':
+    case 'study_code_switched_off':
+    case 'study_code_switched_on':
+    case 'study_code_updated': {
+      const key = actionLabels.get(event.action)
+      const label = key ? t(key) : event.action
+      return study ? `${label} em ${study}.` : `${label}.`
+    }
+    case 'tag_created':
+      return name ? `Etiqueta «${name}» criada.` : 'Etiqueta criada.'
+    case 'tag_deleted':
+      return name ? `Etiqueta «${name}» eliminada.` : 'Etiqueta eliminada.'
+    case 'activity_created':
+      return title ? `Atividade «${title}» criada.` : 'Atividade criada.'
+    case 'activity_updated':
+      return title ? `Atividade «${title}» alterada.` : 'Atividade alterada.'
+    case 'activity_deleted':
+      return title ? `Atividade «${title}» eliminada.` : 'Atividade eliminada.'
+    case 'participant_added':
+    case 'participant_approved':
+    case 'participant_declined':
+    case 'participant_removed':
+    case 'participant_invite_issued':
+    case 'participant_identity_read': {
+      const key = actionLabels.get(event.action)
+      const label = key ? t(key) : event.action
+      return target ? `${label}: ${target}.` : `${label}.`
+    }
+    case 'participant_erased': {
+      const entries = typeof d.entries === 'number' ? d.entries : 0
+      const files = typeof d.files === 'number' ? d.files : 0
+      const alias = typeof d.alias === 'string' && d.alias ? d.alias : target
+      const who = alias ? `${alias} · ` : ''
+      return `${who}${entries} registos e ${files} ficheiros apagados.`
+    }
+    case 'entry_created': {
+      const kind = detailValue('entry_type', d.entry_type, studyTitles)
+      return kind ? `Registo de ${kind.toLowerCase()} recebido.` : 'Registo recebido.'
+    }
+    case 'entry_tags_changed': {
+      const count = typeof d.count === 'number' ? d.count : null
+      return count !== null ? `${count} etiquetas associadas ao registo.` : 'Etiquetas do registo alteradas.'
+    }
+    case 'media_upload_url_issued':
+    case 'media_url_issued':
+    case 'media_retry_requested':
+    case 'media_failed':
+    case 'media_processing_failed': {
+      const file = fileLabel(d)
+      const size = detailValue('size_bytes', d.size_bytes, studyTitles)
+      const key = actionLabels.get(event.action)
+      const label = key ? t(key) : event.action
+      return [label, file, size].filter(Boolean).join(' · ')
+    }
+    case 'export': {
+      const format = detailValue('format', d.format, studyTitles) ?? 'ZIP'
+      const extras: string[] = []
+      if (d.include_location) {
+        extras.push('com localização')
+      }
+      if (d.include_identity) {
+        extras.push('com identidade')
+      }
+      if (d.include_media) {
+        extras.push('com media')
+      }
+      const suffix = extras.length > 0 ? ` (${extras.join(', ')})` : ''
+      return `Exportação ${format}${suffix}.`
+    }
+    case 'erasure_requested': {
+      const due = detailValue('due_at', d.due_at, studyTitles)
+      return due ? `Apagamento pedido na app; previsto para ${due}.` : 'Apagamento pedido na app.'
+    }
+    case 'erasure_cancelled':
+      return 'Apagamento agendado cancelado pelo participante.'
+    case 'erasure_request_created': {
+      const received = detailValue('received_at', d.received_at, studyTitles)
+      return received ? `Pedido recebido em ${received} passado à administração.` : 'Pedido passado à administração.'
+    }
+    case 'erasure_request_cancelled':
+      return 'Pedido de apagamento retirado pela equipa.'
+    case 'erasure_request_done': {
+      const entries = typeof d.entries === 'number' ? d.entries : 0
+      const files = typeof d.files === 'number' ? d.files : 0
+      return `Pedido concluído: ${entries} registos e ${files} ficheiros apagados.`
+    }
+    case 'erasure_failed': {
+      const reason = detailValue('reason', d.reason, studyTitles)
+      return reason ? `Apagamento recusado: ${reason}.` : 'Apagamento recusado.'
+    }
+    case 'pool_invitations_sent': {
+      const sent = typeof d.sent === 'number' ? d.sent : 0
+      const criteria = detailValue('criteria', d.criteria, studyTitles)
+      return criteria ? `${sent} convites enviados (${criteria}).` : `${sent} convites enviados pela bolsa.`
+    }
+    case 'password_reset_requested':
+      return email ? `Pedido de recuperação de palavra-passe para ${email}.` : 'Pedido de recuperação de palavra-passe.'
+    case 'password_reset_completed':
+      return email ? `Palavra-passe redefinida para ${email}.` : 'Palavra-passe redefinida.'
+    case 'password_changed':
+      return email ? `Palavra-passe alterada em ${email}.` : 'Palavra-passe alterada.'
+    case 'plan_completed': {
+      const planned = typeof d.planned === 'number' ? d.planned : 0
+      const unplanned = typeof d.unplanned === 'number' ? d.unplanned : 0
+      const seconds = detailValue('seconds', d.seconds, studyTitles)
+      return `${planned} pedidos planeados, ${unplanned} sem plano${seconds ? ` em ${seconds}` : ''}.`
+    }
+    default: {
+      const rows = detailRows(event, studyTitles)
+      return rows.map((row) => `${row.label}: ${row.value}`).join(' · ') || t('audit.detailsEmpty')
+    }
+  }
 }
 
 function targetLabel(event: AuditEvent, studyTitles: Map<string, string>): string {
@@ -329,6 +591,9 @@ function targetLabel(event: AuditEvent, studyTitles: Map<string, string>): strin
       case 'participant':
         return t('audit.target.participant', { alias: event.target_name })
     }
+  }
+  if (event.target_label) {
+    return event.target_label
   }
   const email = event.details?.email
   if (typeof email === 'string' && email.includes('@')) {
@@ -348,15 +613,6 @@ function targetLabel(event: AuditEvent, studyTitles: Map<string, string>): strin
   return isUuid(event.target) ? shortId(event.target) : event.target
 }
 
-function toIsoDate(value: string, endOfDay: boolean): string | null {
-  if (!value) {
-    return null
-  }
-  const time = endOfDay ? '23:59:59.999' : '00:00:00'
-  const parsed = new Date(`${value}T${time}`)
-  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString()
-}
-
 export default function AdminAuditPage() {
   const [actor, setActor] = useState<'all' | AuditActorType>('all')
   const [action, setAction] = useState('all')
@@ -372,8 +628,8 @@ export default function AdminAuditPage() {
       actorType: actor === 'all' ? null : actor,
       action: action === 'all' ? null : action,
       q: query.trim() || null,
-      since: toIsoDate(from, false),
-      until: toIsoDate(to, true),
+      since: lisbonDayToIso(from, false),
+      until: lisbonDayToIso(to, true),
       cursor: cursors[pageIndex] ?? null,
       limit: PAGE_SIZE,
     }),
@@ -386,18 +642,14 @@ export default function AdminAuditPage() {
   const nextCursor = auditQuery.data?.next_cursor ?? null
   const total = auditQuery.data?.total ?? 0
   const pageCount = Math.max(auditQuery.data?.page_count ?? 0, 1)
-  const firstEvent = events[0]
-  const lastEvent = events[events.length - 1]
-  const rangeFrom = from
-    ? formatDay(toIsoDate(from, false))
-    : lastEvent
-      ? formatDay(lastEvent.at)
-      : null
-  const rangeTo = to ? formatDay(toIsoDate(to, true)) : firstEvent ? formatDay(firstEvent.at) : null
+  const rangeFrom = from ? formatDayWithYear(lisbonDayToIso(from, false)) : null
+  const rangeTo = to ? formatDayWithYear(lisbonDayToIso(to, true)) : null
   const totalsLabel =
-    total > 0 && rangeFrom && rangeTo
+    rangeFrom && rangeTo
       ? t('audit.totals', { count: formatCount(total), from: rangeFrom, to: rangeTo })
-      : t('audit.totalsPlain', { count: formatCount(total) })
+      : total === 1
+        ? t('audit.totalsOne')
+        : t('audit.totalsPlain', { count: formatCount(total) })
   const studyTitles = useMemo(
     () => new Map((studiesQuery.data ?? []).map((study) => [study.id, study.title])),
     [studiesQuery.data],
@@ -578,6 +830,7 @@ export default function AdminAuditPage() {
                 const rows = detailRows(item, studyTitles)
                 const labelKey = actionLabels.get(item.action)
                 const source = originLines(item)
+                const roleAtTime = roleText(item.details?.role)
                 return (
                   <div key={item.id} className={isOpen ? 'ad-event is-open' : 'ad-event'}>
                     <button
@@ -588,7 +841,7 @@ export default function AdminAuditPage() {
                     >
                       <div className="ad-audit-grid ad-event-grid">
                         <div className="ad-stack">
-                          <span className="ad-cell-strong">{formatDay(item.at)}</span>
+                          <span className="ad-cell-strong">{formatDayWithYear(item.at)}</span>
                           <span className="ad-mono ad-time">{formatTime(item.at)}</span>
                         </div>
 
@@ -612,10 +865,7 @@ export default function AdminAuditPage() {
                           {targetLabel(item, studyTitles)}
                         </span>
                         <span className="ad-event-detail">
-                          {rows
-                            .slice(0, 2)
-                            .map((row) => `${row.label}: ${row.value}`)
-                            .join(' · ') || t('audit.detailsEmpty')}
+                          {describeEvent(item, studyTitles)}
                         </span>
                         <div className="ad-origin">
                           {source.address ? (
@@ -626,14 +876,34 @@ export default function AdminAuditPage() {
                       </div>
                     </button>
 
-                    {isOpen && rows.length > 0 ? (
-                      <div className="ad-event-fields">
-                        {rows.map((row) => (
-                          <div key={row.label} className="ad-event-field">
-                            <span className="ad-event-field-key">{row.label}</span>
-                            <span className="ad-event-field-value">{row.value}</span>
+                    {isOpen ? (
+                      <div className="ad-event-expanded">
+                        <div className="ad-event-fields">
+                          <div className="ad-event-field">
+                            <span className="ad-event-field-key">{t('audit.detail.id')}</span>
+                            <span className="ad-event-field-value ad-mono">#{item.id}</span>
                           </div>
-                        ))}
+                          {roleAtTime ? (
+                            <div className="ad-event-field">
+                              <span className="ad-event-field-key">
+                                {t('audit.detail.roleAtTime')}
+                              </span>
+                              <span className="ad-event-field-value">{roleAtTime}</span>
+                            </div>
+                          ) : null}
+                          {rows.map((row) => (
+                            <div key={row.label} className="ad-event-field">
+                              <span className="ad-event-field-key">{row.label}</span>
+                              <span className="ad-event-field-value">{row.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="ad-event-json-block">
+                          <span className="ad-event-field-key">{t('audit.detail.rawJson')}</span>
+                          <pre className="ad-event-json">
+                            {JSON.stringify(item.details ?? {}, null, 2)}
+                          </pre>
+                        </div>
                       </div>
                     ) : null}
                   </div>

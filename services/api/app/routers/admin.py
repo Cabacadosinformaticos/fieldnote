@@ -1,10 +1,11 @@
 """Administrator screens: researcher accounts, every study, the audit log and erasures."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BeforeValidator, Strict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -119,6 +120,13 @@ def send_account_link(user_id: uuid.UUID, session: SessionDep, admin: AdminUser)
     return AccountLinkOut(mail_sent=service.send_account_link(session, admin, user_id))
 
 
+@router.post("/accounts/{user_id}/reset-totp", response_model=AccountOut)
+def reset_account_totp(user_id: uuid.UUID, session: SessionDep, admin: AdminUser) -> AccountOut:
+    """Clear TOTP enrolment and revoke refresh tokens for another administrator."""
+    user = service.reset_totp(session, admin, user_id)
+    return _account_out(service.account_summary(session, user))
+
+
 @router.get("/studies", response_model=list[AdminStudyOut])
 def list_all_studies(session: SessionDep, _admin: AdminUser) -> list[AdminStudyOut]:
     """FR-42 and UC15: every study with its team, owner and counts."""
@@ -150,6 +158,23 @@ def list_all_studies(session: SessionDep, _admin: AdminUser) -> list[AdminStudyO
     ]
 
 
+def _parse_audit_bound(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    raw = value.strip()
+    # Keep calendar dates as date objects: Pydantic's datetime | date union otherwise parses
+    # YYYY-MM-DD as naive midnight UTC and loses Europe/Lisbon day bounds.
+    if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+        return date.fromisoformat(raw)
+    return datetime.fromisoformat(raw)
+
+
+AuditBound = Annotated[
+    Annotated[datetime, Strict()] | Annotated[date, Strict()],
+    BeforeValidator(_parse_audit_bound),
+]
+
+
 @router.get("/audit-log", response_model=AuditLogPage)
 def list_audit_log(
     session: SessionDep,
@@ -158,8 +183,8 @@ def list_audit_log(
     action: str | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     study_id: uuid.UUID | None = None,
-    since: datetime | None = None,
-    until: datetime | None = None,
+    since: AuditBound | None = None,
+    until: AuditBound | None = None,
     cursor: Annotated[int | None, Query(ge=1)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> AuditLogPage:
@@ -178,6 +203,22 @@ def list_audit_log(
     names = service.actor_names(session, page.events)
     titles = service.actor_study_titles(session, page.events)
     targets = service.target_labels(session, page.events)
+    detail_studies = service.detail_study_titles(session, page.events)
+
+    def _target_label(event) -> str | None:
+        resolved = targets.get(event.target, (None, None))[1] if event.target else None
+        if resolved is not None:
+            return resolved
+        if event.actor_id is not None and event.actor_type == AuditActorType.PARTICIPANT:
+            actor_study = titles.get(event.actor_id)
+            if actor_study is not None:
+                return actor_study
+        if isinstance(event.details, dict):
+            raw_study = event.details.get("study_id")
+            if isinstance(raw_study, str):
+                return detail_studies.get(raw_study)
+        return None
+
     return AuditLogPage(
         items=[
             AuditEventOut(
@@ -196,6 +237,7 @@ def list_audit_log(
                 target=event.target,
                 target_kind=(targets.get(event.target, (None, None))[0] if event.target else None),
                 target_name=(targets.get(event.target, (None, None))[1] if event.target else None),
+                target_label=_target_label(event),
                 details=event.details,
                 origin_client=event.origin_client,
                 origin_ip=event.origin_ip,
@@ -214,17 +256,23 @@ def list_audit_log(
 def pool_overview(session: SessionDep, _admin: AdminUser) -> AdminPoolOverviewOut:
     """Aggregates for the administrator pool screen; never a member profile."""
     overview = pool_service.admin_overview(session)
+    raw_fields = overview["fields"]
     return AdminPoolOverviewOut(
-        members_total=overview["members_total"],
-        members_paused=overview["members_paused"],
-        top_concelhos=overview["top_concelhos"],
-        invitations_sent=overview["invitations_sent"],
-        invitations_accepted=overview["invitations_accepted"],
+        members_total=overview["members_total"],  # type: ignore[arg-type]
+        members_paused=overview["members_paused"],  # type: ignore[arg-type]
+        top_concelhos=overview["top_concelhos"],  # type: ignore[arg-type]
+        invitations_sent=overview["invitations_sent"],  # type: ignore[arg-type]
+        invitations_pending=overview["invitations_pending"],  # type: ignore[arg-type]
+        invitations_accepted=overview["invitations_accepted"],  # type: ignore[arg-type]
         concelhos=[
             AdminPoolConcelhoOut(**row)
             for row in overview["concelhos"]  # type: ignore[arg-type]
         ],
-        fields=AdminPoolFieldsOut(**overview["fields"]),  # type: ignore[arg-type]
+        fields=(
+            AdminPoolFieldsOut(**raw_fields)  # type: ignore[arg-type]
+            if raw_fields is not None
+            else None
+        ),
         invitation_results=[
             AdminPoolInvitationResultsOut(**row)
             for row in overview["invitation_results"]  # type: ignore[arg-type]
@@ -243,7 +291,7 @@ def list_erasures(
     listing = service.list_erasures(session, cursor=cursor, limit=limit)
     study_ids = {participant.study_id for participant in listing.scheduled}
     study_ids.update(item.study_id for item in listing.completed if item.study_id is not None)
-    titles = service.study_titles(session, study_ids)
+    studies = service.study_metadata(session, study_ids)
     names = service.user_names(
         session,
         {
@@ -258,7 +306,9 @@ def list_erasures(
             participant_id=item.participant_id,
             alias=item.alias,
             study_id=item.study_id,
-            study_title=titles.get(item.study_id) if item.study_id is not None else None,
+            study_title=(
+                studies[item.study_id][0] if item.study_id in studies else None
+            ),
             actor_type=item.actor_type,
             actor_id=item.actor_id,
             actor_name=names.get(item.actor_id) if item.actor_id is not None else None,
@@ -274,7 +324,21 @@ def list_erasures(
             ScheduledErasureOut(
                 participant_id=participant.id,
                 study_id=participant.study_id,
-                study_title=titles.get(participant.study_id),
+                study_title=(
+                    studies[participant.study_id][0]
+                    if participant.study_id in studies
+                    else None
+                ),
+                study_status=(
+                    studies[participant.study_id][1]
+                    if participant.study_id in studies
+                    else None
+                ),
+                study_ends_on=(
+                    studies[participant.study_id][2]
+                    if participant.study_id in studies
+                    else None
+                ),
                 alias=participant.alias,
                 requested_at=participant.erasure_requested_at,
                 due_at=participant.erasure_due_at,

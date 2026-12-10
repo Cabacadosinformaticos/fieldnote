@@ -298,7 +298,7 @@ def test_lock_revokes_refresh_tokens_and_blocks_sign_in_until_unlocked(
     assert (
         session.scalar(
             select(AuditLog).where(
-                AuditLog.action == "account_locked", AuditLog.target == str(researcher.id)
+                AuditLog.action == "account_deactivated", AuditLog.target == str(researcher.id)
             )
         )
         is not None
@@ -316,11 +316,90 @@ def test_lock_revokes_refresh_tokens_and_blocks_sign_in_until_unlocked(
     assert (
         session.scalar(
             select(AuditLog).where(
+                AuditLog.action == "account_reactivated", AuditLog.target == str(researcher.id)
+            )
+        )
+        is not None
+    )
+
+
+def test_unlock_after_temporary_lockout_records_account_unlocked(
+    client: TestClient,
+    session: Session,
+    admin: UserAccount,
+    researcher: UserAccount,
+    bearer_headers,
+) -> None:
+    researcher.locked_until = datetime.now(UTC) + timedelta(minutes=15)
+    researcher.failed_logins = 5
+    session.commit()
+
+    response = client.post(f"{ADMIN}/accounts/{researcher.id}/unlock", headers=bearer_headers(admin))
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "active"
+    assert (
+        session.scalar(
+            select(AuditLog).where(
                 AuditLog.action == "account_unlocked", AuditLog.target == str(researcher.id)
             )
         )
         is not None
     )
+
+
+def test_reset_totp_clears_secret_revokes_tokens_and_forces_reenrolment(
+    client: TestClient,
+    session: Session,
+    make_user,
+    researcher: UserAccount,
+    bearer_headers,
+) -> None:
+    actor = make_user(
+        email="admin-one@example.org", role=UserRole.ADMIN, totp_secret=totp.generate_secret()
+    )
+    target = make_user(
+        email="admin-two@example.org", role=UserRole.ADMIN, totp_secret=totp.generate_secret()
+    )
+    target.last_totp_step = 12345
+    _, refresh = tokens.create_refresh_token(session, target.id)
+    session.commit()
+
+    forbidden = client.post(
+        f"{ADMIN}/accounts/{target.id}/reset-totp", headers=bearer_headers(researcher)
+    )
+    assert forbidden.status_code == 403
+
+    own = client.post(f"{ADMIN}/accounts/{actor.id}/reset-totp", headers=bearer_headers(actor))
+    assert own.status_code == 409
+    assert own.json()["error"]["code"] == "cannot_reset_own_totp"
+
+    missing = client.post(
+        f"{ADMIN}/accounts/{uuid.uuid4()}/reset-totp", headers=bearer_headers(actor)
+    )
+    assert missing.status_code == 404
+
+    reset = client.post(f"{ADMIN}/accounts/{target.id}/reset-totp", headers=bearer_headers(actor))
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["totp_enrolled"] is False
+
+    session.expire_all()
+    stored = session.get(UserAccount, target.id)
+    assert stored is not None
+    assert stored.totp_secret is None
+    assert stored.totp_confirmed_at is None
+    assert stored.last_totp_step is None
+    assert session.get(RefreshToken, refresh.id).revoked_at is not None
+
+    audit = session.scalar(
+        select(AuditLog).where(AuditLog.action == "totp_reset", AuditLog.target == str(target.id))
+    )
+    assert audit is not None
+    assert audit.actor_id == actor.id
+
+    next_login = client.post(LOGIN, json={"email": target.email, "password": PASSWORD})
+    assert next_login.status_code == 403
+    assert next_login.json()["error"]["code"] == "totp_enrolment_required"
 
 
 def test_lock_immediately_rejects_an_existing_access_token(
@@ -1109,3 +1188,70 @@ def test_audit_log_is_admin_only_and_read_only(
     assert client.get(f"{ADMIN}/audit-log", headers=headers).status_code == 403
     assert client.get(f"{ADMIN}/audit-log").status_code == 401
     assert client.delete(f"{ADMIN}/audit-log").status_code == 405
+
+
+def test_audit_log_target_label_resolves_study_and_participant(
+    client: TestClient,
+    session: Session,
+    admin: UserAccount,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Mobilidade urbana")
+    participant = make_participant(study, alias="P-21")
+    erased_id = uuid.uuid4()
+    base = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+    _add_event(session, "study_updated", at=base, target=str(study.id))
+    _add_event(
+        session,
+        "participant_identity_read",
+        at=base + timedelta(minutes=1),
+        target=str(participant.id),
+    )
+    _add_event(
+        session,
+        "participant_erased",
+        at=base + timedelta(minutes=2),
+        target=str(erased_id),
+        details={"alias": "P-99", "study_id": str(study.id)},
+    )
+    _add_event(
+        session,
+        "pool_invitations_sent",
+        at=base + timedelta(minutes=3),
+        details={"study_id": str(study.id)},
+    )
+    _add_event(session, "logout", at=base + timedelta(minutes=4), target=str(uuid.uuid4()))
+
+    response = client.get(f"{ADMIN}/audit-log", headers=bearer_headers(admin))
+
+    assert response.status_code == 200, response.text
+    rows = {row["action"]: row for row in response.json()["items"]}
+    assert rows["study_updated"]["target_label"] == "Mobilidade urbana"
+    assert rows["participant_identity_read"]["target_label"] == "P-21"
+    assert rows["participant_erased"]["target_label"] == "P-99"
+    assert rows["pool_invitations_sent"]["target_label"] == "Mobilidade urbana"
+    assert rows["logout"]["target_label"] is None
+
+
+def test_audit_log_filters_by_lisbon_day_across_dst_offset(
+    client: TestClient, session: Session, admin: UserAccount, bearer_headers
+) -> None:
+    # Summer in Lisbon is UTC+1, so 2026-06-30 23:30 UTC is already 2026-07-01 00:30 in Lisbon.
+    _add_event(session, "login", at=datetime(2026, 6, 30, 22, 30, tzinfo=UTC))
+    _add_event(session, "study_started", at=datetime(2026, 6, 30, 23, 30, tzinfo=UTC))
+    _add_event(session, "study_closed", at=datetime(2026, 7, 1, 22, 30, tzinfo=UTC))
+    _add_event(session, "logout", at=datetime(2026, 7, 1, 23, 30, tzinfo=UTC))
+
+    response = client.get(
+        f"{ADMIN}/audit-log",
+        params={"since": "2026-07-01", "until": "2026-07-01"},
+        headers=bearer_headers(admin),
+    )
+
+    assert response.status_code == 200, response.text
+    assert [row["action"] for row in response.json()["items"]] == [
+        "study_closed",
+        "study_started",
+    ]

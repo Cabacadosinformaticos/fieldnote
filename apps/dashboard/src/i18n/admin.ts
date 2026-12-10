@@ -45,11 +45,13 @@ const pt = {
   'acct.unlock': 'Reativar',
   'acct.unlockLocked': 'Desbloquear',
   'acct.sendLink': 'Enviar ligação',
+  'acct.resetTotp': 'Repor TOTP',
   'acct.editAria': 'Alterar o perfil de {email}',
   'acct.lockAria': 'Desativar a conta de {email}',
   'acct.unlockAria': 'Reativar a conta de {email}',
   'acct.unlockLockedAria': 'Desbloquear a conta de {email}',
   'acct.sendLinkAria': 'Enviar a {email} uma ligação para nova palavra-passe',
+  'acct.resetTotpAria': 'Repor o código TOTP de {email}',
   'acct.selfAria': 'Não pode alterar a sua própria conta',
   'acct.footerCountOne': '1 conta',
   'acct.footerCount': '{count} contas',
@@ -69,6 +71,23 @@ const pt = {
   'acct.updated': 'Conta de {email} atualizada.',
   'acct.locked': 'Conta de {email} desativada.',
   'acct.unlocked': 'Conta de {email} reativada.',
+  'acct.unblocked': 'Conta de {email} desbloqueada.',
+  'acct.totpReset':
+    'Código TOTP de {email} reposto. A pessoa terá de o configurar no próximo início de sessão.',
+  'acct.confirm.deactivateTitle': 'Desativar conta',
+  'acct.confirm.deactivateBody':
+    'A conta de {email} deixa de poder entrar e todas as sessões ativas são terminadas. Uma página já aberta pode continuar a funcionar até 15 minutos.',
+  'acct.confirm.deactivateSubmit': 'Desativar conta',
+  'acct.confirm.roleTitle': 'Alterar perfil da conta',
+  'acct.confirm.roleToAdminBody':
+    'A conta de {email} passa a ter perfil de administração, com acesso a contas, estudos, auditoria e apagamentos. O código TOTP passa a ser obrigatório no próximo início de sessão.',
+  'acct.confirm.roleToResearcherBody':
+    'A conta de {email} deixa de ter acesso de administração e passa a ver apenas os estudos em que participa.',
+  'acct.confirm.roleSubmit': 'Confirmar alteração',
+  'acct.confirm.resetTotpTitle': 'Repor código TOTP',
+  'acct.confirm.resetTotpBody':
+    'Esta ação remove a aplicação de autenticação atual de {email} e termina as sessões ativas. A pessoa terá de configurar um novo código TOTP no próximo início de sessão.',
+  'acct.confirm.resetTotpSubmit': 'Repor TOTP',
   'acct.linkSent': 'Ligação enviada para {email}.',
   'acct.linkFailed': 'Não foi possível enviar a ligação para {email}.',
   'acct.linkFailedTitle': 'A conta foi criada, mas a ligação não saiu',
@@ -178,7 +197,7 @@ const pt = {
   'pool.kpi.membersNote': 'Sem nomes nem contactos',
   'pool.kpi.topTowns': 'Concelhos com mais membros',
   'pool.kpi.topTownsNote': '{names}',
-  'pool.kpi.topTownsNoteEmpty': 'Ainda sem membros',
+  'pool.kpi.topTownsNoteEmpty': 'Ainda sem grupos com 5 ou mais membros',
   'pool.kpi.invited': 'Convites enviados',
   'pool.kpi.invitedNote': '{pending} por aceitar',
   'pool.kpi.accepted': 'Convites aceites',
@@ -186,6 +205,8 @@ const pt = {
   'pool.townsTitle': 'Membros por concelho',
   'pool.townsNote':
     'Número de membros, total {total}. Os 8 concelhos com mais membros e os restantes juntos.',
+  'pool.townsEmpty':
+    'Ainda sem grupos com 5 ou mais membros. Grupos com menos de 5 pessoas nunca aparecem em separado.',
   'pool.townsFootnote':
     'Em “Outros” estão {others} membros de concelhos com menos de 5 cada. Grupos com menos de 5 pessoas nunca aparecem em separado.',
   'pool.townsFootnoteEmpty':
@@ -194,6 +215,8 @@ const pt = {
   'pool.fieldsTitle': 'Campos preenchidos',
   'pool.fieldsNote':
     'Quantos dos {total} membros indicaram cada campo. Só contagens, nunca os valores de cada pessoa.',
+  'pool.fieldsEmpty':
+    'Os totais por campo só são mostrados a partir de 5 membros na bolsa.',
   'pool.fieldsFootnote':
     'O concelho é obrigatório para entrar na bolsa. Quem escolhe “Prefiro não dizer” conta como não preenchido.',
   'pool.field.town': 'Concelho',
@@ -208,10 +231,11 @@ const pt = {
   'pool.invitesMeta': '{count} convites enviados',
   'pool.invitesEmpty': 'Ainda não há convites enviados a partir da bolsa.',
   'pool.invitesBarAria':
-    'Dos {total} convites, {accepted} aceites, {refused} recusados e {expired} expirados',
+    'Dos {total} convites, {accepted} aceites, {refused} recusados, {expired} expirados e {pending} por responder',
   'pool.legend.accepted': 'aceites',
   'pool.legend.refused': 'recusados',
   'pool.legend.expired': 'expirados',
+  'pool.legend.pending': 'por responder',
   'pool.draftLabel': 'Estudo em rascunho',
   'pool.rulesTitle': 'Regras que protegem os membros',
   'pool.rule1':
@@ -245,6 +269,7 @@ const pt = {
   'audit.headingPage': '{count} eventos nesta página · Página {page}',
   'audit.totals': '{count} eventos entre {from} e {to}',
   'audit.totalsPlain': '{count} eventos',
+  'audit.totalsOne': '1 evento',
   'audit.order': 'Do mais recente para o mais antigo · horas de Lisboa',
   'audit.col.date': 'Data e hora',
   'audit.col.actor': 'Ator',
@@ -276,11 +301,14 @@ const pt = {
   'audit.action.refresh_reuse_detected': 'Reutilização de token detetada',
   'audit.action.totp_enrolment': 'Configuração TOTP iniciada',
   'audit.action.totp_enrolment_confirmed': 'Código TOTP ativado',
+  'audit.action.totp_reset': 'TOTP reposto',
   'audit.action.account_created': 'Conta criada',
   'audit.action.account_link_sent': 'Ligação de conta enviada',
   'audit.action.account_link_failed': 'Ligação de conta não enviada',
   'audit.action.account_role_changed': 'Perfil de conta alterado',
   'audit.action.account_updated': 'Conta alterada',
+  'audit.action.account_deactivated': 'Conta desativada',
+  'audit.action.account_reactivated': 'Conta reativada',
   'audit.action.account_locked': 'Conta bloqueada',
   'audit.action.account_unlocked': 'Conta desbloqueada',
   'audit.action.account_deleted': 'Conta eliminada',
@@ -376,6 +404,9 @@ const pt = {
   'audit.detail.unplanned': 'Pedidos sem plano',
   'audit.detail.seconds': 'Tempo',
   'audit.detail.search': 'Pesquisa',
+  'audit.detail.id': 'ID do evento',
+  'audit.detail.roleAtTime': 'Perfil na altura',
+  'audit.detail.rawJson': 'Detalhes completos (JSON)',
   'audit.detail.value.yes': 'Sim',
   'audit.detail.value.no': 'Não',
   'audit.detail.value.zip': 'ZIP com CSV',
@@ -416,14 +447,24 @@ const pt = {
   'erasure.col.study': 'Estudo',
   'erasure.col.asked': 'Pedido na app',
   'erasure.col.auto': 'Apagamento automático',
+  'erasure.col.backups': 'Cópias de segurança',
   'erasure.col.state': 'Estado',
+  'erasure.backupsUntil': 'Sai das cópias até {date}',
   'erasure.scheduledState': 'Agendado. O participante ainda pode cancelar',
   'erasure.app.empty': 'Não há apagamentos agendados.',
   'erasure.app.loading': 'A carregar os pedidos…',
   'erasure.app.loadError': 'Não foi possível carregar os pedidos de apagamento.',
   'erasure.pending.eyebrow': 'Pedido por tratar, recebido fora da app',
+  'erasure.pending.counter': '{index} de {total} por tratar',
   'erasure.pending.title': 'Participante {alias} do estudo {study}',
   'erasure.pending.status': 'Aguarda a administração',
+  'erasure.pending.study': 'Estudo',
+  'erasure.studyMeta.running': 'Em curso',
+  'erasure.studyMeta.draft': 'Rascunho',
+  'erasure.studyMeta.closed': 'Terminado',
+  'erasure.studyMeta.endsOn': 'termina a {date}',
+  'erasure.studyMeta.endedOn': 'terminou a {date}',
+  'erasure.studyMeta.noEnd': 'sem data de fim',
   'erasure.pending.requestedBy': 'Pedido por',
   'erasure.pending.receivedAt': 'Recebido em',
   'erasure.pending.decision': 'Decisão da equipa',
@@ -464,9 +505,9 @@ const pt = {
   'erasure.deleted.entriesNote': 'Fotos, vídeos, áudios, textos e respostas de escala.',
   'erasure.deleted.files': 'Ficheiros',
   'erasure.deleted.filesNote': 'As fotos, os vídeos e os áudios, com todas as cópias que o sistema guarda de cada um.',
-  'erasure.deleted.link': 'Ligação ao estudo',
+  'erasure.deleted.link': 'Participação no estudo',
   'erasure.deleted.linkNote':
-    'O pseudónimo sai da lista de participantes do estudo; só o registo de auditoria o mantém.',
+    'O participante deixa de fazer parte do estudo e sai da lista de participantes.',
   'erasure.kept.audit': 'Registos de auditoria',
   'erasure.kept.auditNote':
     'Ficam só com o pseudónimo, nunca o nome. Não podem ser alterados nem apagados.',
@@ -475,7 +516,7 @@ const pt = {
     'O número de participantes e os registos recebidos do estudo descem.',
   'erasure.kept.backups': 'Cópias de segurança',
   'erasure.kept.backupsNote':
-    'Os dados saem delas em 7 dias. O texto de consentimento já diz isto.',
+    'Cópias de segurança feitas nos últimos 7 dias podem ainda conter estes dados.',
   'erasure.kept.outside': 'Fora do alcance da plataforma',
   'erasure.kept.outsideNote':
     'Exportações que a equipa já fez e registos ainda por enviar no telemóvel do participante.',
@@ -492,6 +533,8 @@ const pt = {
   'erasure.confirm.body':
     'Esta ação não se pode desfazer. Nem a administração consegue recuperar o que for apagado.',
   'erasure.confirm.alias': 'Escreva o pseudónimo {alias} para confirmar',
+  'erasure.confirm.idPrefix':
+    'Escreva os primeiros 8 caracteres do identificador ({prefix}) para confirmar',
   'erasure.confirm.totp': 'Código TOTP da sua aplicação de autenticação',
   'erasure.confirm.totpHint': '6 dígitos. Muda de 30 em 30 segundos.',
   'erasure.confirm.erase': 'Apagar definitivamente',
@@ -510,6 +553,8 @@ const pt = {
     'O código TOTP não é válido. Escreva o código atual e tente outra vez.',
   'erasure.error.totpNotEnrolled':
     'A sua conta ainda não tem uma aplicação de autenticação configurada.',
+  'erasure.error.accountLocked':
+    'Demasiadas tentativas falhadas. A sua conta foi bloqueada temporariamente; tente mais tarde.',
   'erasure.error.generic': 'Não foi possível apagar o participante ({code}).',
   'erasure.historyTitle': 'Apagamentos já feitos',
   'erasure.historyEmpty': 'Ainda não há apagamentos registados.',

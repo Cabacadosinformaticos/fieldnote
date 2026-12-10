@@ -221,6 +221,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/accounts/{user_id}/reset-totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Account Totp
+         * @description Clear TOTP enrolment and revoke refresh tokens for another administrator.
+         */
+        post: operations["reset_account_totp_api_v1_admin_accounts__user_id__reset_totp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/accounts/{user_id}/send-link": {
         parameters: {
             query?: never;
@@ -786,6 +806,23 @@ export interface paths {
         put?: never;
         /** Leave Study */
         post: operations["leave_study_api_v1_participation_me_leave_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/participation/me/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Planned Prompts */
+        get: operations["list_planned_prompts_api_v1_participation_me_plan_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2056,7 +2093,12 @@ export interface components {
         /** AdminPoolConcelhoOut */
         AdminPoolConcelhoOut: {
             /** Concelho */
-            concelho: string;
+            concelho?: string | null;
+            /**
+             * Is Other
+             * @default false
+             */
+            is_other: boolean;
             /** Members */
             members: number;
         };
@@ -2085,8 +2127,8 @@ export interface components {
             declined: number;
             /** Expired */
             expired: number;
-            /** Sent */
-            sent: number;
+            /** Pending */
+            pending: number;
             /**
              * Study Id
              * Format: uuid
@@ -2094,16 +2136,20 @@ export interface components {
             study_id: string;
             /** Study Title */
             study_title: string;
+            /** Total Sent */
+            total_sent: number;
         };
         /** AdminPoolOverviewOut */
         AdminPoolOverviewOut: {
             /** Concelhos */
             concelhos: components["schemas"]["AdminPoolConcelhoOut"][];
-            fields: components["schemas"]["AdminPoolFieldsOut"];
+            fields: components["schemas"]["AdminPoolFieldsOut"] | null;
             /** Invitation Results */
             invitation_results: components["schemas"]["AdminPoolInvitationResultsOut"][];
             /** Invitations Accepted */
             invitations_accepted: number;
+            /** Invitations Pending */
+            invitations_pending: number;
             /** Invitations Sent */
             invitations_sent: number;
             /** Members Paused */
@@ -2111,7 +2157,7 @@ export interface components {
             /** Members Total */
             members_total: number;
             /** Top Concelhos */
-            top_concelhos: number;
+            top_concelhos: number | null;
         };
         /** AdminStudyOut */
         AdminStudyOut: {
@@ -2212,6 +2258,8 @@ export interface components {
             target: string | null;
             /** Target Kind */
             target_kind?: ("account" | "study" | "participant") | null;
+            /** Target Label */
+            target_label?: string | null;
             /** Target Name */
             target_name?: string | null;
         };
@@ -3330,11 +3378,16 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "done" | "cancelled";
+            /** Study Ends On */
+            study_ends_on?: string | null;
             /**
              * Study Id
              * Format: uuid
              */
             study_id: string;
+            study_status?: components["schemas"]["StudyStatus"] | null;
+            /** Study Timezone */
+            study_timezone?: string | null;
             /** Study Title */
             study_title: string;
         };
@@ -3424,6 +3477,19 @@ export interface components {
             solve_ms: number;
             /** Unplanned */
             unplanned: number;
+        };
+        /**
+         * PlannedPromptsOut
+         * @description Upcoming planned prompts for offline local notification scheduling (FR-08, D4).
+         */
+        PlannedPromptsOut: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Prompts */
+            prompts: components["schemas"]["OpenPromptOut"][];
         };
         /** PoolCountOut */
         PoolCountOut: {
@@ -3758,11 +3824,14 @@ export interface components {
             participant_id: string;
             /** Requested At */
             requested_at: string | null;
+            /** Study Ends On */
+            study_ends_on?: string | null;
             /**
              * Study Id
              * Format: uuid
              */
             study_id: string;
+            study_status?: components["schemas"]["StudyStatus"] | null;
             /** Study Title */
             study_title: string | null;
         };
@@ -4866,6 +4935,37 @@ export interface operations {
             };
         };
     };
+    reset_account_totp_api_v1_admin_accounts__user_id__reset_totp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__schemas__admin__AccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_account_link_api_v1_admin_accounts__user_id__send_link_post: {
         parameters: {
             query?: never;
@@ -5795,6 +5895,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParticipantMeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_planned_prompts_api_v1_participation_me_plan_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedPromptsOut"];
                 };
             };
             /** @description Validation Error */

@@ -150,6 +150,9 @@ def test_owner_creates_a_request_and_the_admin_card_has_the_counts(
     row = rows[0]
     assert row["alias"] == "P-05"
     assert row["study_title"] == "Pequenos-almoços em casa"
+    assert row["study_status"] == "draft"
+    assert row["study_ends_on"] is None
+    assert row["study_timezone"] == "Europe/Lisbon"
     assert row["requested_by_name"] == "Rita Ferraz"
     assert row["requested_by_role"] == "principal_investigator"
     assert row["counts"] == {

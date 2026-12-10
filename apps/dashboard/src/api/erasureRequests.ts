@@ -34,6 +34,9 @@ export type PendingErasureRequest = ErasureRequestSummary & {
   participant_id: string
   alias: string | null
   study_title: string
+  study_status?: 'draft' | 'running' | 'closed' | null
+  study_ends_on?: string | null
+  study_timezone?: string | null
   requested_by_role: StudyRole | null
   counts: ErasureRequestCounts
 }

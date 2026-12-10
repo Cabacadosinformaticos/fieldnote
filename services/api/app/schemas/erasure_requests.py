@@ -1,12 +1,12 @@
 """Requests the research team passes to the administrator for an outside-the-app erasure."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel
 
-from app.models.enums import StudyRole
+from app.models.enums import StudyRole, StudyStatus
 
 
 class ErasureRequestCreate(BaseModel):
@@ -38,6 +38,9 @@ class ErasureRequestCountsOut(BaseModel):
 class PendingErasureRequestOut(ErasureRequestSummaryOut):
     alias: str | None
     study_title: str
+    study_status: StudyStatus | None = None
+    study_ends_on: date | None = None
+    study_timezone: str | None = None
     requested_by_role: StudyRole | None
     erasure_due_at: datetime | None = None
     counts: ErasureRequestCountsOut

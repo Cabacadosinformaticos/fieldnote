@@ -13,6 +13,7 @@ export const pt = {
   'nav.settings': 'Definições',
   'nav.signOut': 'Sair',
   'nav.password': 'Palavra-passe',
+  'nav.myStudies': 'Os meus estudos',
   'nav.admin.accounts': 'Contas',
   'nav.admin.studies': 'Estudos',
   'nav.admin.pool': 'Bolsa de voluntários',
@@ -87,6 +88,7 @@ export const pt = {
   'signIn.forgotMailUnavailable':
     'O envio de email está indisponível de momento. Tente novamente mais tarde.',
   'signIn.resetDone': 'Palavra-passe alterada. Entre com a nova palavra-passe.',
+  'signIn.sessionLost': 'A sua sessão terminou. Entre outra vez.',
 
   'reset.heroTitle': 'Defina uma nova palavra-passe para voltar ao seu estudo.',
   'reset.heroBody':
@@ -135,4 +137,9 @@ export const pt = {
   'password.unchanged': 'A nova palavra-passe tem de ser diferente da atual.',
   'password.mismatch': 'As duas palavras-passe não coincidem.',
   'password.error': 'Não foi possível guardar a palavra-passe. Tente novamente.',
+  'password.changed': 'Palavra-passe alterada.',
+
+  'studyAccess.reason.admin': 'A administração só consulta os estudos.',
+  'studyAccess.reason.closed': 'O estudo terminou: já não aceita alterações.',
+  'studyAccess.reason.role': 'O seu papel não permite esta ação.',
 } as const

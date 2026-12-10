@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { UserRole } from '../../api/admin'
 import { t } from '../../i18n/admin'
 import { CloseIcon, MailIcon } from './icons'
@@ -25,9 +25,27 @@ export default function AccountDialog({
   const [email, setEmail] = useState(account?.email ?? '')
   const [name, setName] = useState(account?.name ?? '')
   const [role, setRole] = useState<UserRole>(account?.role ?? 'researcher')
+  const nameRef = useRef<HTMLInputElement | null>(null)
 
   const isCreate = mode === 'create'
   const canSubmit = email.trim().length > 0 && !submitting
+
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    nameRef.current?.focus()
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !submitting) {
+        onClose()
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown)
+      previous?.focus()
+    }
+  }, [onClose, submitting])
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -39,7 +57,14 @@ export default function AccountDialog({
   }
 
   return (
-    <div className="ad-overlay">
+    <div
+      className="ad-overlay"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !submitting) {
+          onClose()
+        }
+      }}
+    >
       <form
         className="ad-dialog"
         role="dialog"
@@ -73,6 +98,7 @@ export default function AccountDialog({
               {t('acct.dialog.name')}
             </label>
             <input
+              ref={nameRef}
               id="ad-account-name"
               type="text"
               className="ad-input"

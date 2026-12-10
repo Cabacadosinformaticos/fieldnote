@@ -82,6 +82,7 @@ class AuditEventOut(BaseModel):
     # it. The dashboard adds the word before the name from its own dictionary.
     target_kind: Literal["account", "study", "participant"] | None = None
     target_name: str | None = None
+    target_label: str | None = None
     details: dict[str, object] | None
     origin_client: str | None
     origin_ip: str | None
@@ -100,6 +101,8 @@ class ScheduledErasureOut(BaseModel):
     participant_id: uuid.UUID
     study_id: uuid.UUID
     study_title: str | None
+    study_status: StudyStatus | None = None
+    study_ends_on: date | None = None
     alias: str | None
     requested_at: datetime | None
     due_at: datetime | None
@@ -137,8 +140,9 @@ class ErasureResultOut(BaseModel):
 
 
 class AdminPoolConcelhoOut(BaseModel):
-    concelho: str
+    concelho: str | None = None
     members: int
+    is_other: bool = False
 
 
 class AdminPoolFieldsOut(BaseModel):
@@ -154,7 +158,8 @@ class AdminPoolFieldsOut(BaseModel):
 class AdminPoolInvitationResultsOut(BaseModel):
     study_id: uuid.UUID
     study_title: str
-    sent: int
+    total_sent: int
+    pending: int
     accepted: int
     declined: int
     expired: int
@@ -163,9 +168,10 @@ class AdminPoolInvitationResultsOut(BaseModel):
 class AdminPoolOverviewOut(BaseModel):
     members_total: int
     members_paused: int
-    top_concelhos: int
+    top_concelhos: int | None
     invitations_sent: int
+    invitations_pending: int
     invitations_accepted: int
     concelhos: list[AdminPoolConcelhoOut]
-    fields: AdminPoolFieldsOut
+    fields: AdminPoolFieldsOut | None
     invitation_results: list[AdminPoolInvitationResultsOut]
