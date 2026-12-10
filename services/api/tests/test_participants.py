@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from app.models import (
     StudyMember,
 )
 from app.models.enums import (
+    AuditActorType,
     EntryType,
     InviteCodeKind,
     Locale,
@@ -355,6 +356,7 @@ def test_list_and_detail_include_consent_availability_and_last_entry(
     row = next(item for item in listed.json() if item["id"] == str(participant.id))
     for body in (row, detail.json()):
         assert datetime.fromisoformat(body["consented_at"].replace("Z", "+00:00")) == consented_at
+        assert body["consent_version"] == "1.0"
         assert body["locale"] == "pt"
         assert body["availability_summary"]["any_time"] is False
         assert body["availability_summary"]["intervals"] == [
@@ -662,3 +664,217 @@ def test_issue_personal_code_checks_status(
         assert response.json()["error"]["code"] == expected_code
         assert audits == []
         assert invite_rows == []
+
+
+def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audit_max(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    headers = bearer_headers(user)
+
+    # An existing P-03 and an erased P-05 recorded in the audit log must push the next alias to P-06.
+    make_participant(study, alias="P-03")
+    session.add(
+        AuditLog(
+            actor_type=AuditActorType.USER,
+            actor_id=user.id,
+            action="participant_erased",
+            target=str(study.id),
+            details={"study_id": str(study.id), "alias": "P-05", "entries": 0, "files": 0},
+        )
+    )
+    session.commit()
+
+    statements: list[str] = []
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    engine = session.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        first = client.post(_url(study), headers=headers, json={"name": "Ana"})
+        second = client.post(_url(study), headers=headers, json={"name": "Bruno"})
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert first.json()["alias"] == "P-06"
+    assert second.json()["alias"] == "P-07"
+    assert any("FOR UPDATE" in stmt and "study" in stmt for stmt in statements)
+
+    explicit = client.post(_url(study), headers=headers, json={"alias": "P-99"})
+    assert explicit.status_code == 201, explicit.text
+    assert explicit.json()["alias"] == "P-99"
+
+
+def test_list_includes_recent_adherence_for_visible_participants_only(
+    client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
+) -> None:
+    study = make_study()
+    study.starts_on = date.today() - timedelta(days=5)
+    study.ends_on = date.today() + timedelta(days=5)
+    user = make_user()
+    _add_member(session, study, user)
+
+    activity = Activity(
+        study_id=study.id,
+        title="Walk",
+        entry_types=["text"],
+        prompts_per_day=3,
+        window_start=time(9, 0),
+        window_end=time(21, 0),
+        min_gap_minutes=60,
+        expected_minutes=5,
+    )
+    session.add(activity)
+    session.flush()
+
+    active = make_participant(study, alias="P-01")
+    withdrawn = make_participant(study, alias="P-02")
+    withdrawn.status = ParticipantStatus.WITHDRAWN
+    pending = make_participant(study, alias="P-03")
+    pending.status = ParticipantStatus.PENDING_APPROVAL
+    declined = make_participant(study, alias="P-04")
+    declined.status = ParticipantStatus.DECLINED
+    erasing = make_participant(study, alias="P-05")
+    erasing.status = ParticipantStatus.ERASURE_SCHEDULED
+    erasing.erasure_due_at = datetime.now(UTC) + timedelta(days=7)
+
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+    session.add_all(
+        [
+            Prompt(
+                activity_id=activity.id,
+                participant_id=active.id,
+                plan_date=today,
+                occurrence=1,
+                status=PromptStatus.ANSWERED,
+            ),
+            Prompt(
+                activity_id=activity.id,
+                participant_id=active.id,
+                plan_date=today,
+                occurrence=2,
+                status=PromptStatus.EXPIRED,
+            ),
+            # Planned prompts have not been sent yet, so they stay out of the denominator.
+            Prompt(
+                activity_id=activity.id,
+                participant_id=active.id,
+                plan_date=today,
+                occurrence=3,
+                status=PromptStatus.PLANNED,
+            ),
+            Prompt(
+                activity_id=activity.id,
+                participant_id=withdrawn.id,
+                plan_date=yesterday,
+                occurrence=1,
+                status=PromptStatus.SENT,
+            ),
+            Prompt(
+                activity_id=activity.id,
+                participant_id=erasing.id,
+                plan_date=today,
+                occurrence=1,
+                status=PromptStatus.ANSWERED,
+            ),
+            Prompt(
+                activity_id=activity.id,
+                participant_id=declined.id,
+                plan_date=today,
+                occurrence=1,
+                status=PromptStatus.ANSWERED,
+            ),
+        ]
+    )
+    session.commit()
+
+    response = client.get(_url(study), headers=bearer_headers(user))
+
+    assert response.status_code == 200, response.text
+    rows = {row["id"]: row for row in response.json()}
+
+    active_today = next(
+        item for item in rows[str(active.id)]["adherence_recent"] if item["date"] == today.isoformat()
+    )
+    assert active_today == {"date": today.isoformat(), "answered": 1, "sent": 2}
+    withdrawn_yesterday = next(
+        item
+        for item in rows[str(withdrawn.id)]["adherence_recent"]
+        if item["date"] == yesterday.isoformat()
+    )
+    assert withdrawn_yesterday == {"date": yesterday.isoformat(), "answered": 0, "sent": 1}
+    assert rows[str(pending.id)]["adherence_recent"] == []
+    assert rows[str(declined.id)]["adherence_recent"] == []
+    assert rows[str(erasing.id)]["adherence_recent"] == []
+
+
+def test_list_with_100_participants_runs_bounded_queries(
+    client: TestClient, session: Session, make_user, make_study, bearer_headers
+) -> None:
+    study = make_study()
+    study.starts_on = date.today() - timedelta(days=3)
+    study.ends_on = date.today() + timedelta(days=3)
+    user = make_user()
+    _add_member(session, study, user)
+
+    activity = Activity(
+        study_id=study.id,
+        title="Check-in",
+        entry_types=["text"],
+        prompts_per_day=1,
+        window_start=time(9, 0),
+        window_end=time(21, 0),
+        min_gap_minutes=60,
+        expected_minutes=2,
+    )
+    session.add(activity)
+    session.flush()
+
+    participants = [
+        Participant(
+            study_id=study.id,
+            alias=f"P-{index:03d}",
+            status=ParticipantStatus.ACTIVE,
+            entered_at=datetime.now(UTC),
+        )
+        for index in range(1, 101)
+    ]
+    session.add_all(participants)
+    session.flush()
+    today = date.today()
+    session.add_all(
+        [
+            Prompt(
+                activity_id=activity.id,
+                participant_id=participant.id,
+                plan_date=today,
+                occurrence=1,
+                status=PromptStatus.ANSWERED,
+            )
+            for participant in participants
+        ]
+    )
+    session.commit()
+
+    statements: list[str] = []
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    engine = session.get_bind()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        response = client.get(_url(study), headers=bearer_headers(user))
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    assert response.status_code == 200, response.text
+    assert len(response.json()) == 100
+    assert len(statements) <= 15, f"Expected bounded queries, got {len(statements)}"

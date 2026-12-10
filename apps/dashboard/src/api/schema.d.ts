@@ -2646,8 +2646,12 @@ export interface components {
             can_return: boolean;
             /** Decided At */
             decided_at: string | null;
+            /** Entered At */
+            entered_at: string | null;
             /** Erasure Due At */
             erasure_due_at: string | null;
+            /** Left At */
+            left_at: string | null;
             status: components["schemas"]["ParticipantStatus"];
         };
         /** ExportColumnsResponse */
@@ -3222,9 +3226,13 @@ export interface components {
         };
         /** ParticipantAddedOut */
         ParticipantAddedOut: {
+            /** Adherence Recent */
+            adherence_recent?: components["schemas"]["RecentAdherenceDay"][];
             /** Alias */
             alias: string | null;
             availability_summary?: components["schemas"]["AvailabilitySummaryOut"] | null;
+            /** Consent Version */
+            consent_version?: string | null;
             /** Consented At */
             consented_at?: string | null;
             /** Entered At */
@@ -3249,7 +3257,7 @@ export interface components {
         /** ParticipantCreate */
         ParticipantCreate: {
             /** Alias */
-            alias: string;
+            alias?: string | null;
             /** Email */
             email?: string | null;
             /** Name */
@@ -3281,6 +3289,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Left At */
+            left_at: string | null;
             locale: components["schemas"]["Locale"] | null;
             /** Push Token Registered */
             push_token_registered: boolean;
@@ -3290,9 +3300,13 @@ export interface components {
         };
         /** ParticipantOut */
         ParticipantOut: {
+            /** Adherence Recent */
+            adherence_recent?: components["schemas"]["RecentAdherenceDay"][];
             /** Alias */
             alias: string | null;
             availability_summary?: components["schemas"]["AvailabilitySummaryOut"] | null;
+            /** Consent Version */
+            consent_version?: string | null;
             /** Consented At */
             consented_at?: string | null;
             /** Entered At */
@@ -3780,6 +3794,18 @@ export interface components {
          * @enum {string}
          */
         QuestionKind: "single_choice" | "multiple_choice" | "yes_no" | "short_text";
+        /** RecentAdherenceDay */
+        RecentAdherenceDay: {
+            /** Answered */
+            answered: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Sent */
+            sent: number;
+        };
         /** RecoveryAccountOut */
         RecoveryAccountOut: {
             /** Account Token */

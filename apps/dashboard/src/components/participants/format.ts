@@ -1,4 +1,5 @@
-import type { ParticipantOut, PoolCriteria } from '../../api/participants'
+import type { ParticipantOut, ParticipantStatus, PoolCriteria } from '../../api/participants'
+import { addDays } from '../../api/studies'
 import { t } from '../../i18n/participants'
 
 const dateFormat = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit' })
@@ -91,15 +92,107 @@ export function emailInitials(email: string): string {
   )
 }
 
-export function nextAlias(aliases: (string | null)[]): string {
-  let highest = 0
-  for (const alias of aliases) {
-    const match = /^P-(\d+)$/.exec(alias ?? '')
-    if (match) {
-      highest = Math.max(highest, Number(match[1]))
-    }
+// Prefer the member's real name (keeps accents like "Inês Marques") over the email prefix.
+// Examples:
+// memberDisplayName({ name: 'Inês Marques', email: 'ines.marques@example.org' }) -> 'Inês Marques'
+// memberDisplayName({ name: '   ', email: 'ines.marques@example.org' }) -> 'Ines Marques'
+// memberDisplayName({ name: null, email: 'ines@example.org' }) -> 'Ines'
+export function memberDisplayName(member: { name?: string | null; email: string }): string {
+  return member.name?.trim() || emailDisplayName(member.email)
+}
+
+export type RowActionKind =
+  | 'new_invite'
+  | 'withdraw'
+  | 'see_identity'
+  | 'request_erasure'
+  | 'review_approval'
+
+// Allowed row menu actions per participant status; callers still filter by role permissions.
+// Examples:
+// rowActions('active') -> ['new_invite', 'withdraw', 'see_identity', 'request_erasure']
+// rowActions('withdrawn') -> ['new_invite', 'request_erasure']
+// rowActions('removed') -> ['request_erasure']
+// rowActions('pending_approval') -> ['review_approval']
+// rowActions('declined') -> []
+// rowActions('erasure_scheduled') -> []
+export function rowActions(status: ParticipantStatus): RowActionKind[] {
+  switch (status) {
+    case 'active':
+      return ['new_invite', 'withdraw', 'see_identity', 'request_erasure']
+    case 'withdrawn':
+      return ['new_invite', 'request_erasure']
+    case 'removed':
+      return ['request_erasure']
+    case 'pending_approval':
+      return ['review_approval']
+    default:
+      return []
   }
-  return `P-${String(highest + 1).padStart(2, '0')}`
+}
+
+export interface StudyCodeActions {
+  toggle: boolean
+  edit: boolean
+  regenerate: boolean
+  poster: boolean
+}
+
+// Allowed actions for a reusable study code given its server state ('active', 'off', 'limit_reached', 'ended').
+// Examples:
+// studyCodeActions('active') -> { toggle: true, edit: true, regenerate: true, poster: true }
+// studyCodeActions('off') -> { toggle: true, edit: true, regenerate: true, poster: true }
+// studyCodeActions('limit_reached') -> { toggle: true, edit: true, regenerate: true, poster: true }
+// studyCodeActions('ended') -> { toggle: false, edit: false, regenerate: false, poster: false }
+export function studyCodeActions(state: string): StudyCodeActions {
+  if (state === 'ended') {
+    return { toggle: false, edit: false, regenerate: false, poster: false }
+  }
+  return { toggle: true, edit: true, regenerate: true, poster: true }
+}
+
+// Default code end date: min(today + 14, study ends_on), never before today so the API does not reject it.
+// Examples:
+// defaultCodeEndDate('2026-12-09', '2026-12-18') -> '2026-12-18'
+// defaultCodeEndDate('2026-12-09', '2027-01-20') -> '2026-12-23'
+// defaultCodeEndDate('2026-12-09', null) -> '2026-12-23'
+// defaultCodeEndDate('2026-12-20', '2026-12-18') -> '2026-12-20'
+export function defaultCodeEndDate(
+  today: string,
+  studyEndsOn: string | null | undefined,
+): string {
+  const plus14 = addDays(today, 14)
+  if (!studyEndsOn) {
+    return plus14
+  }
+  const capped = studyEndsOn < plus14 ? studyEndsOn : plus14
+  return capped < today ? today : capped
+}
+
+// Join items in European Portuguese prose (no Oxford comma).
+// Examples:
+// joinPtList([]) -> ''
+// joinPtList(['fotos']) -> 'fotos'
+// joinPtList(['fotos', 'texto']) -> 'fotos e texto'
+// joinPtList(['fotos', 'texto', 'escala']) -> 'fotos, texto e escala'
+export function joinPtList(items: readonly string[]): string {
+  if (items.length === 0) return ''
+  if (items.length === 1) return items[0]
+  return `${items.slice(0, -1).join(', ')} e ${items[items.length - 1]}`
+}
+
+// Scope browser printing solely to the personal invite sheet via a body class so
+// other pages and modals never leak into the printed invite or inherit its @media print rules.
+export function printInviteSheet(onBeforePrint?: () => void): void {
+  onBeforePrint?.()
+  document.body.classList.add('pts-printing-invite')
+  const cleanup = () => {
+    document.body.classList.remove('pts-printing-invite')
+    window.removeEventListener('afterprint', cleanup)
+  }
+  window.addEventListener('afterprint', cleanup)
+  window.print()
+  window.setTimeout(cleanup, 1000)
 }
 
 type AgeBand = NonNullable<PoolCriteria['age_band']>

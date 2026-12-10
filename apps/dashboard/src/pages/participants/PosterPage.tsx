@@ -1,15 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import '../../styles/participants.css'
+import '../../styles/activities.css'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useActivities } from '../../api/activities'
 import { useStudyLiveRefresh } from '../../api/entries'
-import { participantsKeys, useStudy, useStudyCodes, useStudyMembers } from '../../api/participants'
+import {
+  participantsKeys,
+  useStudy,
+  useStudyCodes,
+  useStudyMembers,
+  type StudyCodeOut,
+} from '../../api/participants'
+import Modal from '../../components/activities/Modal'
 import PosterPreview, {
   type PosterContent,
   type PosterStyle,
 } from '../../components/participants/PosterPreview'
-import { emailDisplayName, formatDate } from '../../components/participants/format'
-import { ArrowLeftIcon, PrinterIcon } from '../../components/participants/icons'
+import { formatDate, memberDisplayName } from '../../components/participants/format'
+import {
+  AlertTriangleIcon,
+  ArrowLeftIcon,
+  PrinterIcon,
+} from '../../components/participants/icons'
 import { t, type ParticipantsKey } from '../../i18n/participants'
 
 const styles: { key: PosterStyle; labelKey: ParticipantsKey }[] = [
@@ -30,6 +42,19 @@ const contents: {
   { key: 'both', labelKey: 'poster.contentBoth', subKey: 'poster.contentBothSub' },
 ]
 
+function codeStateMeta(code: StudyCodeOut): { labelKey: ParticipantsKey; pill: string; active: boolean } {
+  if (!code.active || code.state === 'off') {
+    return { labelKey: 'codes.off', pill: 'ne', active: false }
+  }
+  if (code.state === 'ended') {
+    return { labelKey: 'codes.stateEnded', pill: 'ne', active: false }
+  }
+  if (code.state === 'limit_reached') {
+    return { labelKey: 'codes.stateLimit', pill: 'wa', active: false }
+  }
+  return { labelKey: 'codes.active', pill: 'ok', active: true }
+}
+
 function StyleThumb({ style }: { style: PosterStyle }) {
   return (
     <span className={`poster-thumb poster-thumb-${style}`} aria-hidden="true">
@@ -46,12 +71,22 @@ export default function PosterPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [style, setStyle] = useState<PosterStyle>('info')
   const [content, setContent] = useState<PosterContent>('both')
+  const [confirmPrint, setConfirmPrint] = useState(false)
   const codes = useStudyCodes(studyId)
   const study = useStudy(studyId)
   const members = useStudyMembers(studyId)
   const activities = useActivities(studyId)
   useStudyLiveRefresh(studyId, [participantsKeys.root])
-  const team = (members.data ?? []).map((member) => emailDisplayName(member.email))
+
+  // Scope poster print rules to this page so Ctrl+P elsewhere keeps normal layout.
+  useEffect(() => {
+    document.body.classList.add('pts-printing-poster')
+    return () => {
+      document.body.classList.remove('pts-printing-poster')
+    }
+  }, [])
+
+  const team = (members.data ?? []).map((member) => memberDisplayName(member))
   const minutesPerDay = (activities.data ?? []).reduce(
     (total, activity) => total + activity.expected_minutes * activity.prompts_per_day,
     0,
@@ -60,6 +95,16 @@ export default function PosterPage() {
 
   const chosenId = searchParams.get('code')
   const selected = codes.data?.find((code) => code.id === chosenId) ?? codes.data?.[0]
+  const selectedState = selected ? codeStateMeta(selected) : null
+
+  const triggerPrint = () => {
+    if (!selected || !selectedState) return
+    if (!selectedState.active) {
+      setConfirmPrint(true)
+      return
+    }
+    window.print()
+  }
 
   return (
     <div className="pts-page pts-poster-page">
@@ -77,7 +122,7 @@ export default function PosterPage() {
           type="button"
           className="btn btn-p"
           disabled={!selected}
-          onClick={() => window.print()}
+          onClick={triggerPrint}
         >
           <PrinterIcon />
           {t('action.printPoster')}
@@ -95,7 +140,7 @@ export default function PosterPage() {
             {t('codes.retry')}
           </button>
         </div>
-      ) : !selected ? (
+      ) : !selected || !selectedState ? (
         <div className="card pts-state">
           <p>{t('poster.noCode')}</p>
           <Link className="btn btn-sm" to={`/estudos/${studyId}/participantes/codigos/novo`}>
@@ -105,6 +150,20 @@ export default function PosterPage() {
       ) : (
         <div className="poster-layout">
           <aside className="poster-controls">
+            {!selectedState.active ? (
+              <div className="pts-warning-box" role="status">
+                <AlertTriangleIcon />
+                <div>
+                  <strong>
+                    {t('poster.inactiveWarningTitle', {
+                      state: t(selectedState.labelKey).toLowerCase(),
+                    })}
+                  </strong>
+                  <p>{t('poster.inactiveWarningBody')}</p>
+                </div>
+              </div>
+            ) : null}
+
             {codes.data && codes.data.length > 1 ? (
               <section className="card pts-control-card" aria-labelledby="poster-code-title">
                 <h2 className="h2" id="poster-code-title">
@@ -136,7 +195,9 @@ export default function PosterPage() {
                   <button
                     key={item.key}
                     type="button"
-                    className={style === item.key ? 'poster-style-button is-active' : 'poster-style-button'}
+                    className={
+                      style === item.key ? 'poster-style-button is-active' : 'poster-style-button'
+                    }
                     aria-pressed={style === item.key}
                     onClick={() => setStyle(item.key)}
                   >
@@ -157,7 +218,11 @@ export default function PosterPage() {
                   <button
                     key={item.key}
                     type="button"
-                    className={content === item.key ? 'poster-content-button is-active' : 'poster-content-button'}
+                    className={
+                      content === item.key
+                        ? 'poster-content-button is-active'
+                        : 'poster-content-button'
+                    }
                     aria-pressed={content === item.key}
                     onClick={() => setContent(item.key)}
                   >
@@ -171,9 +236,12 @@ export default function PosterPage() {
             </section>
 
             <section className="card pts-control-card" aria-labelledby="poster-rules-title">
-              <h2 className="h2" id="poster-rules-title">
-                {t('poster.rules')}
-              </h2>
+              <div className="pts-side-head">
+                <h2 className="h2" id="poster-rules-title">
+                  {t('poster.rules')}
+                </h2>
+                <span className={`pill ${selectedState.pill}`}>{t(selectedState.labelKey)}</span>
+              </div>
               <p className="sub">
                 {t('poster.rulesSub', {
                   name: selected.name,
@@ -198,7 +266,7 @@ export default function PosterPage() {
                   <strong>{t('poster.approval')}</strong>
                   <p>{t('poster.approvalHelp')}</p>
                 </div>
-                <span className="pill ok">
+                <span className={selected.requires_approval ? 'pill ok' : 'pill wa'}>
                   {selected.requires_approval
                     ? t('poster.approvalValueOn')
                     : t('poster.approvalValueOff')}
@@ -231,6 +299,39 @@ export default function PosterPage() {
           </section>
         </div>
       )}
+
+      {confirmPrint && selected && selectedState ? (
+        <Modal
+          title={t('poster.printInactiveTitle')}
+          closeLabel={t('action.close')}
+          onClose={() => setConfirmPrint(false)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setConfirmPrint(false)}>
+                {t('action.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-p"
+                onClick={() => {
+                  setConfirmPrint(false)
+                  window.requestAnimationFrame(() => window.print())
+                }}
+              >
+                <PrinterIcon />
+                {t('poster.printAnyway')}
+              </button>
+            </>
+          }
+        >
+          <p className="sub">
+            {t('poster.printInactiveBody', {
+              name: selected.name,
+              state: t(selectedState.labelKey).toLowerCase(),
+            })}
+          </p>
+        </Modal>
+      ) : null}
     </div>
   )
 }

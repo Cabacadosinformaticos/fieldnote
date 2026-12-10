@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import {
@@ -13,8 +20,21 @@ import {
   type ParticipantOut,
 } from '../../api/participants'
 import { errorKey, t } from '../../i18n/participants'
-import { availabilityGroups, formatDate, formatDateTime } from './format'
-import { EllipsisIcon, LockIcon, TicketIcon, UserMinusIcon } from './icons'
+import {
+  availabilityGroups,
+  formatDate,
+  formatDateTime,
+  rowActions,
+  type RowActionKind,
+} from './format'
+import {
+  CheckIcon,
+  EllipsisIcon,
+  LockIcon,
+  TicketIcon,
+  TrashIcon,
+  UserMinusIcon,
+} from './icons'
 import PersonalCodeModal from './PersonalCodeModal'
 
 export interface ParticipantRow extends ParticipantOut {
@@ -23,14 +43,17 @@ export interface ParticipantRow extends ParticipantOut {
 
 interface MenuState {
   id: string
+  anchor: { top: number; bottom: number; right: number }
   top: number
   left: number
 }
 
 const MENU_WIDTH = 300
+const VIEWPORT_MARGIN = 12
+const MENU_GAP = 6
 
 function rowTone(stats: DayStat | null): string {
-  if (!stats) return 'is-dash'
+  if (!stats || stats.sent === 0) return 'is-dash'
   return `is-${adherenceTone(stats.answered, stats.sent)}`
 }
 
@@ -113,46 +136,132 @@ function lastEntryText(value: string | null | undefined, today: string, timeZone
   return formatDateTime(value)
 }
 
+function visibleRowActions(
+  item: ParticipantOut,
+  {
+    canReadIdentity,
+    canManage,
+    writable,
+  }: { canReadIdentity: boolean; canManage: boolean; writable: boolean },
+): RowActionKind[] {
+  return rowActions(item.status).filter((action) => {
+    if (action === 'see_identity') return canReadIdentity
+    if (action === 'request_erasure') return canManage
+    if (action === 'new_invite' || action === 'withdraw' || action === 'review_approval') {
+      return writable
+    }
+    return true
+  })
+}
+
 export default function ParticipantsTable({
   studyId,
+  studyTitle,
   rows,
   dayColumns,
   studyStart,
   today,
   timeZone,
   canReadIdentity,
+  canManage,
+  writable,
 }: {
   studyId: string
+  studyTitle?: string | null
   rows: ParticipantRow[]
   dayColumns: string[]
   studyStart: string | null
   today: string
   timeZone: string
   canReadIdentity: boolean
+  canManage: boolean
+  writable: boolean
 }) {
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [issueAlias, setIssueAlias] = useState('')
   const [scrollEdge, setScrollEdge] = useState({ left: false, right: false })
   const cardRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const buttonRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
   const issueCode = useIssuePersonalCode(studyId)
   const issueError =
     issueCode.error instanceof ParticipantsApiError ? issueCode.error.code : null
 
-  useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
-    }
-    window.addEventListener('resize', close)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('resize', close)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('keydown', onKey)
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      const triggerId = menu?.id
+      setMenu(null)
+      if (restoreFocus && triggerId) {
+        window.requestAnimationFrame(() => {
+          buttonRefs.current.get(triggerId)?.focus()
+        })
+      }
+    },
+    [menu?.id],
+  )
+
+  const openMenuFor = useCallback((id: string, button: HTMLButtonElement) => {
+    const rect = button.getBoundingClientRect()
+    const left = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - VIEWPORT_MARGIN),
+    )
+    setMenu({
+      id,
+      anchor: { top: rect.top, bottom: rect.bottom, right: rect.right },
+      top: rect.bottom + MENU_GAP,
+      left,
+    })
+  }, [])
+
+  // Measure the rendered menu height and flip above the trigger button when the bottom edge
+  // would clip against the viewport.
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return
+    const measured = menuRef.current.getBoundingClientRect()
+    const fitsBelow = menu.anchor.bottom + MENU_GAP + measured.height <= window.innerHeight - VIEWPORT_MARGIN
+    const nextTop = fitsBelow
+      ? menu.anchor.bottom + MENU_GAP
+      : menu.anchor.top - MENU_GAP - measured.height >= VIEWPORT_MARGIN
+        ? menu.anchor.top - MENU_GAP - measured.height
+        : Math.max(VIEWPORT_MARGIN, window.innerHeight - measured.height - VIEWPORT_MARGIN)
+    const nextLeft = Math.max(
+      VIEWPORT_MARGIN,
+      Math.min(
+        menu.anchor.right - measured.width,
+        window.innerWidth - measured.width - VIEWPORT_MARGIN,
+      ),
+    )
+    if (Math.abs(nextTop - menu.top) > 1 || Math.abs(nextLeft - menu.left) > 1) {
+      setMenu((prev) => (prev && prev.id === menu.id ? { ...prev, top: nextTop, left: nextLeft } : prev))
     }
   }, [menu])
+
+  const openMenuId = menu?.id ?? null
+  useEffect(() => {
+    if (!openMenuId) return
+    const first = menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')
+    first?.focus()
+  }, [openMenuId])
+
+  useEffect(() => {
+    if (!menu) return
+    const closeOnViewportChange = () => closeMenu(false)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        closeMenu(true)
+      }
+    }
+    window.addEventListener('resize', closeOnViewportChange)
+    window.addEventListener('scroll', closeOnViewportChange, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('resize', closeOnViewportChange)
+      window.removeEventListener('scroll', closeOnViewportChange, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [closeMenu, menu])
 
   useEffect(() => {
     const el = cardRef.current
@@ -174,6 +283,34 @@ export default function ParticipantsTable({
     }
   }, [rows.length, dayColumns.length])
 
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'),
+    )
+    if (items.length === 0) return
+    const active = document.activeElement as HTMLElement | null
+    const index = active ? items.indexOf(active) : -1
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      items[(index + 1) % items.length]?.focus()
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      items[(index - 1 + items.length) % items.length]?.focus()
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      items[0]?.focus()
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      items[items.length - 1]?.focus()
+    } else if (event.key === 'Tab') {
+      closeMenu(false)
+    } else if (event.key === ' ' && active && active.tagName === 'A') {
+      event.preventDefault()
+      active.click()
+    }
+  }
+
   if (rows.length === 0) {
     return (
       <div
@@ -186,6 +323,10 @@ export default function ParticipantsTable({
   }
 
   const columns = dayColumns.length > 0 ? dayColumns : ['', '', '', '']
+  const activeMenuRow = menu ? rows.find((item) => item.id === menu.id) ?? null : null
+  const activeMenuActions = activeMenuRow
+    ? visibleRowActions(activeMenuRow, { canReadIdentity, canManage, writable })
+    : []
 
   return (
     <>
@@ -244,6 +385,7 @@ export default function ParticipantsTable({
               const status = participantStatusMeta[participantDisplayState(item)]
               const detailsTo = `/estudos/${studyId}/participantes/${item.id}`
               const menuOpen = menu?.id === item.id
+              const actions = visibleRowActions(item, { canReadIdentity, canManage, writable })
 
               return (
                 <tr key={item.id}>
@@ -270,11 +412,9 @@ export default function ParticipantsTable({
                   {item.days.map((stats, index) => (
                     <td
                       key={`${item.id}-day-${index}`}
-                      className={
-                        dayColumns[index] === today ? 'pts-day is-today' : 'pts-day'
-                      }
+                      className={dayColumns[index] === today ? 'pts-day is-today' : 'pts-day'}
                     >
-                      {stats ? (
+                      {stats && stats.sent > 0 ? (
                         <span
                           className={`pts-ratio ${rowTone(stats)}`}
                           title={t('table.adherenceTitle', {
@@ -291,31 +431,37 @@ export default function ParticipantsTable({
                   ))}
                   <td className="mono">{lastEntryText(item.last_entry_at, today, timeZone)}</td>
                   <td className="pts-actions-cell">
-                    <button
-                      type="button"
-                      className="pts-row-menu-button"
-                      aria-haspopup="menu"
-                      aria-expanded={menuOpen}
-                      aria-label={t('list.menuAria', { id: participantLabel(item) })}
-                      onClick={(event) => {
-                        if (menuOpen) {
-                          setMenu(null)
-                          return
-                        }
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        const left = Math.max(
-                          12,
-                          Math.min(rect.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 12),
-                        )
-                        const top = Math.max(
-                          12,
-                          Math.min(rect.bottom + 6, window.innerHeight - 168),
-                        )
-                        setMenu({ id: item.id, top, left })
-                      }}
-                    >
-                      <EllipsisIcon />
-                    </button>
+                    {actions.length > 0 ? (
+                      <button
+                        ref={(node) => {
+                          if (node) {
+                            buttonRefs.current.set(item.id, node)
+                          } else {
+                            buttonRefs.current.delete(item.id)
+                          }
+                        }}
+                        type="button"
+                        className="pts-row-menu-button"
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                        aria-label={t('list.menuAria', { id: participantLabel(item) })}
+                        onClick={(event) => {
+                          if (menuOpen) {
+                            closeMenu(false)
+                            return
+                          }
+                          openMenuFor(item.id, event.currentTarget)
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                            event.preventDefault()
+                            openMenuFor(item.id, event.currentTarget)
+                          }
+                        }}
+                      >
+                        <EllipsisIcon />
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               )
@@ -324,67 +470,131 @@ export default function ParticipantsTable({
         </table>
       </div>
 
-      {menu
+      {menu && activeMenuRow && activeMenuActions.length > 0
         ? createPortal(
             <>
-              <div className="pts-menu-scrim" onClick={() => setMenu(null)} />
+              <div className="pts-menu-scrim" onClick={() => closeMenu(true)} />
               <div
+                ref={menuRef}
                 className="pts-row-menu"
                 role="menu"
+                aria-label={t('list.menuAria', { id: participantLabel(activeMenuRow) })}
                 style={{ top: menu.top, left: menu.left, width: MENU_WIDTH }}
+                onKeyDown={onMenuKeyDown}
               >
-                <button
-                  type="button"
-                  className="pts-menu-item"
-                  role="menuitem"
-                  disabled={issueCode.isPending}
-                  onClick={() => {
-                    const row = rows.find((item) => item.id === menu.id)
-                    setIssueAlias(row ? participantLabel(row) : menu.id)
-                    issueCode.mutate(menu.id)
-                    setMenu(null)
-                  }}
-                >
-                  <TicketIcon />
-                  <span>
-                    {t('action.newInvite')}
-                    <small>{t('list.menuNewCodeHint')}</small>
-                  </span>
-                </button>
-                {rows.find((row) => row.id === menu.id)?.status === 'active' ||
-                rows.find((row) => row.id === menu.id)?.status === 'pending_approval' ? (
-                  <Link
-                    className="pts-menu-item is-danger"
-                    role="menuitem"
-                    to={`/estudos/${studyId}/participantes/${menu.id}`}
-                    state={{ withdraw: true }}
-                    onClick={() => setMenu(null)}
-                  >
-                    <UserMinusIcon />
-                    <span>
-                      {t('action.withdraw')}
-                      <small>{t('list.menuRemoveHint')}</small>
-                    </span>
-                  </Link>
-                ) : null}
-                {canReadIdentity ? (
-                  <>
-                    <span className="pts-menu-sep" />
-                    <Link
-                      className="pts-menu-item"
-                      role="menuitem"
-                      to={`/estudos/${studyId}/participantes/${menu.id}`}
-                      state={{ identity: true }}
-                      onClick={() => setMenu(null)}
-                    >
-                      <LockIcon />
-                      <span>
-                        {t('action.seeIdentity')}
-                        <small>{t('list.menuIdentityHint')}</small>
-                      </span>
-                    </Link>
-                  </>
-                ) : null}
+                {activeMenuActions.map((action, index) => {
+                  const prev = activeMenuActions[index - 1]
+                  const needsSep =
+                    (action === 'see_identity' || action === 'request_erasure') &&
+                    prev !== undefined &&
+                    prev !== 'see_identity'
+
+                  const node = (() => {
+                    switch (action) {
+                      case 'new_invite':
+                        return (
+                          <button
+                            key={action}
+                            type="button"
+                            className="pts-menu-item"
+                            role="menuitem"
+                            disabled={issueCode.isPending}
+                            onClick={() => {
+                              setIssueAlias(participantLabel(activeMenuRow))
+                              issueCode.mutate(activeMenuRow.id)
+                              closeMenu(false)
+                            }}
+                          >
+                            <TicketIcon />
+                            <span>
+                              {t('action.newInvite')}
+                              <small>
+                                {activeMenuRow.status === 'active'
+                                  ? t('list.menuNewCodeActiveHint')
+                                  : t('list.menuNewCodeHint')}
+                              </small>
+                            </span>
+                          </button>
+                        )
+                      case 'withdraw':
+                        return (
+                          <Link
+                            key={action}
+                            className="pts-menu-item is-danger"
+                            role="menuitem"
+                            to={`/estudos/${studyId}/participantes/${activeMenuRow.id}`}
+                            state={{ withdraw: true }}
+                            onClick={() => closeMenu(false)}
+                          >
+                            <UserMinusIcon />
+                            <span>
+                              {t('action.withdraw')}
+                              <small>{t('list.menuRemoveHint')}</small>
+                            </span>
+                          </Link>
+                        )
+                      case 'see_identity':
+                        return (
+                          <Link
+                            key={action}
+                            className="pts-menu-item"
+                            role="menuitem"
+                            to={`/estudos/${studyId}/participantes/${activeMenuRow.id}`}
+                            state={{ identity: true }}
+                            onClick={() => closeMenu(false)}
+                          >
+                            <LockIcon />
+                            <span>
+                              {t('action.seeIdentity')}
+                              <small>{t('list.menuIdentityHint')}</small>
+                            </span>
+                          </Link>
+                        )
+                      case 'request_erasure':
+                        return (
+                          <Link
+                            key={action}
+                            className="pts-menu-item is-danger"
+                            role="menuitem"
+                            to={`/estudos/${studyId}/participantes/${activeMenuRow.id}`}
+                            state={{ erasure: true }}
+                            onClick={() => closeMenu(false)}
+                          >
+                            <TrashIcon />
+                            <span>
+                              {t('action.requestErasure')}
+                              <small>{t('list.menuErasureHint')}</small>
+                            </span>
+                          </Link>
+                        )
+                      case 'review_approval':
+                        return (
+                          <Link
+                            key={action}
+                            className="pts-menu-item"
+                            role="menuitem"
+                            to={`/estudos/${studyId}/participantes/codigos`}
+                            onClick={() => closeMenu(false)}
+                          >
+                            <CheckIcon />
+                            <span>
+                              {t('action.reviewApproval')}
+                              <small>{t('list.menuApprovalHint')}</small>
+                            </span>
+                          </Link>
+                        )
+                    }
+                  })()
+
+                  return needsSep ? (
+                    <div key={`sep-${action}`}>
+                      <div className="pts-menu-sep" role="separator" />
+                      {node}
+                    </div>
+                  ) : (
+                    node
+                  )
+                })}
               </div>
             </>,
             document.body,
@@ -396,6 +606,7 @@ export default function ParticipantsTable({
           alias={issueAlias}
           code={issueCode.data.code}
           expiresAt={issueCode.data.expires_at}
+          studyTitle={studyTitle}
           onClose={() => {
             issueCode.reset()
             setIssueAlias('')

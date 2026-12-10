@@ -1,10 +1,7 @@
 import { useMemo, useState } from 'react'
 import '../../styles/participants.css'
-import { useQueries } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import {
-  dayStat,
-  getAdherence,
   participantFilterCount,
   participantDisplayState,
   participantFilters,
@@ -17,12 +14,18 @@ import {
   type FilterKey,
 } from '../../api/participants'
 import { useStudyLiveRefresh } from '../../api/entries'
-import { addDays, todayInTimezone } from '../../api/studies'
+import { addDays, todayInTimezone, useStudyRole } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import ParticipantsTable, {
   type ParticipantRow,
 } from '../../components/participants/ParticipantsTable'
 import ParticipantsTabs from '../../components/participants/ParticipantsTabs'
-import { SearchIcon, TicketIcon, UserPlusIcon } from '../../components/participants/icons'
+import {
+  AlertTriangleIcon,
+  SearchIcon,
+  TicketIcon,
+  UserPlusIcon,
+} from '../../components/participants/icons'
 import { t } from '../../i18n/participants'
 
 const EMPTY_DAYS = [null, null, null, null]
@@ -36,26 +39,21 @@ export default function ParticipantsPage() {
   const studyQuery = useStudy(studyId)
   const approvals = useApprovals(studyId)
   const canReadIdentity = useCanReadIdentity(studyId)
+  const role = useStudyRole(studyId)
+  const write = useStudyWritable(studyId, 'member')
   useStudyLiveRefresh(studyId, [participantsKeys.root])
   const list = participants.data
 
   const filtered = useMemo(
     () =>
       searchParticipants(
-        filter === 'all' ? list ?? [] : (list ?? []).filter((item) => participantDisplayState(item) === filter),
+        filter === 'all'
+          ? list ?? []
+          : (list ?? []).filter((item) => participantDisplayState(item) === filter),
         query,
       ),
     [list, filter, query],
   )
-
-  const adherence = useQueries({
-    queries: filtered.map((participant) => ({
-      queryKey: participantsKeys.adherence(studyId, participant.id),
-      queryFn: () => getAdherence(studyId, participant.id),
-      retry: false,
-      staleTime: 30_000,
-    })),
-  })
 
   const timeZone = studyQuery.data?.timezone ?? 'Europe/Lisbon'
   const today = todayInTimezone(timeZone)
@@ -84,20 +82,28 @@ export default function ParticipantsPage() {
     return days
   }, [studyQuery.data?.starts_on, studyQuery.data?.ends_on, today])
 
-  const rows: ParticipantRow[] = filtered.map((participant, index) => {
-    const data = adherence[index]?.data
-    const days =
-      dayColumns.length === 0
-        ? EMPTY_DAYS
-        : dayColumns.map((date) => {
-            const day = data?.days.find((item) => item.date === date)
-            return day ? dayStat(day) : null
-          })
-    return { ...participant, days }
-  })
+  const rows: ParticipantRow[] = useMemo(
+    () =>
+      filtered.map((participant) => {
+        const state = participantDisplayState(participant)
+        const hasData = state === 'active' || state === 'withdrawn' || state === 'removed'
+        if (!hasData || dayColumns.length === 0) {
+          return { ...participant, days: EMPTY_DAYS }
+        }
+        const recent = participant.adherence_recent ?? []
+        const days = dayColumns.map((date) => {
+          const match = recent.find((item) => item.date === date)
+          return match ? { answered: match.answered, sent: match.sent } : null
+        })
+        return { ...participant, days }
+      }),
+    [dayColumns, filtered],
+  )
 
   const base = `/estudos/${studyId}/participantes`
   const waiting = approvals.data?.length ?? 0
+  const blockedMessage =
+    !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
   return (
     <div className="pts-page">
@@ -106,11 +112,32 @@ export default function ParticipantsPage() {
           <h1 className="page-title">{t('area.title')}</h1>
           <p className="sub pts-lead">{t('area.subtitle')}</p>
         </div>
-        <Link className="btn btn-p" to={`${base}/adicionar`}>
-          <UserPlusIcon />
-          {t('action.addParticipants')}
-        </Link>
+        {write.writable ? (
+          <Link className="btn btn-p" to={`${base}/adicionar`}>
+            <UserPlusIcon />
+            {t('action.addParticipants')}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled
+            title={blockedMessage || undefined}
+          >
+            <UserPlusIcon />
+            {t('action.addParticipants')}
+          </button>
+        )}
       </header>
+
+      {blockedMessage ? (
+        <div className="pts-warning-box" role="status">
+          <AlertTriangleIcon />
+          <div>
+            <strong>{blockedMessage}</strong>
+          </div>
+        </div>
+      ) : null}
 
       <ParticipantsTabs studyId={studyId} waitingCount={waiting} />
 
@@ -183,12 +210,15 @@ export default function ParticipantsPage() {
 
             <ParticipantsTable
               studyId={studyId}
+              studyTitle={studyQuery.data?.title}
               rows={rows}
               dayColumns={dayColumns}
               studyStart={studyQuery.data?.starts_on ?? null}
               today={today}
               timeZone={timeZone}
               canReadIdentity={canReadIdentity}
+              canManage={role.canManage}
+              writable={write.writable}
             />
 
             <div className="pts-list-notes">

@@ -27,6 +27,9 @@ export const pt = {
   'action.requestErasure': 'Pedir apagamento',
   'action.approve': 'Aprovar',
   'action.decline': 'Recusar',
+  'action.reviewApproval': 'Aprovar ou recusar',
+  'action.keepOpen': 'Voltar ao código',
+  'action.closeAnyway': 'Fechar mesmo assim',
   'action.turnOff': 'Desligar',
   'action.turnOn': 'Ligar de novo',
   'action.newCode': 'Gerar novo código',
@@ -96,6 +99,9 @@ export const pt = {
   'list.menuIdentityHint': 'Só a proprietária do estudo',
   'list.menuErasureHint': 'Segue para a administração',
   'list.menuNewCodeHint': 'Gera um novo convite de uso único',
+  'list.menuNewCodeActiveHint':
+    'Gera um novo convite de uso único. O telemóvel anterior deixa de funcionar.',
+  'list.menuApprovalHint': 'Decidir na área de códigos de convite',
   'list.inviteUnusedNote': 'Ainda sem pedidos: a pessoa ainda não usou o convite',
   'list.declinedNote': 'Não participa, sem pedidos',
 
@@ -123,6 +129,8 @@ export const pt = {
 
   'detail.subtitle': 'Participante do estudo {study} · {language}',
   'detail.subtitleNoLanguage': 'Participante do estudo {study}',
+  'detail.consentVersion': 'Consentimento v{version}',
+  'detail.consentMissingShort': 'Sem consentimento',
   'detail.enteredAt': 'Entrou a {date}',
   'detail.adherenceUnavailable': 'A matriz de adesão não está disponível para este participante.',
   'detail.removedNote': 'Este participante foi retirado do estudo pela equipa.',
@@ -180,6 +188,9 @@ export const pt = {
   'detail.cellPending': 'Enviado, por responder',
   'detail.cellNotSent': 'Ainda não enviado',
   'detail.actions': 'Ações',
+  'detail.noActions': 'Sem ações disponíveis neste estado.',
+  'detail.newInviteWarning':
+    'Gera um novo convite de uso único. Se já existir um telemóvel ligado, deixa de funcionar.',
   'detail.withdrawHelp':
     'É como se {id} saísse do estudo, mas por decisão da equipa. Os registos já enviados ficam com o pseudónimo e {id} ainda pode apagar os dados na app.',
   'detail.confirmTitle': 'Retirar {id} do estudo?',
@@ -215,6 +226,7 @@ export const pt = {
   'detail.recentAll': 'Ver todos os registos',
   'detail.recentView': 'Ver',
   'detail.recentLoading': 'A carregar registos…',
+  'detail.recentError': 'Não foi possível carregar os últimos registos.',
   'detail.recentEmpty': 'Ainda não há registos.',
   'detail.recentFree': 'Registo livre',
   'detail.recentMeta': '{type} · gravado {date}',
@@ -231,6 +243,20 @@ export const pt = {
   'add.stepInvite': 'Convite',
   'add.pseudonym': 'Pseudónimo',
   'add.pseudonymAuto': '· atribuído automaticamente',
+  'add.pseudonymAutoHint': 'O pseudónimo é atribuído automaticamente pelo servidor ao gerar o convite.',
+  'add.assignedPseudonym': 'Pseudónimo atribuído: {id}',
+  'add.summaryTitle': 'Resumo do participante criado',
+  'add.summaryName': 'Nome',
+  'add.summaryEmail': 'E-mail',
+  'add.summaryNotProvided': 'Não indicado',
+  'add.confirmDiscardTitle': 'Fechar sem guardar o código?',
+  'add.confirmDiscardBody': 'O código só aparece agora. Fechar mesmo assim?',
+  'add.printTitle': 'Convite para o estudo',
+  'add.printSubtitle': 'Guarde este código ou leia o código QR na aplicação Fieldnote.',
+  'add.printStepsTitle': 'Como entrar',
+  'add.printStep1': 'Instale e abra a aplicação Fieldnote no seu telemóvel.',
+  'add.printStep2': 'Toque em «Ler código QR» ou escolha «Escrever o código» e digite {code}.',
+  'add.printStep3': 'Aceite o consentimento para começar a participar como {id}.',
   'add.name': 'Nome',
   'add.email': 'E-mail',
   'add.language': 'Idioma',
@@ -329,8 +355,20 @@ export const pt = {
   'codes.saving': 'A guardar…',
   'codes.regenerateConfirm':
     'Gerar um código novo? O código atual deixa de funcionar imediatamente.',
+  'codes.regenerateConfirmTitle': 'Gerar um código novo?',
+  'codes.regenerateConfirmBody': 'O código atual deixa de funcionar imediatamente.',
+  'codes.approveConfirmTitle': 'Aprovar entrada?',
+  'codes.approveConfirmBody':
+    'A {person} ({when}) passa a participante ativo com um pseudónimo novo e começa a receber pedidos.',
+  'codes.declineConfirmTitle': 'Recusar entrada?',
+  'codes.declineConfirmBody':
+    'A {person} ({when}) é avisada com clareza e nada fica registado sobre ela.',
+  'codes.endedNote': 'Este código terminou e já não aceita novas entradas.',
   'codes.waitingDeadlineTitleCode':
-    'As entradas por decidir são recusadas automaticamente quando o código terminar ({date}).',
+    'As entradas por decidir do código «{name}» são recusadas automaticamente quando terminar ({date}).',
+  'codes.waitingDeadlineTitleCodes':
+    'As entradas por decidir são recusadas automaticamente quando cada código terminar (o próximo a {date}).',
+  'codes.waitingDeadlineItem': '«{name}»: até {date}',
   'codes.waitingDeadlineBodyPlain':
     'A equipa recebe um lembrete 24 h antes, se ainda houver entradas à espera. As recusadas não contam para o limite de entradas.',
   'codes.twoTypes': 'Dois tipos de código',
@@ -367,6 +405,10 @@ export const pt = {
   'newCode.approval': 'Aprovar cada entrada',
   'newCode.approvalHelp':
     'Recomendado para cartazes em sítios públicos. A equipa decide cada pessoa antes de ela receber pedidos.',
+  'newCode.approvalOffWarning':
+    'Atenção: sem aprovação, quem vir o cartaz pode entrar de imediato no estudo, até ao limite definido.',
+  'newCode.approvalOffNoLimitWarning':
+    'Atenção: com a aprovação e o limite desligados, qualquer pessoa que veja o cartaz pode entrar de imediato no estudo, sem controlo nem máximo de participantes.',
   'newCode.account': 'Exigir conta Fieldnote',
   'newCode.accountHelp':
     'Útil em cartazes públicos: cada pessoa só pode entrar uma vez, mesmo com outro telemóvel.',
@@ -443,14 +485,24 @@ export const pt = {
   'poster.privacy': 'Privacidade',
   'poster.privacyValue': 'Participa com um pseudónimo. A equipa confirma cada entrada.',
   'poster.minutesShort': 'Duas semanas de pedidos curtos.',
+  'poster.inactiveWarningTitle': 'Este código está inativo ({state}).',
+  'poster.inactiveWarningBody':
+    'Quem ler ou escrever este código no cartaz não vai conseguir entrar no estudo enquanto o código não estiver ativo.',
+  'poster.printInactiveTitle': 'Imprimir cartaz com código inativo?',
+  'poster.printInactiveBody':
+    'O código «{name}» está atualmente {state}. Ninguém conseguirá entrar com ele enquanto permanecer assim. Imprimir mesmo assim?',
+  'poster.printAnyway': 'Imprimir mesmo assim',
 
   'recruit.subtitle':
     'Escolha que tipo de pessoas quer convidar. A bolsa de voluntários reúne quem aceitou receber convites para estudos. Nunca vê os perfis nem as pessoas, só quantas cumprem os critérios.',
   'recruit.criteria': 'Critérios',
   'recruit.criteriaSub':
-    'Quem tiver preenchido o campo e corresponder a uma das opções escolhidas recebe o convite. Em cada campo, escolher várias opções alarga o grupo; juntar campos estreita-o.',
+    'Quem tiver preenchido cada campo e corresponder às opções escolhidas recebe o convite. Cada critério escolhido estreita o grupo.',
   'recruit.county': 'Concelho',
-  'recruit.countyHint': '· escolha um ou mais',
+  'recruit.countyHint': '· escolha uma opção',
+  'recruit.countyPlaceholder': 'Qualquer concelho: escreva para procurar',
+  'recruit.countyEmpty': 'Nenhum concelho encontrado.',
+  'recruit.clearCounty': 'Limpar concelho',
   'recruit.situation': 'Situação',
   'recruit.age': 'Faixa etária',
   'recruit.other': 'Outros critérios',
@@ -472,6 +524,20 @@ export const pt = {
   'recruit.entries': 'Registos:',
   'recruit.entriesValue':
     'fotos, texto e escala. A localização só é pedida em algumas atividades.',
+  'recruit.entriesEmpty': 'Ainda não há atividades configuradas.',
+  'recruit.entriesSummary': '{types}. {location}',
+  'recruit.locationAll': 'A localização é pedida nas atividades.',
+  'recruit.locationSome': 'A localização só é pedida em algumas atividades.',
+  'recruit.locationNone': 'Não pede localização.',
+  'recruit.entryType.photo': 'fotos',
+  'recruit.entryType.text': 'texto',
+  'recruit.entryType.audio': 'áudio',
+  'recruit.entryType.video': 'vídeo',
+  'recruit.entryType.scale': 'escala',
+  'recruit.entryType.choice': 'escolha múltipla',
+  'recruit.duration': 'Duração:',
+  'recruit.durationMinutes': 'cerca de {count} minutos por dia',
+  'recruit.durationMinutesOne': 'cerca de 1 minuto por dia',
   'recruit.why':
     'Recebeu este convite porque está na bolsa de voluntários e vive no concelho de {county}. A frase muda com o concelho de cada pessoa.',
   'recruit.whyNoCounty':
@@ -483,11 +549,16 @@ export const pt = {
   'recruit.matchTitle': 'Quem cumpre os critérios',
   'recruit.changing': 'Muda com os critérios',
   'recruit.match': '{count} pessoas cumprem os critérios',
+  'recruit.matchOne': '1 pessoa cumpre os critérios',
+  'recruit.matchUnderAria': 'Menos de 5 pessoas cumprem os critérios',
   'recruit.people': 'pessoas cumprem os critérios',
   'recruit.matchUnder': 'menos de 5',
   'recruit.minimum': 'mínimo 5',
   'recruit.aboveMinimum': 'Acima do mínimo: pode enviar.',
   'recruit.aboveMinimumEnded': 'O estudo já terminou: não há novos convites.',
+  'recruit.closedTitle': 'Estudo terminado',
+  'recruit.closedCountNote':
+    'Este estudo já terminou, pelo que não é possível contar nem enviar convites da bolsa.',
   'recruit.belowMinimum':
     'Um grupo com menos de 5 pessoas aparece como "menos de 5" e não se pode convidar, para ninguém ser identificado pelos critérios.',
   'recruit.belowMinimumShort': 'Abaixo do mínimo: não é possível enviar.',
@@ -497,11 +568,20 @@ export const pt = {
   'recruit.sendBullet2NoDate': 'Pode enviar já, antes de o estudo começar.',
   'recruit.sendBulletRunning': 'Pode enviar já, até o estudo terminar a {date}.',
   'recruit.sendBulletRunningNoDate': 'Pode enviar já, enquanto o estudo decorre.',
-  'recruit.sendBulletEnded': 'O estudo terminou a {date}: já não recebe novos participantes.',
+  'recruit.sendBulletEnded': 'O estudo terminou ({date}): já não recebe novos participantes.',
+  'recruit.sendBulletEndedNoDate': 'O estudo terminou: já não recebe novos participantes.',
+  'recruit.endDatePassedDraft':
+    'A data de fim prevista ({date}) já passou. Reveja as datas antes de iniciar o estudo.',
+  'recruit.endDatePassedRunning':
+    'A data de fim prevista ({date}) já passou, mas o estudo continua em curso e ainda aceita convites.',
   'recruit.sendEndedBlocked':
     'Um estudo terminado não recebe convites. Para recrutar outra vez, crie um novo estudo.',
   'recruit.sendBullet3':
-    'Quem aceitar entra na lista com um pseudónimo novo. O estudo prevê 12 participantes; nem todos os convidados aceitam.',
+    'Quem aceitar entra na lista com um pseudónimo novo. Nem todos os convidados aceitam.',
+  'recruit.sendBulletParticipants':
+    'Quem aceitar entra na lista com um pseudónimo novo (atualmente {count} no estudo). Nem todos os convidados aceitam.',
+  'recruit.participantOne': '1 participante',
+  'recruit.participantMany': '{count} participantes',
   'recruit.sendNote':
     'Fica registado na auditoria que enviou convites. A equipa nunca vê quem foi convidado.',
   'recruit.sent': 'Convites enviados. Fica registado na auditoria.',

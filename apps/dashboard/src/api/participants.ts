@@ -256,11 +256,11 @@ export function useParticipant(studyId: string, participantId: string) {
   })
 }
 
-export function useAdherence(studyId: string, participantId: string) {
+export function useAdherence(studyId: string, participantId: string, enabled = true) {
   return useQuery({
     queryKey: participantsKeys.adherence(studyId, participantId),
     queryFn: () => getAdherence(studyId, participantId),
-    enabled: Boolean(studyId && participantId),
+    enabled: Boolean(studyId && participantId && enabled),
     retry: false,
   })
 }
@@ -447,7 +447,7 @@ export function hasPoolCriteria(criteria: PoolCriteria): boolean {
   )
 }
 
-export function usePoolCount(studyId: string, criteria: PoolCriteria) {
+export function usePoolCount(studyId: string, criteria: PoolCriteria, enabled = true) {
   return useQuery({
     queryKey: participantsKeys.poolCount(studyId, criteria),
     queryFn: async () =>
@@ -457,7 +457,14 @@ export function usePoolCount(studyId: string, criteria: PoolCriteria) {
           body: criteria,
         }),
       ),
-    enabled: Boolean(studyId) && hasPoolCriteria(criteria),
+    enabled: Boolean(studyId) && enabled && hasPoolCriteria(criteria),
+    // Never retry 4xx (for example 409 study_closed); transient 5xx/network errors can retry.
+    retry: (failureCount, error) => {
+      if (error instanceof ParticipantsApiError && error.status >= 400 && error.status < 500) {
+        return false
+      }
+      return failureCount < 3
+    },
   })
 }
 
@@ -709,8 +716,14 @@ export function dayStat(day: AdherenceDay): DayStat {
   return { answered, sent }
 }
 
-export function adherenceTone(answered: number, sent: number): 'ok' | 'wa' | 'da' {
-  if (sent === 0) return 'da'
+// Adherence tone for a day cell; 0 sent prompts is neutral so unstarted days do not show red.
+// Examples:
+// adherenceTone(0, 0) -> 'ne'
+// adherenceTone(3, 4) -> 'ok'
+// adherenceTone(2, 4) -> 'wa'
+// adherenceTone(1, 4) -> 'da'
+export function adherenceTone(answered: number, sent: number): 'ok' | 'wa' | 'da' | 'ne' {
+  if (sent === 0) return 'ne'
   const ratio = answered / sent
   if (ratio >= 0.75) return 'ok'
   if (ratio >= 0.5) return 'wa'

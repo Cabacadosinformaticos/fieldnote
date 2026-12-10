@@ -1,28 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ParticipantsApiError, useCreateStudyCode } from '../../api/participants'
+import { ParticipantsApiError, useCreateStudyCode, useStudy } from '../../api/participants'
+import { todayInTimezone } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import { errorKey, t } from '../../i18n/participants'
-import { CloseIcon } from './icons'
+import { defaultCodeEndDate } from './format'
+import { AlertTriangleIcon, CloseIcon } from './icons'
 import Switch from './Switch'
-
-function defaultEndDate(): string {
-  const date = new Date()
-  date.setDate(date.getDate() + 14)
-  return date.toISOString().slice(0, 10)
-}
 
 export default function NewCodeModal({ studyId }: { studyId: string }) {
   const navigate = useNavigate()
   const createCode = useCreateStudyCode(studyId)
+  const study = useStudy(studyId)
+  const write = useStudyWritable(studyId, 'member')
   const [name, setName] = useState('')
-  const [end, setEnd] = useState(defaultEndDate)
+  const [endOverride, setEndOverride] = useState<string | null>(null)
   const [limitOn, setLimitOn] = useState(false)
   const [limit, setLimit] = useState('10')
   const [hourlyOn, setHourlyOn] = useState(false)
   const [hourly, setHourly] = useState('20')
   const [approvalOn, setApprovalOn] = useState(true)
   const [accountOn, setAccountOn] = useState(false)
-  const close = () => navigate(`/estudos/${studyId}/participantes/codigos`)
+
+  const today = todayInTimezone(study.data?.timezone ?? 'Europe/Lisbon')
+  const end = endOverride ?? defaultCodeEndDate(today, study.data?.ends_on)
+  const blockedMessage =
+    !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
+
+  const close = useCallback(() => {
+    navigate(`/estudos/${studyId}/participantes/codigos`)
+  }, [navigate, studyId])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -30,9 +37,10 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [close])
 
   const submit = () => {
+    if (!write.writable) return
     createCode.mutate(
       {
         name: name.trim(),
@@ -61,15 +69,34 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
             <h2 id="pts-code-title">{t('newCode.title')}</h2>
             <p className="sub">{t('newCode.sub')}</p>
           </div>
-          <button type="button" className="pts-icon-button" aria-label={t('action.close')} onClick={close}>
+          <button
+            type="button"
+            className="pts-icon-button"
+            aria-label={t('action.close')}
+            onClick={close}
+          >
             <CloseIcon />
           </button>
         </header>
 
         <div className="pts-modal-body">
+          {blockedMessage ? (
+            <div className="pts-warning-box" role="status">
+              <AlertTriangleIcon />
+              <div>
+                <strong>{blockedMessage}</strong>
+              </div>
+            </div>
+          ) : null}
+
           <label className="pts-field">
             <span className="pts-label">{t('newCode.name')}</span>
-            <input className="pts-input" value={name} onChange={(event) => setName(event.target.value)} />
+            <input
+              className="pts-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              disabled={!write.writable || createCode.isPending}
+            />
             <span className="pts-help">{t('newCode.nameHelp')}</span>
           </label>
 
@@ -78,8 +105,10 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
             <input
               className="pts-input"
               type="date"
+              min={today}
               value={end}
-              onChange={(event) => setEnd(event.target.value)}
+              onChange={(event) => setEndOverride(event.target.value)}
+              disabled={!write.writable || createCode.isPending}
             />
             <span className="pts-help">{t('newCode.endHelp')}</span>
           </label>
@@ -96,11 +125,17 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
                     min={1}
                     value={limit}
                     onChange={(event) => setLimit(event.target.value)}
+                    disabled={!write.writable || createCode.isPending}
                     aria-label={t('newCode.limit')}
                   />
                 ) : null}
               </div>
-              <Switch checked={limitOn} onChange={setLimitOn} label={t('newCode.limit')} />
+              <Switch
+                checked={limitOn}
+                onChange={setLimitOn}
+                label={t('newCode.limit')}
+                disabled={!write.writable || createCode.isPending}
+              />
             </div>
 
             <div className="pts-switch-row">
@@ -114,19 +149,37 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
                     min={1}
                     value={hourly}
                     onChange={(event) => setHourly(event.target.value)}
+                    disabled={!write.writable || createCode.isPending}
                     aria-label={t('newCode.hourly')}
                   />
                 ) : null}
               </div>
-              <Switch checked={hourlyOn} onChange={setHourlyOn} label={t('newCode.hourly')} />
+              <Switch
+                checked={hourlyOn}
+                onChange={setHourlyOn}
+                label={t('newCode.hourly')}
+                disabled={!write.writable || createCode.isPending}
+              />
             </div>
 
             <div className="pts-switch-row">
               <div>
                 <span className="pts-label">{t('newCode.approval')}</span>
                 <span className="pts-help">{t('newCode.approvalHelp')}</span>
+                {!approvalOn ? (
+                  <span className="pts-help is-warning" role="alert">
+                    {limitOn
+                      ? t('newCode.approvalOffWarning')
+                      : t('newCode.approvalOffNoLimitWarning')}
+                  </span>
+                ) : null}
               </div>
-              <Switch checked={approvalOn} onChange={setApprovalOn} label={t('newCode.approval')} />
+              <Switch
+                checked={approvalOn}
+                onChange={setApprovalOn}
+                label={t('newCode.approval')}
+                disabled={!write.writable || createCode.isPending}
+              />
             </div>
 
             <div className="pts-switch-row">
@@ -134,7 +187,12 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
                 <span className="pts-label">{t('newCode.account')}</span>
                 <span className="pts-help">{t('newCode.accountHelp')}</span>
               </div>
-              <Switch checked={accountOn} onChange={setAccountOn} label={t('newCode.account')} />
+              <Switch
+                checked={accountOn}
+                onChange={setAccountOn}
+                label={t('newCode.account')}
+                disabled={!write.writable || createCode.isPending}
+              />
             </div>
           </div>
 
@@ -149,7 +207,7 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
           <button
             type="button"
             className="btn btn-p"
-            disabled={!name.trim() || !end || createCode.isPending}
+            disabled={!write.writable || !name.trim() || !end || createCode.isPending}
             onClick={submit}
           >
             {createCode.isPending ? t('newCode.creating') : t('newCode.create')}

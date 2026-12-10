@@ -25,6 +25,7 @@ import {
   useStudy,
 } from '../../api/participants'
 import { todayInTimezone, useStudyRole } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import AdherenceMatrix from '../../components/participants/AdherenceMatrix'
 import PersonalCodeModal from '../../components/participants/PersonalCodeModal'
 import {
@@ -66,14 +67,22 @@ export default function ParticipantDetailPage() {
   }>()
   const location = useLocation()
   const navigate = useNavigate()
-  const navState = location.state as { withdraw?: boolean; identity?: boolean } | null
+  const navState = location.state as {
+    withdraw?: boolean
+    identity?: boolean
+    erasure?: boolean
+  } | null
   const [confirming, setConfirming] = useState(Boolean(navState?.withdraw))
   const [identityShown, setIdentityShown] = useState(Boolean(navState?.identity))
-  const [requesting, setRequesting] = useState(false)
+  const [requesting, setRequesting] = useState(Boolean(navState?.erasure))
   const [receivedAt, setReceivedAt] = useState(todayInput)
 
   const participant = useParticipant(studyId, participantId)
-  const adherence = useAdherence(studyId, participantId)
+  const visibleStatus =
+    participant.data?.status === 'active' ||
+    participant.data?.status === 'withdrawn' ||
+    participant.data?.status === 'removed'
+  const adherence = useAdherence(studyId, participantId, visibleStatus)
   const study = useStudy(studyId)
   const canReadIdentity = useCanReadIdentity(studyId)
   const identity = useParticipantIdentity(studyId, participantId, identityShown && canReadIdentity)
@@ -81,6 +90,7 @@ export default function ParticipantDetailPage() {
   const removeParticipant = useRemoveParticipant(studyId)
   const recentEntries = useEntries(studyId, { participantId, limit: 5 })
   const role = useStudyRole(studyId)
+  const write = useStudyWritable(studyId, 'member')
   const erasureRequest = useParticipantErasureRequest(studyId, participantId, role.isMember)
   const createRequest = useCreateErasureRequest(studyId, participantId)
   const cancelRequest = useCancelErasureRequest(studyId, participantId)
@@ -124,9 +134,15 @@ export default function ParticipantDetailPage() {
   const item = participant.data
   const alias = participantLabel(item)
   const status = participantStatusMeta[participantDisplayState(item)]
-  const canWithdraw = item.status === 'active' || item.status === 'pending_approval'
+  const canIssueInvite = write.writable && (item.status === 'active' || item.status === 'withdrawn')
+  const canWithdraw = write.writable && item.status === 'active'
   const pendingRequest = erasureRequest.data ?? null
-  const canRequest = role.canManage && canWithdraw && !pendingRequest
+  const canRequestErasure =
+    item.status === 'active' || item.status === 'withdrawn' || item.status === 'removed'
+  const canRequest = role.canManage && canRequestErasure && !pendingRequest
+  const blockedMessage =
+    !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
+
   const requestError =
     createRequest.error instanceof ErasureRequestsApiError
       ? createRequest.error.code
@@ -149,6 +165,30 @@ export default function ParticipantDetailPage() {
     removeParticipant.error instanceof ParticipantsApiError ? removeParticipant.error.code : null
   const issueError =
     issueCode.error instanceof ParticipantsApiError ? issueCode.error.code : null
+
+  const languageLabel =
+    item.locale === 'pt'
+      ? t('detail.language.pt')
+      : item.locale === 'en'
+        ? t('detail.language.en')
+        : null
+  const consentLabel = item.consented_at
+    ? item.consent_version
+      ? t('detail.consentVersion', { version: item.consent_version })
+      : t('detail.consent')
+    : t('detail.consentMissingShort')
+  const subtitleParts = [
+    languageLabel
+      ? t('detail.subtitle', {
+          study: study.data?.title ?? t('detail.loading'),
+          language: languageLabel,
+        })
+      : t('detail.subtitleNoLanguage', {
+          study: study.data?.title ?? t('detail.loading'),
+        }),
+    consentLabel,
+    t(entryRouteKey(item.entry_route)),
+  ]
 
   function submitRequest() {
     const day = receivedAt.trim()
@@ -173,64 +213,18 @@ export default function ParticipantDetailPage() {
             <h1 className="page-title">{alias}</h1>
             <span className={`pill ${status.pill}`}>{t(status.labelKey)}</span>
           </div>
-          <p className="sub">
-            {t('detail.subtitleNoLanguage', { study: study.data?.title ?? t('detail.loading') })}
-            {' · '}
-            {t(entryRouteKey(item.entry_route))}
-          </p>
-        </div>
-        <div className="pts-detail-actions">
-          <button
-            type="button"
-            className="btn"
-            disabled={issueCode.isPending}
-            onClick={() => issueCode.mutate(participantId)}
-          >
-            <TicketIcon />
-            {issueCode.isPending ? t('personalCode.issuing') : t('action.newInvite')}
-          </button>
-          {canReadIdentity ? (
-            <button type="button" className="btn" onClick={() => setIdentityShown(!identityShown)}>
-              <EyeIcon />
-              {identityShown ? t('action.hideIdentity') : t('action.seeIdentity')}
-            </button>
-          ) : null}
-          {canRequest ? (
-            <div className="pts-withdraw-block">
-              <button
-                type="button"
-                className="btn"
-                aria-describedby="pts-erasure-help"
-                onClick={() => setRequesting(true)}
-              >
-                <TrashIcon />
-                {t('action.requestErasure')}
-              </button>
-              <p className="pts-help" id="pts-erasure-help">
-                {t('detail.erasureHelp')}
-              </p>
-            </div>
-          ) : null}
-          {canWithdraw ? (
-            <div className="pts-withdraw-block">
-              <button
-                type="button"
-                className="btn btn-d"
-                aria-describedby="pts-withdraw-help"
-                onClick={() => setConfirming(true)}
-              >
-                <UserMinusIcon />
-                {t('action.withdraw')}
-              </button>
-              <p className="pts-help" id="pts-withdraw-help">
-                {t('detail.withdrawHelp', { id: alias })}
-              </p>
-            </div>
-          ) : null}
+          <p className="sub">{subtitleParts.join(' · ')}</p>
         </div>
       </header>
 
-      {issueError ? <p className="pts-error">{t(errorKey(issueError))}</p> : null}
+      {blockedMessage ? (
+        <div className="pts-warning-box" role="status">
+          <AlertTriangleIcon />
+          <div>
+            <strong>{blockedMessage}</strong>
+          </div>
+        </div>
+      ) : null}
 
       {item.status === 'active' && view?.gap ? (
         <div className="pts-gap">
@@ -314,48 +308,120 @@ export default function ParticipantDetailPage() {
             </div>
           )}
 
-          {recentEntries.isError ? null : (
-            <section className="card pts-recent-card" aria-labelledby="pts-recent-title">
-              <div className="pts-section-head">
-                <h2 className="h2" id="pts-recent-title">
-                  {t('detail.recentTitle')}
-                </h2>
-                <Link className="btn btn-sm" to={`/estudos/${studyId}/registos`}>
-                  {t('detail.recentAll')}
-                </Link>
+          <section className="card pts-recent-card" aria-labelledby="pts-recent-title">
+            <div className="pts-section-head">
+              <h2 className="h2" id="pts-recent-title">
+                {t('detail.recentTitle')}
+              </h2>
+              <Link className="btn btn-sm" to={`/estudos/${studyId}/registos`}>
+                {t('detail.recentAll')}
+              </Link>
+            </div>
+            {recentEntries.isError ? (
+              <div className="pts-state-inline">
+                <p className="pts-error">{t('detail.recentError')}</p>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => recentEntries.refetch()}
+                >
+                  {t('detail.retry')}
+                </button>
               </div>
-              {recentEntries.isLoading ? (
-                <p className="pts-help">{t('detail.recentLoading')}</p>
-              ) : recent.length === 0 ? (
-                <p className="pts-help">{t('detail.recentEmpty')}</p>
-              ) : (
-                <ul className="pts-recent-list">
-                  {recent.map((entry) => (
-                    <li key={entry.id}>
-                      <div className="pts-recent-body">
-                        <strong>{entry.activity_title ?? t('detail.recentFree')}</strong>
-                        <small>
-                          {t('detail.recentMeta', {
-                            type: t(entryKindKeys[entry.entry_type]),
-                            date: formatDateTime(entry.recorded_at),
-                          })}
-                        </small>
-                      </div>
-                      <Link
-                        className="btn btn-sm"
-                        to={`/estudos/${studyId}/registos?registo=${entry.id}`}
-                      >
-                        {t('detail.recentView')}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          )}
+            ) : recentEntries.isLoading ? (
+              <p className="pts-help">{t('detail.recentLoading')}</p>
+            ) : recent.length === 0 ? (
+              <p className="pts-help">{t('detail.recentEmpty')}</p>
+            ) : (
+              <ul className="pts-recent-list">
+                {recent.map((entry) => (
+                  <li key={entry.id}>
+                    <div className="pts-recent-body">
+                      <strong>{entry.activity_title ?? t('detail.recentFree')}</strong>
+                      <small>
+                        {t('detail.recentMeta', {
+                          type: t(entryKindKeys[entry.entry_type]),
+                          date: formatDateTime(entry.recorded_at),
+                        })}
+                      </small>
+                    </div>
+                    <Link
+                      className="btn btn-sm"
+                      to={`/estudos/${studyId}/registos?registo=${entry.id}`}
+                    >
+                      {t('detail.recentView')}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
 
         <aside className="pts-detail-aside">
+          <section className="card pts-side-card" aria-labelledby="pts-actions-title">
+            <h2 className="h2" id="pts-actions-title">
+              {t('detail.actions')}
+            </h2>
+            {canIssueInvite || canRequest || canWithdraw ? (
+              <div className="pts-side-actions">
+                {canIssueInvite ? (
+                  <div className="pts-side-action">
+                    <button
+                      type="button"
+                      className="btn pts-full-button"
+                      disabled={issueCode.isPending}
+                      onClick={() => issueCode.mutate(participantId)}
+                    >
+                      <TicketIcon />
+                      {issueCode.isPending ? t('personalCode.issuing') : t('action.newInvite')}
+                    </button>
+                    {item.status === 'active' ? (
+                      <p className="pts-help">{t('detail.newInviteWarning')}</p>
+                    ) : null}
+                    {issueError ? <p className="pts-error">{t(errorKey(issueError))}</p> : null}
+                  </div>
+                ) : null}
+
+                {canRequest ? (
+                  <div className="pts-side-action">
+                    <button
+                      type="button"
+                      className="btn pts-full-button"
+                      aria-describedby="pts-erasure-help"
+                      onClick={() => setRequesting(true)}
+                    >
+                      <TrashIcon />
+                      {t('action.requestErasure')}
+                    </button>
+                    <p className="pts-help" id="pts-erasure-help">
+                      {t('detail.erasureHelp')}
+                    </p>
+                  </div>
+                ) : null}
+
+                {canWithdraw ? (
+                  <div className="pts-side-action">
+                    <button
+                      type="button"
+                      className="btn btn-d pts-full-button"
+                      aria-describedby="pts-withdraw-help"
+                      onClick={() => setConfirming(true)}
+                    >
+                      <UserMinusIcon />
+                      {t('action.withdraw')}
+                    </button>
+                    <p className="pts-help" id="pts-withdraw-help">
+                      {t('detail.withdrawHelp', { id: alias })}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <p className="pts-help">{t('detail.noActions')}</p>
+            )}
+          </section>
+
           {pendingRequest ? (
             <section className="card pts-side-card" aria-labelledby="pts-erasure-title">
               <div className="pts-side-head">
@@ -397,7 +463,7 @@ export default function ParticipantDetailPage() {
               </h2>
               <LockIcon />
             </div>
-            {identityShown && canReadIdentity ? (
+            {identityShown && canReadIdentity && item.status !== 'erasure_scheduled' ? (
               identity.isLoading ? (
                 <p className="pts-help">{t('detail.identityLoading')}</p>
               ) : identity.isError ? (
@@ -416,6 +482,16 @@ export default function ParticipantDetailPage() {
                 <span className="mono">{t('detail.identityHidden')}</span>
               </div>
             )}
+            {canReadIdentity && item.status !== 'erasure_scheduled' ? (
+              <button
+                type="button"
+                className="btn btn-sm pts-full-button"
+                onClick={() => setIdentityShown(!identityShown)}
+              >
+                <EyeIcon />
+                {identityShown ? t('action.hideIdentity') : t('action.seeIdentity')}
+              </button>
+            ) : null}
             <p className="pts-help">{t('detail.identityHelp')}</p>
           </section>
 
@@ -550,6 +626,7 @@ export default function ParticipantDetailPage() {
           alias={alias}
           code={issueCode.data.code}
           expiresAt={issueCode.data.expires_at}
+          studyTitle={study.data?.title}
           onClose={() => issueCode.reset()}
         />
       ) : null}

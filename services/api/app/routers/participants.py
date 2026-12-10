@@ -20,6 +20,7 @@ from app.schemas.participants import (
     ParticipantIdentityOut,
     ParticipantOut,
     PersonalInviteCodeOut,
+    RecentAdherenceDay,
 )
 from app.security.deps import StudyAccess, require_study_role
 from app.services import participants as service
@@ -50,6 +51,7 @@ def _out(
     participant: Participant,
     routes: dict[uuid.UUID, str | None] | None = None,
     metadata: dict[uuid.UUID, service.ParticipantMetadata] | None = None,
+    adherence: dict[uuid.UUID, list[dict[str, object]]] | None = None,
 ) -> ParticipantOut:
     if routes is None:
         routes = service.entry_routes(session, [participant])
@@ -77,6 +79,7 @@ def _out(
         and details.invite_expires_at is not None
     ):
         invite_state = "expired" if details.invite_expires_at <= datetime.now(UTC) else "unused"
+    recent = [] if hidden or adherence is None else adherence.get(participant.id, [])
     return ParticipantOut(
         id=participant.id,
         alias=participant.alias,
@@ -85,9 +88,11 @@ def _out(
         erasure_due_at=participant.erasure_due_at,
         entry_route=None if hidden else routes[participant.id],
         consented_at=None if hidden else details.consented_at,
+        consent_version=None if hidden else details.consent_version,
         locale=None if hidden else participant.locale,
         availability_summary=summary,
         last_entry_at=None if hidden else details.last_entry_at,
+        adherence_recent=[RecentAdherenceDay(**item) for item in recent],
         invite_state=invite_state,
     )
 
@@ -99,7 +104,7 @@ def add_participant(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> ParticipantAddedOut:
-    _study(session, study_id)
+    study = _study(session, study_id)
     participant, code, raw = service.add_participant(
         session,
         study_id,
@@ -108,7 +113,8 @@ def add_participant(
         name=payload.name,
         email=payload.email,
     )
-    out = _out(session, participant)
+    adherence = service.recent_adherence(session, study, [participant])
+    out = _out(session, participant, adherence=adherence)
     return ParticipantAddedOut(
         **out.model_dump(),
         invite_code=PersonalInviteCodeOut(code=raw, expires_at=code.expires_at),
@@ -121,11 +127,14 @@ def list_participants(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> list[ParticipantOut]:
-    _study(session, study_id)
+    study = _study(session, study_id)
     participants = service.list_participants(session, study_id)
     routes = service.entry_routes(session, participants)
     metadata = service.participant_metadata(session, participants)
-    return [_out(session, participant, routes, metadata) for participant in participants]
+    adherence = service.recent_adherence(session, study, participants)
+    return [
+        _out(session, participant, routes, metadata, adherence) for participant in participants
+    ]
 
 
 @router.get("/participants/{participant_id}", response_model=ParticipantOut)
@@ -135,8 +144,10 @@ def get_participant(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> ParticipantOut:
-    _study(session, study_id)
-    return _out(session, _participant(session, study_id, participant_id))
+    study = _study(session, study_id)
+    participant = _participant(session, study_id, participant_id)
+    adherence = service.recent_adherence(session, study, [participant])
+    return _out(session, participant, adherence=adherence)
 
 
 @router.post(
@@ -215,12 +226,13 @@ def approve_entry(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> ParticipantOut:
-    _study(session, study_id)
+    study = _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     push_token = participant.push_token
     service.approve_participant(session, participant, access.user)
     notify_participation_decided(push_token, str(study_id))
-    return _out(session, participant)
+    adherence = service.recent_adherence(session, study, [participant])
+    return _out(session, participant, adherence=adherence)
 
 
 @router.post("/approvals/{participant_id}/decline", response_model=ParticipantOut)

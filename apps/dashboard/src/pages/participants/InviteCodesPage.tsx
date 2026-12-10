@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import '../../styles/participants.css'
+import '../../styles/activities.css'
 import { Link, useParams } from 'react-router-dom'
 import {
   ParticipantsApiError,
@@ -8,14 +9,18 @@ import {
   useApproveEntry,
   useDeclineEntry,
   useStudyCodes,
+  type ApprovalOut,
   type StudyCodeOut,
 } from '../../api/participants'
 import { useStudyLiveRefresh } from '../../api/entries'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
+import Modal from '../../components/activities/Modal'
 import EditStudyCodeModal from '../../components/participants/EditStudyCodeModal'
 import ParticipantsTabs from '../../components/participants/ParticipantsTabs'
 import StudyCodeCard from '../../components/participants/StudyCodeCard'
 import { formatDate, formatDateTime } from '../../components/participants/format'
 import {
+  AlertTriangleIcon,
   CalendarIcon,
   CheckIcon,
   PlusIcon,
@@ -24,17 +29,26 @@ import {
 } from '../../components/participants/icons'
 import { errorKey, t } from '../../i18n/participants'
 
+type ConfirmDecision = {
+  mode: 'approve' | 'decline'
+  entry: ApprovalOut
+}
+
 export default function InviteCodesPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const approvals = useApprovals(studyId)
   const codes = useStudyCodes(studyId)
   const approve = useApproveEntry(studyId)
   const decline = useDeclineEntry(studyId)
+  const write = useStudyWritable(studyId, 'member')
   const [editing, setEditing] = useState<StudyCodeOut | null>(null)
+  const [confirming, setConfirming] = useState<ConfirmDecision | null>(null)
   useStudyLiveRefresh(studyId, [participantsKeys.root])
 
-  const waiting = approvals.data ?? []
+  const waiting = useMemo(() => approvals.data ?? [], [approvals.data])
   const base = `/estudos/${studyId}/participantes`
+  const blockedMessage =
+    !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
   const actionError =
     approve.error instanceof ParticipantsApiError
@@ -43,10 +57,35 @@ export default function InviteCodesPage() {
         ? decline.error.code
         : null
 
-  const waitingCode = waiting.find((entry) => entry.code)?.code ?? null
-  const matchingCode = waitingCode
-    ? codes.data?.find((code) => code.code === waitingCode)
-    : undefined
+  // Collect every distinct study code with waiting entries, sorted earliest deadline first.
+  const waitingCodes = useMemo(() => {
+    const codeList = codes.data ?? []
+    const byId = new Map(codeList.map((item) => [item.id, item]))
+    const byRaw = new Map(codeList.map((item) => [item.code, item]))
+    const matched = new Map<string, StudyCodeOut>()
+    for (const entry of waiting) {
+      const found =
+        (entry.invite_code_id ? byId.get(entry.invite_code_id) : undefined) ??
+        (entry.code ? byRaw.get(entry.code) : undefined)
+      if (found) {
+        matched.set(found.id, found)
+      }
+    }
+    return [...matched.values()].sort((a, b) => a.expires_at.localeCompare(b.expires_at))
+  }, [codes.data, waiting])
+
+  const singleWaitingCode = waitingCodes.length === 1 ? waitingCodes[0] : null
+  const pendingDecision = approve.isPending || decline.isPending
+
+  function submitDecision() {
+    if (!confirming || !write.writable) return
+    const targetId = confirming.entry.participant_id
+    if (confirming.mode === 'approve') {
+      approve.mutate(targetId, { onSuccess: () => setConfirming(null) })
+    } else {
+      decline.mutate(targetId, { onSuccess: () => setConfirming(null) })
+    }
+  }
 
   return (
     <div className="pts-page">
@@ -55,11 +94,32 @@ export default function InviteCodesPage() {
           <h1 className="page-title">{t('tabs.codes')}</h1>
           <p className="sub pts-lead">{t('codes.subtitle')}</p>
         </div>
-        <Link className="btn btn-p" to={`${base}/codigos/novo`}>
-          <PlusIcon />
-          {t('action.newPosterCode')}
-        </Link>
+        {write.writable ? (
+          <Link className="btn btn-p" to={`${base}/codigos/novo`}>
+            <PlusIcon />
+            {t('action.newPosterCode')}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled
+            title={blockedMessage || undefined}
+          >
+            <PlusIcon />
+            {t('action.newPosterCode')}
+          </button>
+        )}
       </header>
+
+      {blockedMessage ? (
+        <div className="pts-warning-box" role="status">
+          <AlertTriangleIcon />
+          <div>
+            <strong>{blockedMessage}</strong>
+          </div>
+        </div>
+      ) : null}
 
       <ParticipantsTabs studyId={studyId} waitingCount={waiting.length} />
 
@@ -70,8 +130,8 @@ export default function InviteCodesPage() {
               {t('codes.waitingTitle', { count: waiting.length })}
             </h2>
             <p className="sub">
-              {waitingCode
-                ? t('codes.waitingSub', { code: waitingCode })
+              {singleWaitingCode
+                ? t('codes.waitingSub', { code: singleWaitingCode.name })
                 : t('codes.waitingSubCount')}
             </p>
           </div>
@@ -92,6 +152,10 @@ export default function InviteCodesPage() {
             {waiting.map((entry) => {
               const approving = approve.isPending && approve.variables === entry.participant_id
               const declining = decline.isPending && decline.variables === entry.participant_id
+              const codeName =
+                (entry.invite_code_id
+                  ? codes.data?.find((item) => item.id === entry.invite_code_id)?.name
+                  : undefined) ?? entry.code
               return (
                 <li key={entry.participant_id}>
                   <span className="pts-waiting-number">{entry.order}</span>
@@ -99,23 +163,31 @@ export default function InviteCodesPage() {
                     <strong>{t('codes.waitingPerson', { order: entry.order })}</strong>
                     <span>
                       {t('codes.enteredAt', { when: formatDateTime(entry.entered_at) })}{' '}
-                      {entry.code ? t('codes.enteredWith', { code: entry.code }) : null}
+                      {codeName ? t('codes.enteredWith', { code: codeName }) : null}
                     </span>
                   </div>
                   <div className="pts-waiting-actions">
                     <button
                       type="button"
                       className="btn btn-sm btn-d"
-                      disabled={declining || approving}
-                      onClick={() => decline.mutate(entry.participant_id)}
+                      disabled={!write.writable || declining || approving}
+                      onClick={() => {
+                        approve.reset()
+                        decline.reset()
+                        setConfirming({ mode: 'decline', entry })
+                      }}
                     >
                       {t('action.decline')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-p"
-                      disabled={declining || approving}
-                      onClick={() => approve.mutate(entry.participant_id)}
+                      disabled={!write.writable || declining || approving}
+                      onClick={() => {
+                        approve.reset()
+                        decline.reset()
+                        setConfirming({ mode: 'approve', entry })
+                      }}
                     >
                       <CheckIcon /> {t('action.approve')}
                     </button>
@@ -128,7 +200,9 @@ export default function InviteCodesPage() {
           <p className="pts-empty">{t('codes.waitingEmpty')}</p>
         )}
 
-        {actionError ? <p className="pts-error">{t(errorKey(actionError))}</p> : null}
+        {actionError && !confirming ? (
+          <p className="pts-error">{t(errorKey(actionError))}</p>
+        ) : null}
 
         <p className="pts-help pts-waiting-privacy">
           <ShieldCheckIcon />
@@ -140,12 +214,29 @@ export default function InviteCodesPage() {
             <CalendarIcon />
             <div>
               <strong>
-                {matchingCode
+                {singleWaitingCode
                   ? t('codes.waitingDeadlineTitleCode', {
-                      date: formatDate(matchingCode.expires_at),
+                      name: singleWaitingCode.name,
+                      date: formatDate(singleWaitingCode.expires_at),
                     })
-                  : t('codes.waitingDeadlineTitle')}
+                  : waitingCodes.length > 1
+                    ? t('codes.waitingDeadlineTitleCodes', {
+                        date: formatDate(waitingCodes[0].expires_at),
+                      })
+                    : t('codes.waitingDeadlineTitle')}
               </strong>
+              {waitingCodes.length > 1 ? (
+                <ul className="pts-deadline-list">
+                  {waitingCodes.map((code) => (
+                    <li key={code.id}>
+                      {t('codes.waitingDeadlineItem', {
+                        name: code.name,
+                        date: formatDate(code.expires_at),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <p>{t('codes.waitingDeadlineBodyPlain')}</p>
             </div>
           </div>
@@ -176,7 +267,13 @@ export default function InviteCodesPage() {
         ) : codes.data && codes.data.length > 0 ? (
           <div className="pts-code-grid">
             {codes.data.map((code) => (
-              <StudyCodeCard key={code.id} studyId={studyId} code={code} onEdit={setEditing} />
+              <StudyCodeCard
+                key={code.id}
+                studyId={studyId}
+                code={code}
+                writable={write.writable}
+                onEdit={setEditing}
+              />
             ))}
           </div>
         ) : (
@@ -244,6 +341,57 @@ export default function InviteCodesPage() {
           code={editing}
           onClose={() => setEditing(null)}
         />
+      ) : null}
+
+      {confirming ? (
+        <Modal
+          title={
+            confirming.mode === 'approve'
+              ? t('codes.approveConfirmTitle')
+              : t('codes.declineConfirmTitle')
+          }
+          closeLabel={t('action.close')}
+          onClose={() => {
+            if (!pendingDecision) setConfirming(null)
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={pendingDecision}
+                onClick={() => setConfirming(null)}
+              >
+                {t('action.cancel')}
+              </button>
+              <button
+                type="button"
+                className={confirming.mode === 'approve' ? 'btn btn-p' : 'btn btn-d'}
+                disabled={pendingDecision}
+                onClick={submitDecision}
+              >
+                {confirming.mode === 'approve' ? t('action.approve') : t('action.decline')}
+              </button>
+            </>
+          }
+        >
+          <p className="sub">
+            {t(
+              confirming.mode === 'approve'
+                ? 'codes.approveConfirmBody'
+                : 'codes.declineConfirmBody',
+              {
+                person: t('codes.waitingPerson', { order: confirming.entry.order }),
+                when: formatDateTime(confirming.entry.entered_at),
+              },
+            )}
+          </p>
+          {actionError ? (
+            <p className="pts-error" role="alert">
+              {t(errorKey(actionError))}
+            </p>
+          ) : null}
+        </Modal>
       ) : null}
     </div>
   )

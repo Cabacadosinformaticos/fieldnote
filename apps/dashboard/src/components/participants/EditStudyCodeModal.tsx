@@ -131,6 +131,14 @@ export default function EditStudyCodeModal({
             <div className="pts-switch-row">
               <div>
                 <span className="pts-label">{t('newCode.approval')}</span>
+                <span className="pts-help">{t('newCode.approvalHelp')}</span>
+                {!approvalOn ? (
+                  <span className="pts-help is-warning" role="alert">
+                    {limitOn
+                      ? t('newCode.approvalOffWarning')
+                      : t('newCode.approvalOffNoLimitWarning')}
+                  </span>
+                ) : null}
               </div>
               <Switch checked={approvalOn} onChange={setApprovalOn} label={t('newCode.approval')} />
             </div>

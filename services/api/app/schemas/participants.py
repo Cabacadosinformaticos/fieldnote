@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, time
+from datetime import date, datetime, time
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -8,9 +8,15 @@ from app.models.enums import Locale, ParticipantStatus
 
 
 class ParticipantCreate(BaseModel):
-    alias: str = Field(min_length=1, max_length=80)
+    alias: str | None = Field(default=None, min_length=1, max_length=80)
     name: str | None = Field(default=None, max_length=200)
     email: str | None = Field(default=None, max_length=320)
+
+
+class RecentAdherenceDay(BaseModel):
+    date: date
+    answered: int
+    sent: int
 
 
 class PersonalInviteCodeOut(BaseModel):
@@ -37,9 +43,11 @@ class ParticipantOut(BaseModel):
     erasure_due_at: datetime | None
     entry_route: str | None
     consented_at: datetime | None = None
+    consent_version: str | None = None
     locale: Locale | None = None
     availability_summary: AvailabilitySummaryOut | None = None
     last_entry_at: datetime | None = None
+    adherence_recent: list[RecentAdherenceDay] = Field(default_factory=list)
     # Set only while the person has not accepted the invitation yet (UC10 postcondition).
     invite_state: Literal["unused", "expired"] | None = None
 

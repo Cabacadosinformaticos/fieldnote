@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import '../../styles/participants.css'
 import { Link, useParams } from 'react-router-dom'
+import { useActivities, type CaptureType } from '../../api/activities'
+import { poolConcelhos, poolFreguesias } from '../../api/concelhos'
 import {
   hasPoolCriteria,
   ParticipantsApiError,
+  useParticipants,
   usePoolCount,
   useSendPoolInvitations,
   useStudy,
@@ -11,57 +14,44 @@ import {
   type PoolCriteria,
 } from '../../api/participants'
 import { todayInTimezone } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import {
   ageOptions,
-  emailDisplayName,
   formatDate,
   genderOptions,
+  joinPtList,
   languageOptions,
+  memberDisplayName,
   occupationOptions,
+  plural,
   transportOptions,
 } from '../../components/participants/format'
 import ParticipantsTabs from '../../components/participants/ParticipantsTabs'
 import SendInvitationsDialog from '../../components/participants/SendInvitationsDialog'
 import {
+  AlertTriangleIcon,
   CalendarIcon,
   ChevronDownIcon,
   ClockIcon,
+  CloseIcon,
   InfoIcon,
-  PlusIcon,
   ShieldCheckIcon,
   TicketIcon,
   UserPlusIcon,
   UsersIcon,
 } from '../../components/participants/icons'
 import { LogoMark } from '../../components/icons'
-import { errorKey, t } from '../../i18n/participants'
-
-interface Option {
-  id: string
-  label: string
-}
+import { errorKey, t, type ParticipantsKey } from '../../i18n/participants'
 
 type AgeBand = NonNullable<PoolCriteria['age_band']>
 type Occupation = NonNullable<PoolCriteria['occupation']>
 
-const initialCounties: Option[] = [
-  { id: 'Lisboa', label: 'Lisboa' },
-  { id: 'Amadora', label: 'Amadora' },
-  { id: 'Odivelas', label: 'Odivelas' },
-]
-
-const extraCounties: Option[] = [
-  { id: 'Setúbal', label: 'Setúbal' },
-  { id: 'Sintra', label: 'Sintra' },
-  { id: 'Loures', label: 'Loures' },
-]
-
 const situations = occupationOptions
 const ages = ageOptions
 
-type OtherKey = 'gender' | 'transport' | 'language' | 'freguesia'
+type SelectFieldKey = 'gender' | 'transport' | 'language'
 
-const otherFields: { key: OtherKey; label: string; options: { value: string; label: string }[] }[] = [
+const selectFields: { key: SelectFieldKey; label: string; options: { value: string; label: string }[] }[] = [
   {
     key: 'gender',
     label: 'Género',
@@ -77,33 +67,78 @@ const otherFields: { key: OtherKey; label: string; options: { value: string; lab
     label: 'Línguas',
     options: languageOptions,
   },
-  {
-    key: 'freguesia',
-    label: 'Freguesia',
-    options: [
-      { value: '', label: 'Qualquer' },
-      { value: 'Estrela', label: 'Estrela' },
-      { value: 'Misericórdia', label: 'Misericórdia' },
-      { value: 'Ajuda', label: 'Ajuda' },
-    ],
-  },
 ]
 
-const initialOther: Record<OtherKey, string> = {
-  gender: '',
-  transport: '',
-  language: '',
-  freguesia: '',
+const entryTypeKeys: Record<CaptureType, ParticipantsKey> = {
+  photo: 'recruit.entryType.photo',
+  text: 'recruit.entryType.text',
+  audio: 'recruit.entryType.audio',
+  video: 'recruit.entryType.video',
+  scale: 'recruit.entryType.scale',
+  choice: 'recruit.entryType.choice',
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
 }
 
 export default function RecruitPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
-  const [counties, setCounties] = useState(initialCounties)
   const [county, setCounty] = useState<string | null>(null)
+  const [countySearch, setCountySearch] = useState('')
+  const [countyOpen, setCountyOpen] = useState(false)
+  const [countyHighlight, setCountyHighlight] = useState(0)
   const [situation, setSituation] = useState<Occupation | null>(null)
   const [age, setAge] = useState<AgeBand | null>(null)
-  const [other, setOther] = useState(initialOther)
+  const [other, setOther] = useState<Record<SelectFieldKey, string>>({
+    gender: '',
+    transport: '',
+    language: '',
+  })
+  const [freguesiaInput, setFreguesiaInput] = useState('')
+  const [freguesiaFilter, setFreguesiaFilter] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
+
+  const countyWrapRef = useRef<HTMLDivElement>(null)
+  const listboxId = useId()
+  const freguesiaListId = useId()
+
+  // Debounce free-text freguesia input so typing does not fire a count request per keystroke.
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setFreguesiaFilter(freguesiaInput.trim())
+    }, 250)
+    return () => window.clearTimeout(handle)
+  }, [freguesiaInput])
+
+  useEffect(() => {
+    if (!countyOpen) return
+    const onPointerDown = (event: MouseEvent) => {
+      if (countyWrapRef.current && !countyWrapRef.current.contains(event.target as Node)) {
+        setCountyOpen(false)
+        setCountySearch('')
+      }
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    return () => window.removeEventListener('mousedown', onPointerDown)
+  }, [countyOpen])
+
+  const filteredConcelhos = useMemo(() => {
+    const term = normalizeSearch(countySearch)
+    if (!term) return poolConcelhos
+    return poolConcelhos.filter((name) => normalizeSearch(name).includes(term))
+  }, [countySearch])
+
+  const freguesiaSuggestions = useMemo(() => {
+    if (county && poolFreguesias[county]) {
+      return poolFreguesias[county]
+    }
+    return Object.values(poolFreguesias).flat()
+  }, [county])
 
   const criteria: PoolCriteria = useMemo(
     () => ({
@@ -113,21 +148,30 @@ export default function RecruitPage() {
       gender: (other.gender || null) as PoolCriteria['gender'],
       usual_transport: (other.transport || null) as PoolCriteria['usual_transport'],
       language: (other.language || null) as PoolCriteria['language'],
-      freguesia: other.freguesia || null,
+      freguesia: freguesiaFilter || null,
     }),
-    [county, situation, age, other],
+    [county, situation, age, other, freguesiaFilter],
   )
   const hasCriteria = hasPoolCriteria(criteria)
 
-  const countQuery = usePoolCount(studyId, criteria)
-  const send = useSendPoolInvitations(studyId)
   const studyQuery = useStudy(studyId)
+  const activitiesQuery = useActivities(studyId)
+  const participantsQuery = useParticipants(studyId)
   const membersQuery = useStudyMembers(studyId)
+  const write = useStudyWritable(studyId, 'member')
+
   const study = studyQuery.data
+  const studyStatus = study?.status
+  const studyClosed = studyStatus === 'closed'
+  const studyDraft = studyStatus === 'draft'
+  const studyRunning = studyStatus === 'running'
+  const canCountPool = studyDraft || studyRunning
+
+  const countQuery = usePoolCount(studyId, criteria, canCountPool)
+  const send = useSendPoolInvitations(studyId)
+
   const teamLabel =
-    (membersQuery.data ?? [])
-      .map((member) => emailDisplayName(member.email))
-      .join(', ') || '–'
+    (membersQuery.data ?? []).map((member) => memberDisplayName(member)).join(', ') || '–'
   const datesLabel =
     study?.starts_on || study?.ends_on
       ? t('poster.dateRange', {
@@ -137,19 +181,69 @@ export default function RecruitPage() {
       : '–'
   const count = countQuery.data?.count ?? null
   const known = typeof count === 'number'
-  const bar = typeof count === 'number' ? Math.min(100, (count / 50) * 100) : 0
-  const sendError =
-    send.error instanceof ParticipantsApiError ? send.error.code : null
-  const today = todayInTimezone(study?.timezone ?? 'Europe/Lisbon')
-  const studyEnded = Boolean(study?.ends_on && today > study.ends_on)
-  const studyNotStarted = Boolean(study?.starts_on && today < study.starts_on)
-  const studyRunning = Boolean(
-    study?.starts_on && today >= study.starts_on && !studyEnded,
-  )
+  const meterMax = known && count > 50 ? Math.ceil(count / 50) * 50 : 50
+  const bar = known ? Math.min(100, (count / meterMax) * 100) : 0
+  const markerLeft = (5 / meterMax) * 100
+  const sendError = send.error instanceof ParticipantsApiError ? send.error.code : null
 
-  const toggleCounty = (id: string) => {
+  const today = todayInTimezone(study?.timezone ?? 'Europe/Lisbon')
+  const endDatePassed = Boolean(study?.ends_on && today > study.ends_on)
+  const studyNotStarted = Boolean(study?.starts_on && today < study.starts_on)
+
+  const activities = useMemo(() => activitiesQuery.data ?? [], [activitiesQuery.data])
+  const minutesPerDay = activities.reduce(
+    (total, activity) => total + activity.expected_minutes * activity.prompts_per_day,
+    0,
+  )
+  const entriesPreviewText = useMemo(() => {
+    if (activities.length === 0) {
+      return t('recruit.entriesEmpty')
+    }
+    const seenTypes: CaptureType[] = []
+    for (const activity of activities) {
+      for (const kind of activity.entry_types) {
+        if (kind in entryTypeKeys && !seenTypes.includes(kind as CaptureType)) {
+          seenTypes.push(kind as CaptureType)
+        }
+      }
+    }
+    const typesText = joinPtList(seenTypes.map((kind) => t(entryTypeKeys[kind])))
+    const withLocation = activities.filter((activity) => activity.capture_location).length
+    const locationText =
+      withLocation === 0
+        ? t('recruit.locationNone')
+        : withLocation === activities.length
+          ? t('recruit.locationAll')
+          : t('recruit.locationSome')
+    return t('recruit.entriesSummary', {
+      types: typesText || t('recruit.entryType.text'),
+      location: locationText,
+    })
+  }, [activities])
+
+  const participantCount = participantsQuery.data?.length ?? 0
+  const blockedMessage =
+    !write.isLoading && !write.writable && write.reason !== 'closed'
+      ? studyWriteReasonMessage(write.reason)
+      : ''
+
+  const meterAriaLabel = studyClosed
+    ? t('recruit.closedTitle')
+    : !hasCriteria
+      ? t('recruit.noCriteriaTitle')
+      : countQuery.isLoading
+        ? t('recruit.counting')
+        : known
+          ? count === 1
+            ? t('recruit.matchOne')
+            : t('recruit.match', { count })
+          : t('recruit.matchUnderAria')
+
+  const selectCounty = (value: string | null) => {
     send.reset()
-    setCounty((current) => (current === id ? null : id))
+    setCounty(value)
+    setCountySearch('')
+    setCountyOpen(false)
   }
 
   const toggleSituation = (id: Occupation) => {
@@ -162,10 +256,12 @@ export default function RecruitPage() {
     setAge((current) => (current === id ? null : id))
   }
 
-  const changeOther = (key: OtherKey, value: string) => {
+  const changeOther = (key: SelectFieldKey, value: string) => {
     send.reset()
     setOther((current) => ({ ...current, [key]: value }))
   }
+
+  const comboOptions: (string | null)[] = [null, ...filteredConcelhos]
 
   return (
     <div className="pts-page">
@@ -177,6 +273,15 @@ export default function RecruitPage() {
       </header>
 
       <ParticipantsTabs studyId={studyId} />
+
+      {blockedMessage ? (
+        <div className="pts-warning-box" role="status">
+          <AlertTriangleIcon />
+          <div>
+            <strong>{blockedMessage}</strong>
+          </div>
+        </div>
+      ) : null}
 
       <div className="recruit-layout">
         <div className="recruit-main">
@@ -192,30 +297,120 @@ export default function RecruitPage() {
 
             <div className="pts-chip-group">
               <div className="pts-chip-head">
-                <span className="pts-label">{t('recruit.county')}</span>
+                <label className="pts-label" htmlFor="recruit-county-input">
+                  {t('recruit.county')}
+                </label>
                 <small>{t('recruit.countyHint')}</small>
               </div>
-              <div className="pts-chips">
-                {counties.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={county === item.id ? 'pts-chip is-selected' : 'pts-chip'}
-                    aria-pressed={county === item.id}
-                    onClick={() => toggleCounty(item.id)}
+              <div className="pts-combobox" ref={countyWrapRef}>
+                <div className="pts-combobox-input-wrap">
+                  <input
+                    id="recruit-county-input"
+                    type="text"
+                    className="pts-input"
+                    role="combobox"
+                    aria-expanded={countyOpen}
+                    aria-controls={listboxId}
+                    aria-autocomplete="list"
+                    placeholder={t('recruit.countyPlaceholder')}
+                    value={countyOpen ? countySearch : (county ?? '')}
+                    onFocus={() => {
+                      setCountyOpen(true)
+                      setCountyHighlight(0)
+                    }}
+                    onChange={(event) => {
+                      setCountySearch(event.target.value)
+                      setCountyOpen(true)
+                      setCountyHighlight(0)
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault()
+                        setCountyOpen(true)
+                        setCountyHighlight((current) =>
+                          Math.min(current + 1, Math.max(0, comboOptions.length - 1)),
+                        )
+                      } else if (event.key === 'ArrowUp') {
+                        event.preventDefault()
+                        setCountyOpen(true)
+                        setCountyHighlight((current) => Math.max(0, current - 1))
+                      } else if (event.key === 'Enter' && countyOpen) {
+                        event.preventDefault()
+                        const picked = comboOptions[countyHighlight]
+                        if (picked !== undefined) {
+                          selectCounty(picked)
+                        }
+                      } else if (event.key === 'Escape' && countyOpen) {
+                        event.preventDefault()
+                        setCountyOpen(false)
+                        setCountySearch('')
+                      }
+                    }}
+                  />
+                  {county ? (
+                    <button
+                      type="button"
+                      className="pts-combobox-clear"
+                      aria-label={t('recruit.clearCounty')}
+                      onClick={() => selectCounty(null)}
+                    >
+                      <CloseIcon />
+                    </button>
+                  ) : (
+                    <span className="pts-combobox-chevron" aria-hidden="true">
+                      <ChevronDownIcon />
+                    </span>
+                  )}
+                </div>
+
+                {countyOpen ? (
+                  <ul
+                    id={listboxId}
+                    className="pts-combobox-list"
+                    role="listbox"
+                    aria-label={t('recruit.county')}
                   >
-                    {item.label}
-                  </button>
-                ))}
-                {counties.length === initialCounties.length ? (
-                  <button
-                    type="button"
-                    className="pts-chip is-dashed"
-                    onClick={() => setCounties([...counties, ...extraCounties])}
-                  >
-                    <PlusIcon />
-                    {t('action.addCounty')}
-                  </button>
+                    <li
+                      role="option"
+                      aria-selected={county === null}
+                      className={
+                        countyHighlight === 0
+                          ? 'pts-combobox-option is-highlighted'
+                          : county === null
+                            ? 'pts-combobox-option is-selected'
+                            : 'pts-combobox-option'
+                      }
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        selectCounty(null)
+                      }}
+                    >
+                      {t('recruit.anyOption')}
+                    </li>
+                    {filteredConcelhos.length === 0 ? (
+                      <li className="pts-combobox-empty">{t('recruit.countyEmpty')}</li>
+                    ) : (
+                      filteredConcelhos.map((name, idx) => {
+                        const optionIndex = idx + 1
+                        const selected = county === name
+                        const highlighted = countyHighlight === optionIndex
+                        return (
+                          <li
+                            key={name}
+                            role="option"
+                            aria-selected={selected}
+                            className={`pts-combobox-option${selected ? ' is-selected' : ''}${highlighted ? ' is-highlighted' : ''}`}
+                            onMouseDown={(event) => {
+                              event.preventDefault()
+                              selectCounty(name)
+                            }}
+                          >
+                            {name}
+                          </li>
+                        )
+                      })
+                    )}
+                  </ul>
                 ) : null}
               </div>
             </div>
@@ -264,7 +459,7 @@ export default function RecruitPage() {
                 <small>{t('recruit.otherHint')}</small>
               </div>
               <div className="pts-other-list">
-                {otherFields.map((field) => (
+                {selectFields.map((field) => (
                   <label className="pts-other-row" key={field.key}>
                     <span>{field.label}</span>
                     <span className="pts-select-wrap">
@@ -282,6 +477,28 @@ export default function RecruitPage() {
                     </span>
                   </label>
                 ))}
+                <label className="pts-other-row">
+                  <span>Freguesia</span>
+                  <span className="pts-other-input-wrap">
+                    <input
+                      type="text"
+                      className="pts-other-input"
+                      maxLength={120}
+                      list={freguesiaListId}
+                      placeholder={t('recruit.anyOption')}
+                      value={freguesiaInput}
+                      onChange={(event) => {
+                        send.reset()
+                        setFreguesiaInput(event.target.value)
+                      }}
+                    />
+                    <datalist id={freguesiaListId}>
+                      {freguesiaSuggestions.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </span>
+                </label>
               </div>
               <p className="pts-help">{t('recruit.otherHelp')}</p>
             </div>
@@ -332,8 +549,18 @@ export default function RecruitPage() {
                       </dd>
                     </div>
                     <div>
+                      <dt>{t('recruit.duration')}</dt>
+                      <dd>
+                        {minutesPerDay > 0
+                          ? minutesPerDay === 1
+                            ? t('recruit.durationMinutesOne')
+                            : t('recruit.durationMinutes', { count: minutesPerDay })
+                          : t('table.dash')}
+                      </dd>
+                    </div>
+                    <div>
                       <dt>{t('recruit.entries')}</dt>
-                      <dd>{t('recruit.entriesValue')}</dd>
+                      <dd>{entriesPreviewText}</dd>
                     </div>
                   </dl>
                   <p className="recruit-why">
@@ -361,9 +588,11 @@ export default function RecruitPage() {
             </div>
 
             <div className="recruit-big-row">
-              {!hasCriteria ? (
+              {studyClosed ? (
+                <strong className="recruit-big is-small">{t('recruit.closedTitle')}</strong>
+              ) : !hasCriteria ? (
                 <strong className="recruit-big is-small">{t('recruit.noCriteriaTitle')}</strong>
-              ) : countQuery.isLoading ? (
+              ) : countQuery.isLoading || !canCountPool ? (
                 <strong className="recruit-big is-small">{t('recruit.counting')}</strong>
               ) : (
                 <>
@@ -375,40 +604,35 @@ export default function RecruitPage() {
               )}
             </div>
 
-            <div
-              className="recruit-meter"
-              role="img"
-              aria-label={t('recruit.match', { count: hasCriteria ? count ?? 0 : 0 })}
-            >
+            <div className="recruit-meter" role="img" aria-label={meterAriaLabel}>
               <span
                 className="recruit-meter-fill"
-                style={{ width: `${hasCriteria ? bar : 0}%` }}
+                style={{ width: `${hasCriteria && !studyClosed ? bar : 0}%` }}
               />
-              <i className="recruit-meter-marker" />
+              <i className="recruit-meter-marker" style={{ left: `${markerLeft}%` }} />
             </div>
             <div className="recruit-meter-labels">
               <span>0</span>
               <span className="recruit-minimum-label">{t('recruit.minimum')}</span>
-              <span>50</span>
+              <span>{meterMax}</span>
             </div>
 
-            {!hasCriteria ? (
+            {studyClosed ? (
+              <div className="recruit-status is-idle">
+                <InfoIcon />
+                <span>{t('recruit.closedCountNote')}</span>
+              </div>
+            ) : !hasCriteria ? (
               <div className="recruit-status is-idle">
                 <InfoIcon />
                 <span>{t('recruit.noCriteria')}</span>
               </div>
             ) : countQuery.isError ? (
               <p className="pts-error">{t('recruit.countError')}</p>
-            ) : (
+            ) : countQuery.isLoading || !canCountPool ? null : (
               <div className={known ? 'recruit-status is-ok' : 'recruit-status is-warning'}>
                 {known ? <ShieldCheckIcon /> : <InfoIcon />}
-                <span>
-                  {known
-                    ? studyEnded
-                      ? t('recruit.aboveMinimumEnded')
-                      : t('recruit.aboveMinimum')
-                    : t('recruit.belowMinimumShort')}
-                </span>
+                <span>{known ? t('recruit.aboveMinimum') : t('recruit.belowMinimumShort')}</span>
               </div>
             )}
             <p className="pts-help">{t('recruit.belowMinimum')}</p>
@@ -426,29 +650,55 @@ export default function RecruitPage() {
               <li>
                 <CalendarIcon />
                 <span>
-                  {studyEnded
-                    ? t('recruit.sendBulletEnded', { date: formatDate(study?.ends_on) })
-                    : studyRunning
-                      ? study?.ends_on
-                        ? t('recruit.sendBulletRunning', { date: formatDate(study.ends_on) })
-                        : t('recruit.sendBulletRunningNoDate')
-                      : studyNotStarted
+                  {studyClosed
+                    ? study?.ends_on
+                      ? t('recruit.sendBulletEnded', { date: formatDate(study.ends_on) })
+                      : t('recruit.sendBulletEndedNoDate')
+                    : studyDraft
+                      ? study?.starts_on
+                        ? t('recruit.sendBullet2', { date: formatDate(study.starts_on) })
+                        : t('recruit.sendBullet2NoDate')
+                      : studyRunning && studyNotStarted
                         ? t('recruit.sendBullet2', { date: formatDate(study?.starts_on) })
-                        : t('recruit.sendBullet2NoDate')}
+                        : study?.ends_on && !endDatePassed
+                          ? t('recruit.sendBulletRunning', { date: formatDate(study.ends_on) })
+                          : t('recruit.sendBulletRunningNoDate')}
                 </span>
               </li>
               <li>
                 <UsersIcon />
-                <span>{t('recruit.sendBullet3')}</span>
+                <span>
+                  {participantCount > 0
+                    ? t('recruit.sendBulletParticipants', {
+                        count: plural(
+                          participantCount,
+                          t('recruit.participantOne'),
+                          t('recruit.participantMany', { count: participantCount }),
+                        ),
+                      })
+                    : t('recruit.sendBullet3')}
+                </span>
               </li>
             </ul>
-            {studyEnded ? (
+
+            {!studyClosed && endDatePassed && study?.ends_on ? (
+              <p className="pts-help is-warning">
+                {t(
+                  studyDraft ? 'recruit.endDatePassedDraft' : 'recruit.endDatePassedRunning',
+                  { date: formatDate(study.ends_on) },
+                )}
+              </p>
+            ) : null}
+
+            {studyClosed ? (
               <p className="pts-help">{t('recruit.sendEndedBlocked')}</p>
             ) : (
               <button
                 type="button"
                 className="btn btn-p recruit-send"
-                disabled={!hasCriteria || !known || send.isPending || send.isSuccess}
+                disabled={
+                  !write.writable || !hasCriteria || !known || send.isPending || send.isSuccess
+                }
                 onClick={() => setConfirmOpen(true)}
               >
                 <UserPlusIcon />
@@ -493,7 +743,7 @@ export default function RecruitPage() {
         </aside>
       </div>
 
-      {confirmOpen && hasCriteria && known ? (
+      {confirmOpen && hasCriteria && known && !studyClosed ? (
         <SendInvitationsDialog
           count={count}
           criteria={criteria}

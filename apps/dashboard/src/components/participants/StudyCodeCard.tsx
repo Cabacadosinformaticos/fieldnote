@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import '../../styles/activities.css'
 import {
   ParticipantsApiError,
   useRegenerateStudyCode,
@@ -7,7 +8,8 @@ import {
   type StudyCodeOut,
 } from '../../api/participants'
 import { errorKey, t, type ParticipantsKey } from '../../i18n/participants'
-import { formatDate, formatDateTime } from './format'
+import Modal from '../activities/Modal'
+import { formatDate, formatDateTime, studyCodeActions } from './format'
 import { CheckIcon, CopyIcon, PrinterIcon } from './icons'
 import QrCode from './QrCode'
 
@@ -19,7 +21,7 @@ function stateLabel(code: StudyCodeOut): { key: ParticipantsKey; tone: string; o
     return { key: 'codes.stateEnded', tone: 'ne', off: true }
   }
   if (code.state === 'limit_reached') {
-    return { key: 'codes.stateLimit', tone: 'ne', off: true }
+    return { key: 'codes.stateLimit', tone: 'wa', off: true }
   }
   return { key: 'codes.active', tone: 'ok', off: false }
 }
@@ -37,16 +39,22 @@ function countPart(count: number, one: ParticipantsKey, many: ParticipantsKey): 
 export default function StudyCodeCard({
   studyId,
   code,
+  writable = true,
   onEdit,
 }: {
   studyId: string
   code: StudyCodeOut
+  writable?: boolean
   onEdit: (code: StudyCodeOut) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
   const update = useUpdateStudyCode(studyId)
   const regenerate = useRegenerateStudyCode(studyId)
+  const effectiveState = !code.active ? 'off' : code.state
   const state = stateLabel(code)
+  const actions = studyCodeActions(effectiveState)
   const error =
     update.error instanceof ParticipantsApiError
       ? update.error.code
@@ -54,25 +62,39 @@ export default function StudyCodeCard({
         ? regenerate.error.code
         : null
 
+  const clearCopyTimer = useCallback(() => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = null
+    }
+  }, [])
+
+  useEffect(() => clearCopyTimer, [clearCopyTimer])
+
   const copy = () => {
     if (!navigator.clipboard) return
     navigator.clipboard
       .writeText(code.code)
-      .then(() => setCopied(true))
+      .then(() => {
+        setCopied(true)
+        clearCopyTimer()
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopied(false)
+          copyTimerRef.current = null
+        }, 2000)
+      })
       .catch(() => setCopied(false))
   }
 
   const toggle = () => {
+    if (!writable || !actions.toggle) return
     update.mutate({
       codeId: code.id,
       payload: { active: !code.active },
     })
   }
 
-  const regenerateCode = () => {
-    if (!window.confirm(t('codes.regenerateConfirm'))) return
-    regenerate.mutate(code.id)
-  }
+  const hasActions = actions.toggle || actions.edit || actions.regenerate || actions.poster
 
   return (
     <article className={state.off ? 'card pts-code-card is-off' : 'card pts-code-card'}>
@@ -98,9 +120,7 @@ export default function StudyCodeCard({
           <div>
             <dt>{t('codes.uses')}</dt>
             <dd>
-              <strong>
-                {t(usesLabel(code), { count: code.uses })}
-              </strong>
+              <strong>{t(usesLabel(code), { count: code.uses })}</strong>
               <small>
                 {t('codes.usesCounts', {
                   approved: countPart(
@@ -162,9 +182,7 @@ export default function StudyCodeCard({
           <div>
             <dt>{t('codes.account')}</dt>
             <dd>
-              <strong>
-                {code.requires_account ? t('codes.accountYes') : t('codes.accountNo')}
-              </strong>
+              <strong>{code.requires_account ? t('codes.accountYes') : t('codes.accountNo')}</strong>
             </dd>
           </div>
         </dl>
@@ -172,34 +190,91 @@ export default function StudyCodeCard({
 
       {error ? <p className="pts-error">{t(errorKey(error))}</p> : null}
 
-      <footer className="pts-code-foot">
-        <button
-          type="button"
-          className={code.active ? 'btn btn-sm btn-d' : 'btn btn-sm'}
-          disabled={update.isPending}
-          onClick={toggle}
+      {hasActions ? (
+        <footer className="pts-code-foot">
+          {actions.toggle ? (
+            <button
+              type="button"
+              className={code.active ? 'btn btn-sm btn-d' : 'btn btn-sm'}
+              disabled={!writable || update.isPending}
+              onClick={toggle}
+            >
+              {code.active ? t('action.turnOff') : t('action.turnOn')}
+            </button>
+          ) : null}
+          {actions.edit ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!writable}
+              onClick={() => onEdit(code)}
+            >
+              {t('codes.edit')}
+            </button>
+          ) : null}
+          {actions.regenerate ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!writable || regenerate.isPending}
+              onClick={() => setConfirmRegenerate(true)}
+            >
+              {t('action.newCode')}
+            </button>
+          ) : null}
+          {actions.poster ? (
+            <Link
+              className="btn btn-sm btn-dk"
+              to={`/estudos/${studyId}/participantes/codigos/cartaz?code=${code.id}`}
+            >
+              <PrinterIcon />
+              {t('action.seePrintPoster')}
+            </Link>
+          ) : null}
+        </footer>
+      ) : (
+        <footer className="pts-code-foot">
+          <p className="pts-help">{t('codes.endedNote')}</p>
+        </footer>
+      )}
+
+      {confirmRegenerate ? (
+        <Modal
+          title={t('codes.regenerateConfirmTitle')}
+          closeLabel={t('action.close')}
+          onClose={() => {
+            if (!regenerate.isPending) {
+              setConfirmRegenerate(false)
+            }
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                disabled={regenerate.isPending}
+                onClick={() => setConfirmRegenerate(false)}
+              >
+                {t('action.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-d"
+                disabled={regenerate.isPending}
+                onClick={() =>
+                  regenerate.mutate(code.id, {
+                    onSuccess: () => setConfirmRegenerate(false),
+                  })
+                }
+              >
+                {t('action.newCode')}
+              </button>
+            </>
+          }
         >
-          {code.active ? t('action.turnOff') : t('action.turnOn')}
-        </button>
-        <button type="button" className="btn btn-sm" onClick={() => onEdit(code)}>
-          {t('codes.edit')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={regenerate.isPending}
-          onClick={regenerateCode}
-        >
-          {t('action.newCode')}
-        </button>
-        <Link
-          className="btn btn-sm btn-dk"
-          to={`/estudos/${studyId}/participantes/codigos/cartaz?code=${code.id}`}
-        >
-          <PrinterIcon />
-          {t('action.seePrintPoster')}
-        </Link>
-      </footer>
+          <p className="sub">{t('codes.regenerateConfirmBody')}</p>
+        </Modal>
+      ) : null}
     </article>
   )
 }
