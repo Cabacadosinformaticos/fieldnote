@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthError, changePassword } from '../../api/auth'
+import { useAuth } from '../../auth/useAuth'
 import { EyeIcon } from '../../components/icons'
 import { t } from '../../i18n'
 import '../../styles/activities.css'
@@ -31,6 +32,8 @@ function errorMessage(error: unknown): string {
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
+  const homePath = user?.role === 'admin' ? '/admin/contas' : '/estudos'
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -55,7 +58,7 @@ export default function ChangePasswordPage() {
     setSubmitting(true)
     try {
       await changePassword(currentPassword, newPassword)
-      navigate('/estudos', { replace: true })
+      navigate(homePath, { replace: true, state: { passwordChanged: true } })
     } catch (caught) {
       setError(errorMessage(caught))
     } finally {

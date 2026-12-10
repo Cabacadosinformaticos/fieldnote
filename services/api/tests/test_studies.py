@@ -568,6 +568,39 @@ def test_roles_change_and_the_last_principal_investigator_is_protected(
     assert changed.json()["role"] == "principal_investigator"
 
 
+def test_two_sequential_removals_cannot_leave_zero_principal_investigators(
+    client: TestClient,
+    session: Session,
+    study: Study,
+    principal: UserAccount,
+    make_user,
+    bearer_headers,
+) -> None:
+    second_pi = make_user(email="second-pi@example.org")
+    _add_member(session, study.id, second_pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+
+    first_remove = client.delete(
+        f"{STUDIES}/{study.id}/members/{second_pi.id}",
+        headers=bearer_headers(principal),
+    )
+    assert first_remove.status_code == 204
+
+    second_remove = client.delete(
+        f"{STUDIES}/{study.id}/members/{principal.id}",
+        headers=bearer_headers(principal),
+    )
+    assert second_remove.status_code == 409
+    assert second_remove.json()["error"]["code"] == "last_principal_investigator"
+
+    second_demote = client.patch(
+        f"{STUDIES}/{study.id}/members/{principal.id}",
+        headers=bearer_headers(principal),
+        json={"role": "co_investigator"},
+    )
+    assert second_demote.status_code == 409
+    assert second_demote.json()["error"]["code"] == "last_principal_investigator"
+
+
 def test_a_member_can_be_removed(
     client: TestClient,
     session: Session,

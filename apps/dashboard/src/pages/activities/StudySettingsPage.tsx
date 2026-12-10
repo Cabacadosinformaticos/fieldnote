@@ -11,7 +11,7 @@ import {
   XIcon,
 } from '../../components/activities/ActivityIcons'
 import Modal from '../../components/activities/Modal'
-import { useActivities } from '../../api/activities'
+import { parseIntegerInRange, useActivities } from '../../api/activities'
 import {
   studiesErrorMessage,
   todayInTimezone,
@@ -26,17 +26,18 @@ import {
   useStudy,
   useStudyConsent,
   useStudyMembers,
-  useStudyOverview,
   useStudyQuestions,
-  useStudyRole,
   useUpdateQuestion,
   useUpdateStudy,
   type QuestionKind,
   type Study,
+  type StudyMember,
   type StudyQuestion,
   type StudyRole,
   type StudyUpdate,
 } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
+import { useAuth } from '../../auth/useAuth'
 import StartChecklist from '../../components/studies/StartChecklist'
 import StudyStatusPill from '../../components/studies/StudyStatusPill'
 import {
@@ -89,6 +90,10 @@ const roleLabels: Record<StudyRole, ActivitiesKey> = {
 
 const avatarTones = ['teal', 'amber', 'violet', 'blue']
 
+const QUESTION_TEXT_MAX = 300
+const STUDY_LIMIT_MIN = 1
+const STUDY_LIMIT_MAX = 20
+
 type Draft = {
   title: string
   description: string
@@ -101,6 +106,8 @@ type Draft = {
   maxSlot: string
 }
 
+type StudyFieldErrors = Partial<Record<'title' | 'dates' | 'maxDay' | 'maxSlot', string>>
+
 type QuestionEditor = {
   id: string | null
   text: string
@@ -108,8 +115,110 @@ type QuestionEditor = {
   optionsText: string
 }
 
+type QuestionFieldErrors = Partial<Record<'text' | 'options', string>>
+
 function isChoice(kind: QuestionKind): boolean {
   return kind === 'single_choice' || kind === 'multiple_choice'
+}
+
+// Build a clean editable draft from the server study record.
+// Examples:
+// draftFromStudy(study).maxDay -> String(study.max_prompts_per_day)
+function draftFromStudy(study: Study): Draft {
+  return {
+    title: study.title,
+    description: study.description ?? '',
+    startsOn: study.starts_on ?? '',
+    endsOn: study.ends_on ?? '',
+    timezone: study.timezone,
+    scheduleStyle: study.schedule_style,
+    todayDisplay: study.today_free_entry_display,
+    maxDay: String(study.max_prompts_per_day),
+    maxSlot: String(study.max_prompts_per_slot),
+  }
+}
+
+// Compare two drafts field-by-field so refetches only sync when there are no unsaved edits.
+// Examples:
+// draftsEqual(a, a) -> true
+function draftsEqual(a: Draft, b: Draft): boolean {
+  return (
+    a.title === b.title &&
+    a.description === b.description &&
+    a.startsOn === b.startsOn &&
+    a.endsOn === b.endsOn &&
+    a.timezone === b.timezone &&
+    a.scheduleStyle === b.scheduleStyle &&
+    a.todayDisplay === b.todayDisplay &&
+    a.maxDay === b.maxDay &&
+    a.maxSlot === b.maxSlot
+  )
+}
+
+// Format the activity prompt total with singular/plural agreement in pt-PT.
+// Examples:
+// formatMaxPerDayHint(1) -> 'Hoje as atividades somam 1 pedido por dia.'
+// formatMaxPerDayHint(4) -> 'Hoje as atividades somam 4 pedidos por dia.'
+function formatMaxPerDayHint(count: number): string {
+  return count === 1
+    ? t('settings.plan.maxPerDayHintOne')
+    : t('settings.plan.maxPerDayHint', { count })
+}
+
+// Validate study settings fields independently so each field gets its own error message.
+// Examples:
+// validateStudyDraft({ ...base, title: '  ' }) -> { title: '...' }
+// validateStudyDraft({ ...base, startsOn: '2026-05-10', endsOn: '2026-05-01' }) -> { dates: '...' }
+function validateStudyDraft(draft: Draft): StudyFieldErrors {
+  const errors: StudyFieldErrors = {}
+  if (!draft.title.trim()) {
+    errors.title = t('settings.field.titleMissing')
+  }
+  if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) {
+    errors.dates = t('settings.field.invalidDates')
+  }
+  if (!parseIntegerInRange(draft.maxDay, STUDY_LIMIT_MIN, STUDY_LIMIT_MAX).valid) {
+    errors.maxDay = t('settings.plan.invalidRange')
+  }
+  if (!parseIntegerInRange(draft.maxSlot, STUDY_LIMIT_MIN, STUDY_LIMIT_MAX).valid) {
+    errors.maxSlot = t('settings.plan.invalidRange')
+  }
+  return errors
+}
+
+// Validate onboarding question text (<= 300 chars) and choice options per field.
+// Examples:
+// validateQuestionEditor({ id: null, text: '', kind: 'short_text', optionsText: '' }) -> { text: '...' }
+// validateQuestionEditor({ id: null, text: 'Ok?', kind: 'single_choice', optionsText: 'Sim' }) -> { options: '...' }
+function validateQuestionEditor(editor: QuestionEditor): {
+  errors: QuestionFieldErrors
+  text: string
+  options: string[]
+} {
+  const errors: QuestionFieldErrors = {}
+  const text = editor.text.trim()
+  if (!text) {
+    errors.text = t('settings.questions.textMissing')
+  } else if (editor.text.length > QUESTION_TEXT_MAX) {
+    errors.text = t('settings.questions.textTooLong')
+  }
+
+  const options = isChoice(editor.kind)
+    ? editor.optionsText
+        .split('\n')
+        .map((option) => option.trim())
+        .filter(Boolean)
+    : []
+
+  if (isChoice(editor.kind)) {
+    if (options.length < 2) {
+      errors.options = t('settings.questions.optionsMin')
+    } else if (new Set(options).size !== options.length) {
+      errors.options = t('settings.questions.optionsDuplicate')
+    }
+  }
+
+  return { errors, text, options }
 }
 
 function emailName(email: string): string {
@@ -141,14 +250,15 @@ function memberInitials(member: { email: string; name?: string | null }): string
 export default function StudySettingsPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
 
   const studyQuery = useStudy(studyId)
   const activitiesQuery = useActivities(studyId)
-  const access = useStudyRole(studyId)
+  const manageWrite = useStudyWritable(studyId, 'manage')
+  const designWrite = useStudyWritable(studyId, 'design')
   const membersQuery = useStudyMembers(studyId)
   const questionsQuery = useStudyQuestions(studyId)
   const consentQuery = useStudyConsent(studyId)
-  const overviewQuery = useStudyOverview(studyId)
 
   const updateStudy = useUpdateStudy(studyId)
   const updateConsent = useUpdateStudy(studyId)
@@ -169,22 +279,26 @@ export default function StudySettingsPage() {
   const phase = study ? studyPhase(study, today) : 'draft'
   const isDraft = study?.status === 'draft'
   const closed = phase === 'closed'
-  const canManage = access.canManage && !closed
-  const canDesign = access.canDesign && !closed
-  const activeParticipants = overviewQuery.data?.participants.active
+  const canManage = manageWrite.writable
+  const canDesign = designWrite.writable
 
   const [draft, setDraft] = useState<Draft | null>(null)
+  const serverSnapshotRef = useRef<{ studyId: string; draft: Draft } | null>(null)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [collaboratorEmail, setCollaboratorEmail] = useState('')
   const [collaboratorRole, setCollaboratorRole] = useState<StudyRole>('co_investigator')
   const [teamError, setTeamError] = useState('')
+  const [pendingRoleChange, setPendingRoleChange] = useState<{
+    member: StudyMember
+    nextRole: StudyRole
+  } | null>(null)
   const [consentExpanded, setConsentExpanded] = useState(false)
   const [consentEditor, setConsentEditor] = useState<string | null>(null)
   const [consentError, setConsentError] = useState('')
   const consentEditButtonRef = useRef<HTMLButtonElement>(null)
   const [questionEditor, setQuestionEditor] = useState<QuestionEditor | null>(null)
-  const [questionError, setQuestionError] = useState('')
+  const [questionSubmitted, setQuestionSubmitted] = useState(false)
   const [dragId, setDragId] = useState<string | null>(null)
   const [endOpen, setEndOpen] = useState(false)
   const [endText, setEndText] = useState('')
@@ -193,16 +307,15 @@ export default function StudySettingsPage() {
     if (!study) {
       return
     }
-    setDraft({
-      title: study.title,
-      description: study.description ?? '',
-      startsOn: study.starts_on ?? '',
-      endsOn: study.ends_on ?? '',
-      timezone: study.timezone,
-      scheduleStyle: study.schedule_style,
-      todayDisplay: study.today_free_entry_display,
-      maxDay: String(study.max_prompts_per_day),
-      maxSlot: String(study.max_prompts_per_slot),
+    const nextServerDraft = draftFromStudy(study)
+    const prev = serverSnapshotRef.current
+    serverSnapshotRef.current = { studyId: study.id, draft: nextServerDraft }
+    setDraft((current) => {
+      // Keep unsaved form edits across background refetches; only overwrite when clean or switching study.
+      if (!current || !prev || prev.studyId !== study.id || draftsEqual(current, prev.draft)) {
+        return nextServerDraft
+      }
+      return current
     })
   }, [study])
 
@@ -216,16 +329,14 @@ export default function StudySettingsPage() {
     if (!draft || !canManage) {
       return
     }
+    const errors = validateStudyDraft(draft)
+    const firstError = errors.title ?? errors.dates ?? errors.maxDay ?? errors.maxSlot
+    if (firstError) {
+      setSaveError(firstError)
+      return
+    }
     const maxDay = Number.parseInt(draft.maxDay, 10)
     const maxSlot = Number.parseInt(draft.maxSlot, 10)
-    if (!draft.title.trim() || !Number.isFinite(maxDay) || !Number.isFinite(maxSlot) || maxDay < 1 || maxSlot < 1) {
-      setSaveError(t('settings.plan.invalidLimits'))
-      return
-    }
-    if (draft.startsOn && draft.endsOn && draft.endsOn < draft.startsOn) {
-      setSaveError(t('settings.field.invalidDates'))
-      return
-    }
     const body: StudyUpdate = {
       title: draft.title.trim(),
       description: draft.description.trim() || null,
@@ -240,7 +351,10 @@ export default function StudySettingsPage() {
       body.timezone = draft.timezone
     }
     updateStudy.mutate(body, {
-      onSuccess: () => {
+      onSuccess: (updatedStudy) => {
+        const next = draftFromStudy(updatedStudy)
+        serverSnapshotRef.current = { studyId: updatedStudy.id, draft: next }
+        setDraft(next)
         setSaved(true)
         setSaveError('')
       },
@@ -248,7 +362,7 @@ export default function StudySettingsPage() {
   }
 
   function openConsentDialog() {
-    if (!access.canManage || closed) {
+    if (!canManage) {
       return
     }
     updateConsent.reset()
@@ -284,7 +398,7 @@ export default function StudySettingsPage() {
   }
 
   function startDraftStudy() {
-    if (!access.canManage || !isDraft) {
+    if (!canManage || !isDraft) {
       return
     }
     startStudy.mutate(undefined, {
@@ -319,7 +433,7 @@ export default function StudySettingsPage() {
 
   function openNewQuestion() {
     setQuestionEditor({ id: null, text: '', kind: 'single_choice', optionsText: '' })
-    setQuestionError('')
+    setQuestionSubmitted(false)
   }
 
   function openQuestion(question: StudyQuestion) {
@@ -329,42 +443,34 @@ export default function StudySettingsPage() {
       kind: question.kind,
       optionsText: question.options.join('\n'),
     })
-    setQuestionError('')
+    setQuestionSubmitted(false)
   }
 
   function saveQuestion() {
     if (!questionEditor || !canDesign) {
       return
     }
-    const editor = questionEditor
-    const text = editor.text.trim()
-    const options = isChoice(editor.kind)
-      ? editor.optionsText
-          .split('\n')
-          .map((option) => option.trim())
-          .filter(Boolean)
-      : []
-
-    if (!text || (isChoice(editor.kind) && options.length < 2)) {
-      setQuestionError(t('settings.questions.error'))
+    setQuestionSubmitted(true)
+    const { errors, text, options } = validateQuestionEditor(questionEditor)
+    if (errors.text || errors.options) {
       return
     }
 
     const onSuccess = () => {
       setQuestionEditor(null)
-      setQuestionError('')
+      setQuestionSubmitted(false)
     }
 
-    if (editor.id) {
+    if (questionEditor.id) {
       updateQuestion.mutate(
         {
-          questionId: editor.id,
-          body: { text, kind: editor.kind, options },
+          questionId: questionEditor.id,
+          body: { text, kind: questionEditor.kind, options },
         },
         { onSuccess },
       )
     } else {
-      createQuestion.mutate({ text, kind: editor.kind, options }, { onSuccess })
+      createQuestion.mutate({ text, kind: questionEditor.kind, options }, { onSuccess })
     }
   }
 
@@ -477,6 +583,25 @@ export default function StudySettingsPage() {
     (total, activity) => total + activity.prompts_per_day,
     0,
   )
+  const fieldErrors = validateStudyDraft(draft)
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0
+  const principalCount = members.filter((member) => member.role === 'principal_investigator').length
+  const questionValidation = questionEditor ? validateQuestionEditor(questionEditor) : null
+  const questionFieldErrors: QuestionFieldErrors = questionValidation
+    ? {
+        text:
+          questionSubmitted || (questionEditor && questionEditor.text.length > QUESTION_TEXT_MAX)
+            ? questionValidation.errors.text
+            : undefined,
+        options: questionSubmitted ? questionValidation.errors.options : undefined,
+      }
+    : {}
+  const readOnlyBanner =
+    !manageWrite.isLoading && !manageWrite.writable
+      ? manageWrite.reason === 'role'
+        ? t('settings.readOnly')
+        : studyWriteReasonMessage(manageWrite.reason)
+      : ''
 
   return (
     <div className="ac-page">
@@ -497,7 +622,8 @@ export default function StudySettingsPage() {
           <button
             type="button"
             className="btn btn-p"
-            disabled={!canManage || updateStudy.isPending}
+            disabled={!canManage || updateStudy.isPending || hasFieldErrors}
+            title={!canManage && readOnlyBanner ? readOnlyBanner : undefined}
             onClick={saveStudy}
           >
             {updateStudy.isPending ? t('settings.saving') : t('settings.save')}
@@ -505,17 +631,10 @@ export default function StudySettingsPage() {
         </div>
       </header>
 
-      {!access.isLoading && !access.canManage ? (
+      {readOnlyBanner ? (
         <p className="ac-info-box" role="status">
-          <InfoIcon />
-          <span>{closed ? t('settings.closedNote') : t('settings.readOnly')}</span>
-        </p>
-      ) : null}
-
-      {closed && access.canManage ? (
-        <p className="ac-info-box" role="status">
-          <LockIcon width={16} height={16} />
-          <span>{t('settings.closedNote')}</span>
+          {closed ? <LockIcon width={16} height={16} /> : <InfoIcon />}
+          <span>{readOnlyBanner}</span>
         </p>
       ) : null}
 
@@ -543,10 +662,16 @@ export default function StudySettingsPage() {
               <input
                 id="study-title"
                 className="ac-input"
+                aria-invalid={Boolean(fieldErrors.title)}
                 value={draft.title}
                 disabled={!canManage}
                 onChange={(event) => patch({ title: event.target.value })}
               />
+              {fieldErrors.title ? (
+                <span className="ac-field-error" role="alert">
+                  {fieldErrors.title}
+                </span>
+              ) : null}
             </div>
 
             <div className="ac-field">
@@ -600,6 +725,7 @@ export default function StudySettingsPage() {
                   id="study-end"
                   className="ac-input"
                   type="date"
+                  aria-invalid={Boolean(fieldErrors.dates)}
                   value={draft.endsOn}
                   disabled={!canManage}
                   onChange={(event) => patch({ endsOn: event.target.value })}
@@ -607,6 +733,11 @@ export default function StudySettingsPage() {
                 <span className="ac-sub">{t('settings.field.endHint')}</span>
               </div>
             </div>
+            {fieldErrors.dates ? (
+              <p className="ac-field-error" role="alert">
+                {fieldErrors.dates}
+              </p>
+            ) : null}
 
             <div className="ac-field">
               {isDraft ? (
@@ -686,15 +817,19 @@ export default function StudySettingsPage() {
                   id="max-per-day"
                   className="ac-input mono"
                   type="number"
-                  min={1}
-                  max={20}
+                  min={STUDY_LIMIT_MIN}
+                  max={STUDY_LIMIT_MAX}
+                  aria-invalid={Boolean(fieldErrors.maxDay)}
                   value={draft.maxDay}
                   disabled={!canManage}
                   onChange={(event) => patch({ maxDay: event.target.value })}
                 />
-                <span className="ac-sub">
-                  {t('settings.plan.maxPerDayHint', { count: requestsPerDay })}
-                </span>
+                {fieldErrors.maxDay ? (
+                  <span className="ac-field-error" role="alert">
+                    {fieldErrors.maxDay}
+                  </span>
+                ) : null}
+                <span className="ac-sub">{formatMaxPerDayHint(requestsPerDay)}</span>
               </div>
               <div className="ac-field">
                 <label className="ac-label" htmlFor="max-per-window">
@@ -704,26 +839,19 @@ export default function StudySettingsPage() {
                   id="max-per-window"
                   className="ac-input mono"
                   type="number"
-                  min={1}
-                  max={20}
+                  min={STUDY_LIMIT_MIN}
+                  max={STUDY_LIMIT_MAX}
+                  aria-invalid={Boolean(fieldErrors.maxSlot)}
                   value={draft.maxSlot}
                   disabled={!canManage}
                   onChange={(event) => patch({ maxSlot: event.target.value })}
                 />
-                <span className="ac-sub">{t('settings.plan.maxPerWindowHint')}</span>
-                {activeParticipants !== undefined ? (
-                  <span className="ac-sub">
-                    {t(
-                      activeParticipants === 1
-                        ? 'settings.plan.suggestedOne'
-                        : 'settings.plan.suggested',
-                      {
-                        suggested: study?.max_prompts_per_slot ?? draft.maxSlot,
-                        count: activeParticipants,
-                      },
-                    )}
+                {fieldErrors.maxSlot ? (
+                  <span className="ac-field-error" role="alert">
+                    {fieldErrors.maxSlot}
                   </span>
                 ) : null}
+                <span className="ac-sub">{t('settings.plan.maxPerWindowHint')}</span>
               </div>
             </div>
           </section>
@@ -810,13 +938,12 @@ export default function StudySettingsPage() {
               <p className="ac-consent-empty">{t('settings.consent.empty')}</p>
             )}
 
-            {access.canManage ? (
+            {canManage ? (
               <div className="ac-button-row">
                 <button
                   ref={consentEditButtonRef}
                   type="button"
                   className="btn"
-                  disabled={closed}
                   onClick={openConsentDialog}
                 >
                   <PencilIcon />
@@ -1026,7 +1153,7 @@ export default function StudySettingsPage() {
               consentText={study.consent_text ?? null}
               studyId={study.id}
               showStartAction
-              canStart={access.canManage}
+              canStart={canManage}
               onStart={startDraftStudy}
               starting={startStudy.isPending}
               startError={startStudy.error}
@@ -1040,52 +1167,68 @@ export default function StudySettingsPage() {
               {members.length === 0 ? (
                 <p className="ac-sub">{t('settings.team.empty')}</p>
               ) : null}
-              {members.map((member, index) => (
-                <div className="ac-team-row" key={member.user_id}>
-                  <span className={`ac-avatar ac-avatar-${avatarTones[index % avatarTones.length]}`}>
-                    {memberInitials(member)}
-                  </span>
-                  <div className="ac-team-copy">
-                    <span className="ac-team-name">{memberName(member)}</span>
-                    <span className="ac-team-note">{member.email}</span>
-                  </div>
-                  {canManage ? (
-                    <div className="ac-team-actions">
-                      <select
-                        className="ac-input ac-role-select"
-                        aria-label={t('settings.team.role')}
-                        value={member.role}
-                        disabled={changeRole.isPending}
-                        onChange={(event) =>
-                          changeRole.mutate({
-                            userId: member.user_id,
-                            role: event.target.value as StudyRole,
-                          })
-                        }
-                      >
-                        {(Object.keys(roleLabels) as StudyRole[]).map((role) => (
-                          <option key={role} value={role}>
-                            {t(roleLabels[role])}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="btn btn-sm ac-icon-only"
-                        disabled={removeMember.isPending}
-                        aria-label={t('settings.team.removeAria', {
-                          name: memberName(member),
-                        })}
-                        onClick={() => removeTeamMember(member.user_id)}
-                      >
-                        <XIcon width={16} height={16} />
-                      </button>
+              {members.map((member, index) => {
+                const isSelf = member.user_id === user?.id
+                const isLastPrincipal =
+                  member.role === 'principal_investigator' && principalCount <= 1
+                const memberLocked = isSelf || isLastPrincipal
+                const lockReason = isSelf
+                  ? t('settings.team.selfLocked')
+                  : isLastPrincipal
+                    ? t('settings.team.lastPrincipalLocked')
+                    : undefined
+
+                return (
+                  <div className="ac-team-row" key={member.user_id}>
+                    <span className={`ac-avatar ac-avatar-${avatarTones[index % avatarTones.length]}`}>
+                      {memberInitials(member)}
+                    </span>
+                    <div className="ac-team-copy">
+                      <span className="ac-team-name">{memberName(member)}</span>
+                      <span className="ac-team-note">{member.email}</span>
+                      {canManage && lockReason ? <span className="ac-sub">{lockReason}</span> : null}
                     </div>
-                  ) : (
-                    <span className="pill ne">{t(roleLabels[member.role])}</span>
-                  )}
-                </div>
-              ))}
+                    {canManage ? (
+                      <div className="ac-team-actions">
+                        <select
+                          className="ac-input ac-role-select"
+                          aria-label={t('settings.team.role')}
+                          value={member.role}
+                          disabled={changeRole.isPending || memberLocked}
+                          title={lockReason}
+                          onChange={(event) => {
+                            const nextRole = event.target.value as StudyRole
+                            if (nextRole !== member.role) {
+                              changeRole.reset()
+                              setPendingRoleChange({ member, nextRole })
+                            }
+                          }}
+                        >
+                          {(Object.keys(roleLabels) as StudyRole[]).map((role) => (
+                            <option key={role} value={role}>
+                              {t(roleLabels[role])}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-sm ac-icon-only"
+                          disabled={removeMember.isPending || memberLocked}
+                          title={lockReason}
+                          aria-label={t('settings.team.removeAria', {
+                            name: memberName(member),
+                          })}
+                          onClick={() => removeTeamMember(member.user_id)}
+                        >
+                          <XIcon width={16} height={16} />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="pill ne">{t(roleLabels[member.role])}</span>
+                    )}
+                  </div>
+                )
+              })}
             </div>
 
             {canManage ? (
@@ -1157,7 +1300,7 @@ export default function StudySettingsPage() {
                 <button
                   type="button"
                   className="btn btn-d ac-self-start"
-                  disabled={!access.canManage || study.status !== 'running'}
+                  disabled={!canManage || study.status !== 'running'}
                   onClick={() => setEndOpen(true)}
                 >
                   {t('settings.end.button')}
@@ -1259,6 +1402,8 @@ export default function StudySettingsPage() {
             <input
               id="question-text"
               className="ac-input"
+              aria-invalid={Boolean(questionFieldErrors.text)}
+              aria-describedby={`question-text-count${questionFieldErrors.text ? ' question-text-error' : ''}`}
               value={questionEditor.text}
               onChange={(event) =>
                 setQuestionEditor((current) =>
@@ -1266,6 +1411,14 @@ export default function StudySettingsPage() {
                 )
               }
             />
+            <span className="ac-choice-count" id="question-text-count">
+              {t('settings.questions.charCount', { count: questionEditor.text.length })}
+            </span>
+            {questionFieldErrors.text ? (
+              <span className="ac-field-error" id="question-text-error" role="alert">
+                {questionFieldErrors.text}
+              </span>
+            ) : null}
           </div>
 
           <div className="ac-field">
@@ -1292,6 +1445,13 @@ export default function StudySettingsPage() {
             </select>
           </div>
 
+          {questionEditor.kind === 'short_text' ? (
+            <div className="ac-warning-box" role="note">
+              <WarningIcon width={18} height={18} />
+              <span>{t('settings.questions.shortTextWarning')}</span>
+            </div>
+          ) : null}
+
           {isChoice(questionEditor.kind) ? (
             <div className="ac-field">
               <label className="ac-label" htmlFor="question-options">
@@ -1301,6 +1461,7 @@ export default function StudySettingsPage() {
                 id="question-options"
                 className="ac-textarea"
                 rows={4}
+                aria-invalid={Boolean(questionFieldErrors.options)}
                 value={questionEditor.optionsText}
                 onChange={(event) =>
                   setQuestionEditor((current) =>
@@ -1309,13 +1470,60 @@ export default function StudySettingsPage() {
                 }
               />
               <span className="ac-sub">{t('settings.questions.optionsHint')}</span>
+              {questionFieldErrors.options ? (
+                <span className="ac-field-error" role="alert">
+                  {questionFieldErrors.options}
+                </span>
+              ) : null}
             </div>
           ) : null}
 
-          {questionError || createQuestion.error || updateQuestion.error ? (
+          {createQuestion.error || updateQuestion.error ? (
             <span className="ac-field-error" role="alert">
-              {questionError ||
-                studiesErrorMessage(createQuestion.error ?? updateQuestion.error)}
+              {studiesErrorMessage(createQuestion.error ?? updateQuestion.error)}
+            </span>
+          ) : null}
+        </Modal>
+      ) : null}
+
+      {pendingRoleChange ? (
+        <Modal
+          title={t('settings.team.roleConfirmTitle')}
+          closeLabel={t('common.close')}
+          onClose={() => setPendingRoleChange(null)}
+          footer={
+            <>
+              <button type="button" className="btn" onClick={() => setPendingRoleChange(null)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-p"
+                disabled={changeRole.isPending}
+                onClick={() =>
+                  changeRole.mutate(
+                    {
+                      userId: pendingRoleChange.member.user_id,
+                      role: pendingRoleChange.nextRole,
+                    },
+                    { onSuccess: () => setPendingRoleChange(null) },
+                  )
+                }
+              >
+                {changeRole.isPending ? t('settings.saving') : t('settings.team.roleConfirmButton')}
+              </button>
+            </>
+          }
+        >
+          <p className="ac-sub ac-body-strong">
+            {t('settings.team.roleConfirmText', {
+              name: memberName(pendingRoleChange.member),
+              role: t(roleLabels[pendingRoleChange.nextRole]),
+            })}
+          </p>
+          {changeRole.error ? (
+            <span className="ac-field-error" role="alert">
+              {studiesErrorMessage(changeRole.error)}
             </span>
           ) : null}
         </Modal>

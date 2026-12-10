@@ -15,7 +15,7 @@ const pt = {
   'type.audio': 'Áudio',
   'type.scale': 'Escala',
   'type.choice': 'Escolha',
-  'type.scaleRange': 'Escala 1 a {points}',
+  'type.scaleRange': 'Escala {low} a {high}',
 
   'list.title': 'Atividades',
   'list.subtitle':
@@ -71,7 +71,8 @@ const pt = {
   'edit.field.instruction': 'Instrução para o participante',
   'edit.warningTitle': 'Cuidados a pedir ao participante.',
   'edit.warningBody':
-    ' Diga o que não deve ser registado: pessoas que não estão no estudo, documentos e números de porta. Esta frase já está na instrução acima.',
+    ' Diga o que não deve ser registado: pessoas que não estão no estudo, documentos e números de porta.',
+  'edit.warningInInstruction': ' Esta frase já está na instrução acima.',
   'edit.types': 'Tipos de registo aceites',
   'edit.typesHint':
     'Escolha um ou mais. O participante escolhe entre os tipos aceites. O vídeo tem no máximo 2 minutos e o áudio no máximo 1 minuto.',
@@ -156,6 +157,8 @@ const pt = {
   'edit.when.requests': 'Pedidos por dia',
   'edit.when.gap': 'Intervalo mínimo',
   'edit.when.hint':
+    'Horas no fuso do estudo, {timezone}. Os pedidos caem sempre dentro da janela e das horas que cada participante indicou. Os pedidos de {code} podem chegar entre as {start} e as {end}.',
+  'edit.when.hintAllDay':
     'Horas no fuso do estudo, {timezone}. Os pedidos caem sempre dentro da janela e das horas que cada participante indicou. Esta janela cobre o dia todo, por isso os pedidos de {code} podem chegar a qualquer hora entre as {start} e as {end}.',
   'edit.when.hour': '1 hora',
   'edit.when.hours': '{hours} horas',
@@ -216,6 +219,7 @@ const pt = {
   'settings.field.started': 'Já começou.',
   'settings.field.endHint':
     'Pode antecipar ou prolongar. Os pedidos seguem o novo fim a partir do próximo plano.',
+  'settings.field.titleMissing': 'O título do estudo é obrigatório.',
   'settings.field.invalidDates': 'A data de fim não pode ser anterior à data de início.',
   'settings.field.timezone': 'Fuso horário',
   'settings.field.timezoneDraftHint':
@@ -233,14 +237,12 @@ const pt = {
   'settings.style.varied': 'Variado',
   'settings.style.variedHint': 'cobre todo o dia',
   'settings.plan.maxPerDay': 'Máximo de pedidos por participante e dia',
+  'settings.plan.maxPerDayHintOne': 'Hoje as atividades somam 1 pedido por dia.',
   'settings.plan.maxPerDayHint': 'Hoje as atividades somam {count} pedidos por dia.',
   'settings.plan.maxPerWindow': 'Máximo de pedidos por intervalo de 15 min',
   'settings.plan.maxPerWindowHint':
     'Limita quantos pedidos de todo o estudo saem ao mesmo tempo.',
-  'settings.plan.suggested':
-    'Sugerido: {suggested}, para {count} participantes ativos e as horas que indicaram.',
-  'settings.plan.suggestedOne':
-    'Sugerido: {suggested}, para 1 participante ativo e as horas que indicou.',
+  'settings.plan.invalidRange': 'Indique um número inteiro entre 1 e 20.',
   'settings.plan.invalidLimits': 'Os limites têm de ser números inteiros maiores do que zero.',
   'settings.section.today': 'Registo livre no ecrã Hoje',
   'settings.today.hint': 'O que o ecrã Hoje da aplicação mostra por baixo de um pedido em aberto.',
@@ -277,6 +279,13 @@ const pt = {
   'settings.questions.count': '{count} perguntas',
   'settings.questions.countOne': '1 pergunta',
   'settings.questions.error': 'Escreva a pergunta e pelo menos duas opções.',
+  'settings.questions.textMissing': 'Escreva a pergunta.',
+  'settings.questions.textTooLong': 'A pergunta pode ter no máximo 300 caracteres.',
+  'settings.questions.charCount': '{count}/300 caracteres',
+  'settings.questions.optionsMin': 'Escreva pelo menos duas opções.',
+  'settings.questions.optionsDuplicate': 'As opções não podem repetir-se.',
+  'settings.questions.shortTextWarning':
+    'As respostas são texto livre e podem conter dados pessoais.',
   'settings.questions.single': 'Escolha única',
   'settings.questions.multiple': 'Escolha múltipla',
   'settings.questions.yesno': 'Sim ou não',
@@ -326,6 +335,13 @@ const pt = {
     'Só quem tem conta na plataforma. Os colaboradores veem os dados do estudo, sem as identidades.',
   'settings.team.removeAria': 'Remover {name}',
   'settings.team.duplicate': 'Esta pessoa já está na equipa.',
+  'settings.team.selfLocked': 'Não pode alterar ou remover a sua própria conta.',
+  'settings.team.lastPrincipalLocked':
+    'O estudo tem de manter pelo menos uma investigadora principal.',
+  'settings.team.roleConfirmTitle': 'Alterar função na equipa?',
+  'settings.team.roleConfirmText':
+    'Vai alterar a função de {name} para «{role}».',
+  'settings.team.roleConfirmButton': 'Confirmar alteração',
   'settings.section.end': 'Terminar estudo',
   'settings.end.text':
     'Ao terminar, deixam de ser planeados e enviados pedidos. Os registos que ainda estejam à espera de rede nos telemóveis continuam a ser recebidos e pode exportar tudo.',
@@ -349,6 +365,8 @@ const pt = {
   'edit.error.title': 'Dê um título à atividade.',
   'edit.error.types': 'Escolha pelo menos um tipo de registo.',
   'edit.error.labels': 'Preencha as etiquetas dos dois extremos da escala.',
+  'edit.error.range': 'Indique um número inteiro entre {min} e {max}.',
+  'edit.error.window': 'A hora de fim tem de ser posterior à hora de início.',
   'edit.delete': 'Eliminar atividade',
   'edit.deleting': 'A eliminar…',
   'edit.saving': 'A guardar…',
@@ -362,6 +380,7 @@ const pt = {
   'error.forbidden': 'O seu papel neste estudo não permite esta ação.',
   'error.study_closed': 'O estudo está terminado e já não aceita alterações.',
   'error.validation': 'Os dados enviados não são válidos. Reveja os campos.',
+  'error.not_authenticated': 'A sessão expirou. Volte a entrar.',
   'error.generic': 'Não foi possível concluir o pedido. Tente novamente.',
   'error.study_not_running': 'Só pode enviar pedidos imediatos quando o estudo está em curso.',
   'error.activity_not_in_study': 'Esta atividade não pertence a este estudo.',

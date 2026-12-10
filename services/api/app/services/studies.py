@@ -421,11 +421,26 @@ def change_member_role(
 ) -> StudyMember:
     study = get_study(session, study_id)
     ensure_writable(study)
-    member = _get_member(session, study_id, user_id)
+    # Lock every member row for this study so concurrent changes cannot both pass the PI check.
+    members = list(
+        session.scalars(
+            select(StudyMember)
+            .where(StudyMember.study_id == study_id)
+            .order_by(StudyMember.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    member = next((item for item in members if item.user_id == user_id), None)
+    if member is None:
+        raise ApiError(404, "study_member_not_found", "That researcher is not in the study.")
+    principal_count = sum(
+        1 for item in members if item.role == StudyRole.PRINCIPAL_INVESTIGATOR
+    )
     if (
         member.role == StudyRole.PRINCIPAL_INVESTIGATOR
         and role != StudyRole.PRINCIPAL_INVESTIGATOR
-        and _principal_count(session, study_id) <= 1
+        and principal_count <= 1
     ):
         raise ApiError(
             409,
@@ -449,8 +464,23 @@ def remove_member(
 ) -> None:
     study = get_study(session, study_id)
     ensure_writable(study)
-    member = _get_member(session, study_id, user_id)
-    if member.role == StudyRole.PRINCIPAL_INVESTIGATOR and _principal_count(session, study_id) <= 1:
+    # Lock the study's member rows before counting PIs (FOR UPDATE cannot wrap COUNT(*)).
+    members = list(
+        session.scalars(
+            select(StudyMember)
+            .where(StudyMember.study_id == study_id)
+            .order_by(StudyMember.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    member = next((item for item in members if item.user_id == user_id), None)
+    if member is None:
+        raise ApiError(404, "study_member_not_found", "That researcher is not in the study.")
+    principal_count = sum(
+        1 for item in members if item.role == StudyRole.PRINCIPAL_INVESTIGATOR
+    )
+    if member.role == StudyRole.PRINCIPAL_INVESTIGATOR and principal_count <= 1:
         raise ApiError(
             409,
             "last_principal_investigator",

@@ -353,6 +353,20 @@
   min-width: 0;
 }
 
+.ac-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.ac-fieldset:disabled .ac-type-toggle,
+.ac-fieldset:disabled .ac-scale-kind,
+.ac-fieldset:disabled .ac-switch {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .ac-edit-aside {
   gap: var(--fn-space-20);
 }

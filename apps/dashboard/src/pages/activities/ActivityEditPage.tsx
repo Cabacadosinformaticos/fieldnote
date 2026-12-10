@@ -17,20 +17,29 @@ import ScalePreview from '../../components/activities/ScalePreview'
 import Toggle from '../../components/activities/Toggle'
 import TypeIcon from '../../components/activities/TypeIcon'
 import {
+  ACTIVITY_LIMITS,
   activitiesErrorMessage,
+  draftFieldErrors,
   draftFromActivity,
   draftToBody,
   draftValidationError,
+  isAllDayWindow,
+  isValidWindow,
   newActivityDraft,
+  parseIntegerInRange,
+  scaleBounds,
+  timeToMinutes,
   useActivities,
   useActivity,
   useCreateActivity,
   useUpdateActivity,
   type ActivityDraft,
+  type ActivityNumericField,
   type CaptureType,
   type ScaleKind,
 } from '../../api/activities'
-import { studiesErrorMessage, useStudy, useStudyRole } from '../../api/studies'
+import { studiesErrorMessage, useStudy } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
@@ -62,16 +71,6 @@ const scaleKindCopy: Record<ScaleKind, { label: ActivitiesKey; hint: ActivitiesK
   bar: { label: 'edit.scale.bar', hint: 'edit.scale.barHint' },
 }
 
-function parseNumber(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10)
-  return Number.isNaN(parsed) ? fallback : parsed
-}
-
-function timeToMinutes(value: string): number {
-  const [hours, minutes] = value.split(':').map((part) => Number.parseInt(part, 10))
-  return (hours || 0) * 60 + (minutes || 0)
-}
-
 export default function ActivityEditPage() {
   const { studyId = '', activityId } = useParams<{
     studyId: string
@@ -89,12 +88,13 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   const studyQuery = useStudy(studyId)
   const activitiesQuery = useActivities(studyId)
   const activityQuery = useActivity(studyId, activityId)
-  const access = useStudyRole(studyId)
+  const write = useStudyWritable(studyId)
   const createActivity = useCreateActivity(studyId)
   const updateActivity = useUpdateActivity(studyId)
   const [draftState, setDraftState] = useState<ActivityDraft | null>(
     activityId ? null : newActivityDraft(),
   )
+  const [rawInputs, setRawInputs] = useState<Partial<Record<ActivityNumericField, string>>>({})
   const [activeType, setActiveType] = useState<CaptureType>('photo')
   const [saveError, setSaveError] = useState('')
 
@@ -105,7 +105,12 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     studyQuery.isLoading || activitiesQuery.isLoading || (activityId && activityQuery.isLoading)
   const loadError =
     studyQuery.error ?? activitiesQuery.error ?? activityQuery.error ?? null
-  const canWrite = access.canDesign && study?.status !== 'closed'
+  const loadErrorMessage = studyQuery.error
+    ? studiesErrorMessage(studyQuery.error)
+    : loadError
+      ? activitiesErrorMessage(loadError)
+      : ''
+  const blockedMessage = !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
   const mutationError = createActivity.error ?? updateActivity.error ?? null
   const saving = createActivity.isPending || updateActivity.isPending
 
@@ -121,7 +126,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     return (
       <div className="ac-page">
         <div className="ac-warning-box" role="alert">
-          <span>{activitiesErrorMessage(loadError)}</span>
+          <span>{loadErrorMessage}</span>
           <button type="button" className="btn btn-sm" onClick={() => void activityQuery.refetch()}>
             {t('state.retry')}
           </button>
@@ -140,10 +145,21 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   }
 
   function patch(values: Partial<ActivityDraft>) {
+    setSaveError('')
     setDraftState((current) => {
       const base = baseDraft(current)
       return base ? { ...base, ...values } : base
     })
+  }
+
+  function patchNumeric(field: ActivityNumericField, raw: string) {
+    setSaveError('')
+    setRawInputs((current) => ({ ...current, [field]: raw }))
+    const { min, max } = ACTIVITY_LIMITS[field]
+    const parsed = parseIntegerInRange(raw, min, max)
+    if (parsed.value !== null) {
+      patch({ [field]: parsed.value })
+    }
   }
 
   function patchScale(values: Partial<ActivityDraft['scale']>) {
@@ -183,11 +199,11 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   }
 
   function save() {
-    if (!draft) {
+    if (!draft || !write.writable) {
       return
     }
     setSaveError('')
-    const validation = draftValidationError(draft)
+    const validation = draftValidationError(draft, rawInputs)
     if (validation) {
       setSaveError(validation)
       return
@@ -236,9 +252,14 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     { points: scale.points },
   )
 
-  const windowMinutes = Math.max(0, timeToMinutes(draft.windowEnd) - timeToMinutes(draft.windowStart))
+  const fieldErrors = draftFieldErrors(draft, rawInputs)
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0
+  const windowValid = isValidWindow(draft.windowStart, draft.windowEnd)
+  const startMinutes = timeToMinutes(draft.windowStart) ?? 0
+  const endMinutes = timeToMinutes(draft.windowEnd) ?? 0
+  const windowMinutes = windowValid ? endMinutes - startMinutes : 0
   const requiredMinutes = Math.max(0, draft.requestsPerDay - 1) * draft.minGapMinutes
-  const fitsWindow = requiredMinutes <= windowMinutes
+  const fitsWindow = windowValid && requiredMinutes <= windowMinutes
   const windowHours = windowMinutes / 60
   // Portuguese uses a comma and drops the trailing zero: 15 horas, 14,9 horas.
   const windowHoursText = (Math.floor(windowHours * 10) / 10)
@@ -251,6 +272,9 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     draft.minGapMinutes === 1
       ? t('edit.when.minute')
       : t('edit.when.minutes', { gap: draft.minGapMinutes })
+  const allDayWindow = isAllDayWindow(draft.windowStart, draft.windowEnd)
+  const hasInstruction = draft.instruction.trim().length > 0
+  const { low: lowestNumber, high: highestNumber } = scaleBounds(scale.kind, scale.points)
 
   const impactRows = activities.map((activity, index) => ({
     code: `A${index + 1}`,
@@ -290,24 +314,28 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
           <Link className="btn" to={basePath}>
             {t('edit.back')}
           </Link>
-          {canWrite ? (
-            <button type="button" className="btn btn-p" onClick={save} disabled={saving}>
-              {saving ? t('edit.saving') : t('edit.save')}
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="btn btn-p"
+            onClick={save}
+            disabled={!write.writable || saving || hasFieldErrors}
+            title={!write.writable && blockedMessage ? blockedMessage : undefined}
+          >
+            {saving ? t('edit.saving') : t('edit.save')}
+          </button>
         </div>
       </header>
 
-      {!canWrite ? (
+      {blockedMessage ? (
         <div className="ac-warning-box" role="alert">
           <WarningIcon />
-          <span>{t('edit.noPermission')}</span>
+          <span>{blockedMessage}</span>
         </div>
       ) : null}
 
       {loadError ? (
         <div className="ac-warning-box" role="alert">
-          <span>{studiesErrorMessage(loadError)}</span>
+          <span>{loadErrorMessage}</span>
           <button
             type="button"
             className="btn btn-sm"
@@ -328,7 +356,8 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
       ) : null}
 
       <div className="ac-edit-grid">
-        <div className="ac-column">
+        <fieldset className="ac-fieldset" disabled={!write.writable}>
+          <div className="ac-column">
           <section className="card ac-section" aria-label={t('edit.section.ask')}>
             <h2 className="h2">{t('edit.section.ask')}</h2>
 
@@ -362,6 +391,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
               <span>
                 <b>{t('edit.warningTitle')}</b>
                 {t('edit.warningBody')}
+                {hasInstruction ? t('edit.warningInInstruction') : null}
               </span>
             </div>
 
@@ -404,20 +434,19 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                     id="activity-effort"
                     className="ac-input ac-input-short mono"
                     type="number"
-                    min={1}
-                    max={60}
-                    value={draft.effortMinutes}
-                    onChange={(event) =>
-                      patch({
-                        effortMinutes: Math.max(
-                          1,
-                          parseNumber(event.target.value, draft.effortMinutes),
-                        ),
-                      })
-                    }
+                    min={ACTIVITY_LIMITS.effortMinutes.min}
+                    max={ACTIVITY_LIMITS.effortMinutes.max}
+                    aria-invalid={Boolean(fieldErrors.effortMinutes)}
+                    value={rawInputs.effortMinutes ?? String(draft.effortMinutes)}
+                    onChange={(event) => patchNumeric('effortMinutes', event.target.value)}
                   />
                   <span className="ac-unit">{t('common.minutes')}</span>
                 </div>
+                {fieldErrors.effortMinutes ? (
+                  <span className="ac-field-error" role="alert">
+                    {fieldErrors.effortMinutes}
+                  </span>
+                ) : null}
                 <span className="ac-sub">{t('edit.effortHint')}</span>
               </div>
 
@@ -533,7 +562,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   <div className="ac-prefix-row">
                     {showPrefix ? (
                       <span className="ac-prefix mono">
-                        {isBar || (scale.kind === 'number' && scale.points === 11) ? '0' : '1'} =
+                        {lowestNumber} =
                       </span>
                     ) : null}
                     <input
@@ -569,7 +598,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   </label>
                   <div className="ac-prefix-row">
                     {showPrefix ? (
-                      <span className="ac-prefix mono">{isBar ? '100' : scale.points} =</span>
+                      <span className="ac-prefix mono">{highestNumber} =</span>
                     ) : null}
                     <input
                       id="scale-high"
@@ -585,7 +614,8 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
               <div className="ac-preview-box">
                 <span className="ac-preview-label">{t('edit.scale.previewLabel')}</span>
                 <div className="ac-preview-card" role="img" aria-label={t('edit.scale.previewAria')}>
-                  <span className="ac-preview-question">{t('edit.scale.question')}</span>
+                  <span className="ac-preview-question">{title}</span>
+                  {hasInstruction ? <span className="ac-sub">{draft.instruction.trim()}</span> : null}
                   <ScalePreview scale={scale} />
                 </div>
               </div>
@@ -611,6 +641,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                 <span className="ac-preview-label">{t('edit.choice.previewLabel')}</span>
                 <div className="ac-preview-card">
                   <span className="ac-preview-question">{title}</span>
+                  {hasInstruction ? <span className="ac-sub">{draft.instruction.trim()}</span> : null}
                   <ChoicePreview choices={draft.choices} />
                 </div>
               </div>
@@ -625,7 +656,12 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
               </div>
               <Toggle
                 checked={draft.freeEntriesEnabled}
-                onChange={(checked) => patch({ freeEntriesEnabled: checked })}
+                onChange={(checked) => {
+                  if (!checked) {
+                    setRawInputs((current) => ({ ...current, freeEntriesPerDay: undefined }))
+                  }
+                  patch({ freeEntriesEnabled: checked })
+                }}
                 label={t('edit.free.section')}
               />
             </div>
@@ -638,21 +674,24 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   id="free-max"
                   className="ac-input ac-input-short mono"
                   type="number"
-                  min={1}
-                  max={20}
+                  min={ACTIVITY_LIMITS.freeEntriesPerDay.min}
+                  max={ACTIVITY_LIMITS.freeEntriesPerDay.max}
                   disabled={!draft.freeEntriesEnabled}
-                  value={draft.freeEntriesPerDay}
-                  onChange={(event) =>
-                    patch({
-                      freeEntriesPerDay: Math.max(
-                        1,
-                        parseNumber(event.target.value, draft.freeEntriesPerDay),
-                      ),
-                    })
+                  aria-invalid={Boolean(fieldErrors.freeEntriesPerDay)}
+                  value={
+                    draft.freeEntriesEnabled
+                      ? (rawInputs.freeEntriesPerDay ?? String(draft.freeEntriesPerDay))
+                      : String(draft.freeEntriesPerDay)
                   }
+                  onChange={(event) => patchNumeric('freeEntriesPerDay', event.target.value)}
                 />
                 <span className="ac-unit">{t('edit.free.perParticipant')}</span>
               </div>
+              {fieldErrors.freeEntriesPerDay ? (
+                <span className="ac-field-error" role="alert">
+                  {fieldErrors.freeEntriesPerDay}
+                </span>
+              ) : null}
               <span className="ac-sub">{t('edit.free.hint')}</span>
             </div>
           </section>
@@ -668,6 +707,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   id="window-start"
                   className="ac-input mono"
                   type="time"
+                  aria-invalid={Boolean(fieldErrors.window)}
                   value={draft.windowStart}
                   onChange={(event) => patch({ windowStart: event.target.value })}
                 />
@@ -680,6 +720,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   id="window-end"
                   className="ac-input mono"
                   type="time"
+                  aria-invalid={Boolean(fieldErrors.window)}
                   value={draft.windowEnd}
                   onChange={(event) => patch({ windowEnd: event.target.value })}
                 />
@@ -692,18 +733,17 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                   id="requests-per-day"
                   className="ac-input mono"
                   type="number"
-                  min={1}
-                  max={12}
-                  value={draft.requestsPerDay}
-                  onChange={(event) =>
-                    patch({
-                      requestsPerDay: Math.max(
-                        1,
-                        parseNumber(event.target.value, draft.requestsPerDay),
-                      ),
-                    })
-                  }
+                  min={ACTIVITY_LIMITS.requestsPerDay.min}
+                  max={ACTIVITY_LIMITS.requestsPerDay.max}
+                  aria-invalid={Boolean(fieldErrors.requestsPerDay)}
+                  value={rawInputs.requestsPerDay ?? String(draft.requestsPerDay)}
+                  onChange={(event) => patchNumeric('requestsPerDay', event.target.value)}
                 />
+                {fieldErrors.requestsPerDay ? (
+                  <span className="ac-field-error" role="alert">
+                    {fieldErrors.requestsPerDay}
+                  </span>
+                ) : null}
               </div>
               <div className="ac-field">
                 <label className="ac-label" htmlFor="min-gap">
@@ -714,44 +754,55 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                     id="min-gap"
                     className="ac-input mono"
                     type="number"
-                    min={0}
-                    max={720}
-                    value={draft.minGapMinutes}
-                    onChange={(event) =>
-                      patch({
-                        minGapMinutes: Math.max(
-                          0,
-                          parseNumber(event.target.value, draft.minGapMinutes),
-                        ),
-                      })
-                    }
+                    min={ACTIVITY_LIMITS.minGapMinutes.min}
+                    max={ACTIVITY_LIMITS.minGapMinutes.max}
+                    aria-invalid={Boolean(fieldErrors.minGapMinutes)}
+                    value={rawInputs.minGapMinutes ?? String(draft.minGapMinutes)}
+                    onChange={(event) => patchNumeric('minGapMinutes', event.target.value)}
                   />
                   <span className="ac-unit">{t('common.min')}</span>
                 </div>
+                {fieldErrors.minGapMinutes ? (
+                  <span className="ac-field-error" role="alert">
+                    {fieldErrors.minGapMinutes}
+                  </span>
+                ) : null}
               </div>
             </div>
+            {fieldErrors.window ? (
+              <p className="ac-field-error" role="alert">
+                {fieldErrors.window}
+              </p>
+            ) : null}
             <p className="ac-sub">
-              {t('edit.when.hint', {
+              {t(allDayWindow ? 'edit.when.hintAllDay' : 'edit.when.hint', {
                 timezone: (study?.timezone ?? 'Europe/Lisbon').replace('Lisbon', 'Lisboa'),
                 code,
                 start: draft.windowStart,
                 end: draft.windowEnd,
               })}
             </p>
-            <div className={fitsWindow ? 'ac-success-box' : 'ac-warning-box'}>
-              {fitsWindow ? <CheckIcon /> : <WarningIcon />}
-              <span>
-                {fitsWindow
-                  ? draft.requestsPerDay === 1
-                    ? t('edit.when.fitsOneRequest', { hours: hoursLabel })
-                    : t('edit.when.fitsRequests', {
-                        hours: hoursLabel,
-                        requests: draft.requestsPerDay,
-                        gap: gapLabel,
-                      })
-                  : t('edit.when.doesNotFit')}
-              </span>
-            </div>
+            {windowValid ? (
+              <div className={fitsWindow ? 'ac-success-box' : 'ac-warning-box'}>
+                {fitsWindow ? <CheckIcon /> : <WarningIcon />}
+                <span>
+                  {fitsWindow
+                    ? draft.requestsPerDay === 1
+                      ? t('edit.when.fitsOneRequest', { hours: hoursLabel })
+                      : t('edit.when.fitsRequests', {
+                          hours: hoursLabel,
+                          requests: draft.requestsPerDay,
+                          gap: gapLabel,
+                        })
+                    : t('edit.when.doesNotFit')}
+                </span>
+              </div>
+            ) : (
+              <div className="ac-warning-box" role="alert">
+                <WarningIcon />
+                <span>{t('edit.error.window')}</span>
+              </div>
+            )}
           </section>
 
           {activityId && study && study.status !== 'draft' ? (
@@ -764,7 +815,8 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
               />
             </section>
           ) : null}
-        </div>
+          </div>
+        </fieldset>
 
         <aside className="ac-column ac-edit-aside" aria-label={t('edit.preview.title')}>
           <section className="card ac-section ac-preview-section">

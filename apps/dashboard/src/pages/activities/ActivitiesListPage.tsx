@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { InfoIcon, MapPinIcon, PencilIcon, PlusIcon } from '../../components/activities/ActivityIcons'
+import { InfoIcon, MapPinIcon, PencilIcon, PlusIcon, WarningIcon } from '../../components/activities/ActivityIcons'
 import SendNowDialog from '../../components/activities/SendNowDialog'
 import TypeIcon from '../../components/activities/TypeIcon'
 import {
+  activitiesErrorMessage,
+  scaleBounds,
   shortTime,
   useActivities,
   type Activity,
   type CaptureType,
 } from '../../api/activities'
-import { studiesErrorMessage, useStudy, useStudyRole } from '../../api/studies'
+import { studiesErrorMessage, useStudy } from '../../api/studies'
+import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
@@ -40,7 +43,17 @@ function isCaptureType(value: string): value is CaptureType {
 
 function typeLabel(activity: Activity, type: CaptureType): string {
   if (type === 'scale') {
-    return t('type.scaleRange', { points: activity.options?.points ?? 7 })
+    const scaleType = activity.options?.scale_type
+    const kind =
+      scaleType === 'slider'
+        ? 'bar'
+        : scaleType === 'faces'
+          ? 'faces'
+          : scaleType === 'text'
+            ? 'text'
+            : 'number'
+    const { low, high } = scaleBounds(kind, activity.options?.points ?? 7)
+    return t('type.scaleRange', { low, high })
   }
 
   return t(typeLabels[type])
@@ -51,7 +64,7 @@ export default function ActivitiesListPage() {
   const basePath = `/estudos/${studyId}/atividades`
   const studyQuery = useStudy(studyId)
   const activitiesQuery = useActivities(studyId)
-  const access = useStudyRole(studyId)
+  const write = useStudyWritable(studyId)
   const study = studyQuery.data
   const activities = activitiesQuery.data ?? []
   const maxRequestsPerDay = study?.max_prompts_per_day ?? 0
@@ -73,8 +86,13 @@ export default function ActivitiesListPage() {
   const breakdown = activities.map((activity) => activity.prompts_per_day).join(' + ')
   const loading = studyQuery.isLoading || activitiesQuery.isLoading
   const error = studyQuery.error ?? activitiesQuery.error ?? null
-  const canDesign = access.canDesign
-  const canSendNow = canDesign && study?.status === 'running'
+  const errorMessage = studyQuery.error
+    ? studiesErrorMessage(studyQuery.error)
+    : activitiesQuery.error
+      ? activitiesErrorMessage(activitiesQuery.error)
+      : ''
+  const blockedMessage = !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
+  const canSendNow = write.writable && study?.status === 'running'
   const [sendActivity, setSendActivity] = useState<Activity | null>(null)
 
   return (
@@ -85,18 +103,35 @@ export default function ActivitiesListPage() {
           <p className="ac-subtitle">{t('list.subtitle')}</p>
         </div>
         <div className="ac-header-actions">
-          {canDesign ? (
+          {write.writable ? (
             <Link className="btn btn-p" to={`${basePath}/nova`}>
               <PlusIcon />
               {t('list.new')}
             </Link>
-          ) : null}
+          ) : (
+            <button
+              type="button"
+              className="btn btn-p"
+              disabled
+              title={blockedMessage || undefined}
+            >
+              <PlusIcon />
+              {t('list.new')}
+            </button>
+          )}
         </div>
       </header>
 
+      {blockedMessage ? (
+        <div className="ac-warning-box" role="status">
+          <WarningIcon />
+          <span>{blockedMessage}</span>
+        </div>
+      ) : null}
+
       {error ? (
         <div className="ac-warning-box" role="alert">
-          <span>{studiesErrorMessage(error)}</span>
+          <span>{errorMessage}</span>
           <button
             type="button"
             className="btn btn-sm"
@@ -220,18 +255,18 @@ export default function ActivitiesListPage() {
                     </p>
                   </div>
                 </div>
-                {canDesign ? (
-                  <div className="ac-activity-actions">
-                    {canSendNow ? (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-p"
-                        aria-label={t('sendNow.buttonAria', { title: activity.title })}
-                        onClick={() => setSendActivity(activity)}
-                      >
-                        {t('sendNow.button')}
-                      </button>
-                    ) : null}
+                <div className="ac-activity-actions">
+                  {canSendNow ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-p"
+                      aria-label={t('sendNow.buttonAria', { title: activity.title })}
+                      onClick={() => setSendActivity(activity)}
+                    >
+                      {t('sendNow.button')}
+                    </button>
+                  ) : null}
+                  {write.writable ? (
                     <Link
                       className="btn btn-sm ac-activity-edit"
                       to={`${basePath}/${activity.id}`}
@@ -240,8 +275,19 @@ export default function ActivitiesListPage() {
                       <PencilIcon width={16} height={16} />
                       {t('common.edit')}
                     </Link>
-                  </div>
-                ) : null}
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm ac-activity-edit"
+                      disabled
+                      title={blockedMessage || undefined}
+                      aria-label={t('list.editAria', { title: activity.title })}
+                    >
+                      <PencilIcon width={16} height={16} />
+                      {t('common.edit')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="ac-type-row" aria-label={t('list.typesAria')}>

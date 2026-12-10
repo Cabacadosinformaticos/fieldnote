@@ -7,6 +7,8 @@ export type AuthContextValue = {
   status: AuthStatus
   user: AuthUser | null
   pendingEmail: string | null
+  sessionLost: boolean
+  clearSessionLost: () => void
   signIn: (
     email: string,
     password: string,

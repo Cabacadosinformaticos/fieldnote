@@ -28,6 +28,7 @@
   align-items: center;
   gap: var(--fn-space-10);
   padding: 0 var(--fn-space-8);
+  text-decoration: none;
 }
 
 .brand-name {
@@ -425,4 +426,14 @@
   color: var(--fn-color-white);
   font-size: var(--fn-text-12);
   font-weight: 800;
+}
+
+.layout-notice {
+  padding: var(--fn-space-12) var(--fn-space-16);
+  border: 1px solid var(--fn-color-success-dot);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-success-bg);
+  color: var(--fn-color-success-text);
+  font-size: var(--fn-text-14);
+  font-weight: 700;
 }

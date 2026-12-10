@@ -1,4 +1,4 @@
-import type { ActivityScaleDraft } from '../../api/activities'
+import { scaleBounds, type ActivityScaleDraft } from '../../api/activities'
 import { t } from '../../i18n/activities'
 
 const FACE_MOUTHS = [
@@ -19,10 +19,10 @@ export default function ScalePreview({ scale }: { scale: ActivityScaleDraft }) {
   const neutral = scale.midLabel.trim() || t('edit.scale.wordNeutral')
 
   // An 11-point numbers scale runs from 0 to 10, as in the app; the others start at 1.
-  const lowestNumber = kind === 'number' && points === 11 ? 0 : 1
+  const { low: lowestNumber, high: highestNumber } = scaleBounds(kind, points)
   const selectedNumber = Math.max(
     lowestNumber,
-    Math.min(lowestNumber + points - 1, Math.round((points * 5) / 7)),
+    Math.min(highestNumber, Math.round((points * 5) / 7)),
   )
   const faceIndexes = points === 3 ? [1, 2, 3] : [0, 1, 2, 3, 4]
   const selectedFace = points === 3 ? 2 : 3
@@ -114,11 +114,11 @@ export default function ScalePreview({ scale }: { scale: ActivityScaleDraft }) {
       {!isText ? (
         <div className="ac-scale-ends">
           <span>
-            {isBar ? '0' : lowestNumber} · {low}
+            {lowestNumber} · {low}
           </span>
           <span className="ac-scale-ends-mid">{scale.midLabel && oddOrBar ? scale.midLabel : ''}</span>
           <span>
-            {isBar ? '100' : points} · {high}
+            {highestNumber} · {high}
           </span>
         </div>
       ) : null}

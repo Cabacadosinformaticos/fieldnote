@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import RequireAuth from './auth/RequireAuth'
+import { useAuth } from './auth/useAuth'
 import TotpEnrolPage from './auth/TotpEnrolPage'
 import TotpPage from './auth/TotpPage'
 import AppLayout from './layout/AppLayout'
@@ -30,10 +31,28 @@ import StudyNewPage from './pages/studies/StudyNewPage'
 import StudyOverviewPage from './pages/studies/StudyOverviewPage'
 import StudyPlanPage from './pages/studies/StudyPlanPage'
 
+function HomeRedirect() {
+  const { status, user, sessionLost } = useAuth()
+
+  if (status === 'loading') {
+    return null
+  }
+  if (status === 'anonymous' || !user) {
+    return (
+      <Navigate
+        to="/entrar"
+        replace
+        state={sessionLost ? { sessionLost: true } : undefined}
+      />
+    )
+  }
+  return <Navigate to={user.role === 'admin' ? '/admin/contas' : '/estudos'} replace />
+}
+
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/estudos" replace />} />
+      <Route path="/" element={<HomeRedirect />} />
       <Route path="/entrar" element={<SignInPage />} />
       <Route path="/entrar/codigo" element={<TotpPage />} />
       <Route path="/entrar/ativar" element={<TotpEnrolPage />} />
@@ -44,9 +63,11 @@ export default function App() {
           <Route path="palavra-passe" element={<ChangePasswordPage />} />
         </Route>
 
-        <Route path="/estudos" element={<AppLayout />}>
-          <Route index element={<StudiesListPage />} />
-          <Route path="novo" element={<StudyNewPage />} />
+        <Route element={<RequireAuth researcher />}>
+          <Route path="/estudos" element={<AppLayout />}>
+            <Route index element={<StudiesListPage />} />
+            <Route path="novo" element={<StudyNewPage />} />
+          </Route>
         </Route>
 
         <Route path="/estudos/:studyId" element={<AppLayout />}>
@@ -82,7 +103,7 @@ export default function App() {
         </Route>
       </Route>
 
-      <Route path="*" element={<Navigate to="/estudos" replace />} />
+      <Route path="*" element={<HomeRedirect />} />
     </Routes>
   )
 }

@@ -38,6 +38,18 @@ const adminNav: NavItem[] = [
   { key: 'nav.admin.pool', to: '/admin/bolsa-de-voluntarios', icon: PoolIcon },
 ]
 
+const studiesNav: NavItem[] = [
+  { key: 'nav.myStudies', to: '/estudos', icon: FolderIcon },
+]
+
+const adminStudyNavKeys: ReadonlySet<TranslationKey> = new Set([
+  'nav.overview',
+  'nav.plan',
+  'nav.activities',
+  'nav.participants',
+  'nav.entries',
+])
+
 const statusKeys = {
   ongoing: 'study.status.ongoing',
   draft: 'study.status.draft',
@@ -77,6 +89,13 @@ export default function AppLayout() {
 
   const isAdmin = user?.role === 'admin'
   const inStudy = Boolean(studyId)
+  const homePath = isAdmin ? '/admin/contas' : '/estudos'
+  const [notice] = useState<{ text: string; path: string } | null>(() => {
+    const state = location.state as { passwordChanged?: boolean } | null
+    return state?.passwordChanged
+      ? { text: t('password.changed'), path: location.pathname }
+      : null
+  })
 
   useEffect(() => {
     if (isAdmin && !inStudy && (location.pathname === '/estudos' || location.pathname === '/estudos/novo')) {
@@ -84,7 +103,7 @@ export default function AppLayout() {
     }
   }, [isAdmin, inStudy, location.pathname, navigate])
 
-  const studiesQuery = useStudies()
+  const studiesQuery = useStudies(inStudy || !isAdmin)
   const pendingErasuresQuery = usePendingErasureRequests(isAdmin)
   const studies = studiesQuery.data ?? []
   const currentStudy = studies.find((study) => study.id === studyId)
@@ -104,11 +123,15 @@ export default function AppLayout() {
       ]
     : []
 
-  // "Aqui não se alteram estudos": an administrator only follows a study, on its read-only pages.
-  const adminStudyNav = researcherNav.filter(
-    (item) => item.key === 'nav.overview' || item.key === 'nav.plan',
-  )
-  const navItems = inStudy ? (isAdmin ? adminStudyNav : researcherNav) : isAdmin ? adminNav : []
+  // Administrators inspect a study in read-only mode (PT-021); Export and Settings remain researcher-only.
+  const adminStudyNav = researcherNav.filter((item) => adminStudyNavKeys.has(item.key))
+  const navItems = inStudy
+    ? isAdmin
+      ? adminStudyNav
+      : researcherNav
+    : isAdmin
+      ? adminNav
+      : studiesNav
   const isAdminArea = isAdmin && !inStudy
   const currentItem = navItems.find(
     (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
@@ -160,10 +183,10 @@ export default function AppLayout() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-inner">
-          <div className="brand">
+          <Link className="brand" to={homePath}>
             <LogoMark />
             <span className="brand-name">{t('app.name')}</span>
-          </div>
+          </Link>
 
           {!isAdmin && studyId ? (
             <div className="study-switcher-wrap" ref={switcherRef}>
@@ -362,6 +385,11 @@ export default function AppLayout() {
         </header>
 
         <main className="app-content">
+          {notice && notice.path === location.pathname ? (
+            <div className="layout-notice" role="status">
+              {notice.text}
+            </div>
+          ) : null}
           <Outlet />
         </main>
       </div>

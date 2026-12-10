@@ -60,11 +60,15 @@ function toApiError(error: unknown, response: Response): ActivitiesApiError {
 }
 
 export function activitiesErrorMessage(error: unknown): string {
-  if (!(error instanceof ActivitiesApiError)) {
+  const candidate = error as { code?: unknown; status?: unknown } | null | undefined
+  const code = typeof candidate?.code === 'string' ? candidate.code : null
+  const status = typeof candidate?.status === 'number' ? candidate.status : null
+
+  if (!(error instanceof ActivitiesApiError) && code === null) {
     return t('error.network')
   }
 
-  switch (error.code) {
+  switch (code) {
     case 'study_not_found':
       return t('error.study_not_found')
     case 'activity_not_found':
@@ -72,14 +76,34 @@ export function activitiesErrorMessage(error: unknown): string {
     case 'forbidden':
       return t('error.forbidden')
     case 'study_closed':
-      return t('error.study_closed')
     case 'invalid_status_transition':
       return t('error.study_closed')
     case 'validation_error':
       return t('error.validation')
+    case 'not_authenticated':
+    case 'token_expired':
+    case 'invalid_token':
+      return t('error.not_authenticated')
     default:
-      return t('error.generic')
+      break
   }
+
+  if (status === 401) {
+    return t('error.not_authenticated')
+  }
+  if (status === 403) {
+    return t('error.forbidden')
+  }
+  if (status === 404) {
+    return t('error.activity_not_found')
+  }
+  if (status === 409) {
+    return t('error.study_closed')
+  }
+  if (status === 422) {
+    return t('error.validation')
+  }
+  return t('error.generic')
 }
 
 const scaleKindFromApi: Record<NonNullable<ActivityOptions['scale_type']>, ScaleKind> = {
@@ -231,7 +255,127 @@ export function draftToBody(draft: ActivityDraft): ActivityCreate {
   }
 }
 
-export function draftValidationError(draft: ActivityDraft): string | null {
+export type ActivityNumericField =
+  | 'effortMinutes'
+  | 'freeEntriesPerDay'
+  | 'requestsPerDay'
+  | 'minGapMinutes'
+
+export type ActivityFieldErrors = Partial<Record<ActivityNumericField | 'window', string>>
+
+export const ACTIVITY_LIMITS: Record<ActivityNumericField, { min: number; max: number }> = {
+  effortMinutes: { min: 1, max: 60 },
+  freeEntriesPerDay: { min: 1, max: 20 },
+  requestsPerDay: { min: 1, max: 12 },
+  minGapMinutes: { min: 0, max: 720 },
+}
+
+// Compute the numeric low/high bounds shown on scale ends; 11-point number scales run 0..10.
+// Examples:
+// scaleBounds('number', 11) -> { low: 0, high: 10 }
+// scaleBounds('number', 7) -> { low: 1, high: 7 }
+// scaleBounds('bar', 7) -> { low: 0, high: 100 }
+export function scaleBounds(kind: ScaleKind, points: number): { low: number; high: number } {
+  if (kind === 'bar') {
+    return { low: 0, high: 100 }
+  }
+  const low = kind === 'number' && points === 11 ? 0 : 1
+  return { low, high: low + points - 1 }
+}
+
+// Parse an HH:MM string into minutes since midnight, returning null for invalid formats.
+// Examples:
+// timeToMinutes('08:30') -> 510
+// timeToMinutes('23:59') -> 1439
+// timeToMinutes('') -> null
+export function timeToMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value.trim())
+  if (!match) {
+    return null
+  }
+  const hours = Number.parseInt(match[1], 10)
+  const minutes = Number.parseInt(match[2], 10)
+  if (hours > 23 || minutes > 59) {
+    return null
+  }
+  return hours * 60 + minutes
+}
+
+// True only when the window strictly starts at 00:00 and ends at 23:59.
+// Examples:
+// isAllDayWindow('00:00', '23:59') -> true
+// isAllDayWindow('09:00', '20:00') -> false
+export function isAllDayWindow(start: string, end: string): boolean {
+  return start.trim().slice(0, 5) === '00:00' && end.trim().slice(0, 5) === '23:59'
+}
+
+// True when both times are valid and windowEnd is strictly after windowStart.
+// Examples:
+// isValidWindow('08:00', '22:00') -> true
+// isValidWindow('20:00', '20:00') -> false
+// isValidWindow('21:00', '09:00') -> false
+export function isValidWindow(start: string, end: string): boolean {
+  const startMinutes = timeToMinutes(start)
+  const endMinutes = timeToMinutes(end)
+  return startMinutes !== null && endMinutes !== null && endMinutes > startMinutes
+}
+
+// Parse a decimal integer string and verify it sits within [min, max].
+// Examples:
+// parseIntegerInRange('15', 1, 60) -> { value: 15, valid: true }
+// parseIntegerInRange('61', 1, 60) -> { value: 61, valid: false }
+// parseIntegerInRange('', 1, 60) -> { value: null, valid: false }
+export function parseIntegerInRange(
+  raw: string,
+  min: number,
+  max: number,
+): { value: number | null; valid: boolean } {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) {
+    return { value: null, valid: false }
+  }
+  const value = Number.parseInt(trimmed, 10)
+  return { value, valid: Number.isSafeInteger(value) && value >= min && value <= max }
+}
+
+// Validate the activity numeric limits and time window on every edit.
+// Examples:
+// draftFieldErrors(newActivityDraft()) -> {}
+// draftFieldErrors({ ...newActivityDraft(), windowEnd: '08:00' }) -> { window: '...' }
+// draftFieldErrors({ ...newActivityDraft(), effortMinutes: 90 }) -> { effortMinutes: '...' }
+export function draftFieldErrors(
+  draft: ActivityDraft,
+  rawInputs?: Partial<Record<ActivityNumericField, string>>,
+): ActivityFieldErrors {
+  const errors: ActivityFieldErrors = {}
+
+  const checkNumeric = (field: ActivityNumericField, enabled = true) => {
+    if (!enabled) {
+      return
+    }
+    const { min, max } = ACTIVITY_LIMITS[field]
+    const raw = rawInputs?.[field] ?? String(draft[field])
+    if (!parseIntegerInRange(raw, min, max).valid) {
+      errors[field] = t('edit.error.range', { min, max })
+    }
+  }
+
+  checkNumeric('effortMinutes')
+  checkNumeric('freeEntriesPerDay', draft.freeEntriesEnabled)
+  checkNumeric('requestsPerDay')
+  checkNumeric('minGapMinutes')
+
+  if (!isValidWindow(draft.windowStart, draft.windowEnd)) {
+    errors.window = t('edit.error.window')
+  }
+
+  return errors
+}
+
+export function draftValidationError(
+  draft: ActivityDraft,
+  rawInputs?: Partial<Record<ActivityNumericField, string>>,
+): string | null {
   if (!draft.title.trim()) {
     return t('edit.error.title')
   }
@@ -260,6 +404,16 @@ export function draftValidationError(draft: ActivityDraft): string | null {
     if (new Set(normalized.map((choice) => choice.toLowerCase())).size !== normalized.length) {
       return t('edit.choice.duplicate')
     }
+  }
+  const fieldErrors = draftFieldErrors(draft, rawInputs)
+  const firstFieldError =
+    fieldErrors.effortMinutes ??
+    fieldErrors.freeEntriesPerDay ??
+    fieldErrors.window ??
+    fieldErrors.requestsPerDay ??
+    fieldErrors.minGapMinutes
+  if (firstFieldError) {
+    return firstFieldError
   }
   return null
 }

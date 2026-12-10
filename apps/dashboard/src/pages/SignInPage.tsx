@@ -30,7 +30,7 @@ function forgotErrorMessage(error: unknown): string {
 export default function SignInPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { status, user, signIn } = useAuth()
+  const { status, user, signIn, sessionLost, clearSessionLost } = useAuth()
   const [mode, setMode] = useState<'signin' | 'forgot'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -40,10 +40,22 @@ export default function SignInPage() {
   const [forgotSubmitting, setForgotSubmitting] = useState(false)
   const [forgotSent, setForgotSent] = useState(false)
   const [forgotError, setForgotError] = useState('')
-  const [notice] = useState(() => {
-    const state = location.state as { passwordReset?: boolean } | null
-    return state?.passwordReset ? t('signIn.resetDone') : ''
+  const [notice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(() => {
+    const state = location.state as { passwordReset?: boolean; sessionLost?: boolean } | null
+    if (state?.passwordReset) {
+      return { text: t('signIn.resetDone'), tone: 'success' }
+    }
+    if (state?.sessionLost || sessionLost) {
+      return { text: t('signIn.sessionLost'), tone: 'warning' }
+    }
+    return null
   })
+
+  useEffect(() => {
+    if (sessionLost) {
+      clearSessionLost()
+    }
+  }, [sessionLost, clearSessionLost])
 
   useEffect(() => {
     if (status === 'authenticated') {
@@ -138,8 +150,11 @@ export default function SignInPage() {
           </div>
 
           {notice ? (
-            <div className="signin-alert is-success" role="status">
-              {notice}
+            <div
+              className={notice.tone === 'success' ? 'signin-alert is-success' : 'signin-alert'}
+              role={notice.tone === 'success' ? 'status' : 'alert'}
+            >
+              {notice.text}
             </div>
           ) : null}
 

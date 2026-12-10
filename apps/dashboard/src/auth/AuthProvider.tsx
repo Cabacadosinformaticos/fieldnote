@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as authApi from '../api/auth'
 import type { AuthUser } from '../api/auth'
+import { setOnSessionLost } from '../api/client'
 import { AuthContext, type AuthStatus } from './context'
 
 type PendingSignIn = { email: string; password: string }
@@ -11,15 +12,36 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading')
   const [user, setUser] = useState<AuthUser | null>(null)
   const [pending, setPending] = useState<PendingSignIn | null>(null)
+  const [sessionLost, setSessionLost] = useState(false)
+  const statusRef = useRef<AuthStatus>('loading')
 
   // Shared by sign-out and failed session restoration so the next account on the same tab
   // never sees cached queries from the previous user.
   const endSession = useCallback(() => {
+    statusRef.current = 'anonymous'
     queryClient.clear()
     setPending(null)
     setUser(null)
     setStatus('anonymous')
   }, [queryClient])
+
+  const clearSessionLost = useCallback(() => {
+    setSessionLost(false)
+  }, [])
+
+  useEffect(() => {
+    setOnSessionLost(() => {
+      // Ignore 401s when not signed in so initial silent refresh or login errors never loop.
+      if (statusRef.current !== 'authenticated') {
+        return
+      }
+      setSessionLost(true)
+      endSession()
+    })
+    return () => {
+      setOnSessionLost(null)
+    }
+  }, [endSession])
 
   useEffect(() => {
     let active = true
@@ -30,6 +52,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
         if (restored) {
+          statusRef.current = 'authenticated'
+          setSessionLost(false)
           setUser(restored)
           setStatus('authenticated')
           return
@@ -53,6 +77,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       setPending({ email, password })
       return outcome.status
     }
+    statusRef.current = 'authenticated'
+    setSessionLost(false)
     setPending(null)
     setUser(outcome.user)
     setStatus('authenticated')
@@ -69,6 +95,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
         )
       }
       const nextUser = await authApi.signInTotp(pending.email, pending.password, totpCode)
+      statusRef.current = 'authenticated'
+      setSessionLost(false)
       setPending(null)
       setUser(nextUser)
       setStatus('authenticated')
@@ -98,6 +126,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       }
       await authApi.confirmTotpEnrolment(pending.email, pending.password, totpCode)
       const nextUser = await authApi.signInTotp(pending.email, pending.password, totpCode)
+      statusRef.current = 'authenticated'
+      setSessionLost(false)
       setPending(null)
       setUser(nextUser)
       setStatus('authenticated')
@@ -109,6 +139,7 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.signOut()
     } finally {
+      setSessionLost(false)
       endSession()
     }
   }, [endSession])
@@ -118,6 +149,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       pendingEmail: pending?.email ?? null,
+      sessionLost,
+      clearSessionLost,
       signIn,
       signInTotp,
       enrolTotp,
@@ -129,6 +162,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       status,
       user,
       pending,
+      sessionLost,
+      clearSessionLost,
       signIn,
       signInTotp,
       enrolTotp,
