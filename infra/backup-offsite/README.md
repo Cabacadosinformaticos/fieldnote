@@ -42,14 +42,32 @@ install -m 600 env.example /etc/fieldnote-backup-offsite.env
 defaults to 30. The pull uses rclone's S3-compatible `Other` provider with
 path-style requests for Garage.
 
+## How it reaches Garage
+
+Garage has no port on the LAN, and Traefik only listens on each node's loopback
+(`127.0.0.1:8090`). `run-offsite.sh` opens an SSH tunnel to that port as a user
+whose key can do nothing else (`authorized_keys` on node 1:
+`restrict,port-forwarding,permitopen="127.0.0.1:8090",command="/bin/false"`),
+runs the pull against `http://127.0.0.1:8090` and closes the tunnel. Traefik's
+`backups` router accepts only traffic that came in through the published port
+(`172.18.0.0/16`, docker_gwbridge); a request through the public gateways
+reaches Traefik over the overlay and gets 403 before Garage sees it.
+
+What runs today: container `fieldnote-offsite` (CT 320, 192.168.1.29) on the
+group's second server, 512 MiB, archives on a separate 20 GiB volume at
+`/srv/backups`, env in `/root/.fieldnote/offsite.env`, private key next to it.
+
 ## Schedule
 
 Install rclone and Python 3 on the off-host machine. This cron entry sources
 the protected environment and appends the single-line run summary:
 
 ```cron
-15 3 * * * set -a; . /etc/fieldnote-backup-offsite.env; set +a; bash /opt/fieldnote/infra/backup-offsite/pull-backups.sh >> /var/log/fieldnote-backup-offsite.log 2>&1
+20 */6 * * * root /opt/fieldnote-offsite/run-offsite.sh >> /var/log/fieldnote-offsite.log 2>&1
 ```
+
+Without the tunnel (a machine that can reach the S3 endpoint directly), source
+the env file and call `pull-backups.sh` instead.
 
 ## Restore drill
 
