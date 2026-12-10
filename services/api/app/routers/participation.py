@@ -94,6 +94,7 @@ def _participant_out(session: Session, participant: Participant) -> ParticipantM
         alias=participant.alias,
         locale=participant.locale,
         entered_at=participant.entered_at,
+        left_at=participant.left_at,
         availability_any_time=bool(participant.availability_any_time),
         has_consent=service.has_consent(session, participant),
         push_token_registered=participant.push_token is not None,
@@ -110,6 +111,8 @@ def _existing_out(participant: Participant) -> ExistingParticipationOut:
         can_return=participant.status == ParticipantStatus.WITHDRAWN,
         can_erase=participant.status != ParticipantStatus.ERASURE_SCHEDULED,
         can_cancel_erasure=participant.status == ParticipantStatus.ERASURE_SCHEDULED,
+        entered_at=participant.entered_at,
+        left_at=participant.left_at,
         decided_at=participant.decided_at,
         erasure_due_at=participant.erasure_due_at,
     )

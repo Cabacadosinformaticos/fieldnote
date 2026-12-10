@@ -1,20 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { formatDate, formatPeriod, formatTeam } from '@/components/join/format';
+import { formatDateCompact, formatPeriod, formatTeam } from '@/components/join/format';
+import { clearInviteCode } from '@/components/join/savedInvitation';
 import { Screen } from '@/components/Screen';
 import { tj } from '@/i18n/tj';
-import { useJoinSession } from '@/state/join';
+import {
+  acceptInvitation,
+  existingParticipationDates,
+  useJoinSession,
+} from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 export default function AlreadyScreen() {
-  const { lookup } = useJoinSession();
+  const { code, lookup, reset } = useJoinSession();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const study = lookup?.study;
   const existing = lookup?.existing_participation;
 
@@ -23,6 +30,41 @@ export default function AlreadyScreen() {
       router.replace('/');
     }
   }, [lookup]);
+
+  const resumeStudy = async () => {
+    if (!lookup) {
+      router.replace('/');
+      return;
+    }
+
+    setSubmitting(true);
+    setError(null);
+
+    const result = await acceptInvitation(lookup, code ?? '', []);
+    setSubmitting(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+
+    await clearInviteCode();
+    const studyId = result.participant.study.id;
+    router.dismissAll();
+
+    if (
+      result.outcome === 'waiting_approval' ||
+      result.outcome === 'pending_approval' ||
+      result.participant.status === 'pending_approval'
+    ) {
+      router.replace({ pathname: '/join/waiting', params: { studyId } });
+    } else {
+      router.replace('/(tabs)');
+    }
+  };
+
+  const { enteredAt } = existingParticipationDates(existing);
+  const enteredLabel = enteredAt ? formatDateCompact(enteredAt) : '';
 
   return (
     <Screen contentStyle={styles.content}>
@@ -68,10 +110,8 @@ export default function AlreadyScreen() {
             <View style={styles.rowText}>
               <Text style={styles.rowLabel}>{tj('already.enteredLabel')}</Text>
               <Text style={styles.rowValue}>
-                {existing?.decided_at
-                  ? tj('already.entered', {
-                      date: formatDate(existing.decided_at),
-                    })
+                {enteredLabel
+                  ? tj('already.entered', { date: enteredLabel })
                   : tj('already.enteredUnknown')}
               </Text>
             </View>
@@ -84,16 +124,29 @@ export default function AlreadyScreen() {
         <Text style={styles.codeNoteText}>{tj('code.note')}</Text>
       </View>
 
+      {error ? (
+        <View style={styles.errorCard}>
+          <Ionicons name="alert-circle-outline" size={20} color={colors.primaryDark} />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.spacer} />
 
       <View style={styles.actions}>
         <Button
-          label={tj('already.open')}
-          onPress={() => router.replace('/(tabs)')}
+          disabled={submitting}
+          label={submitting ? tj('already.opening') : tj('already.open')}
+          onPress={() => {
+            void resumeStudy();
+          }}
         />
         <Pressable
           accessibilityRole="link"
-          onPress={() => router.replace('/')}
+          onPress={() => {
+            reset();
+            router.replace('/');
+          }}
           style={styles.homeLink}
         >
           <Text style={styles.homeLinkText}>{tj('already.backHome')}</Text>
@@ -195,6 +248,24 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 19,
+    color: colors.textBody,
+  },
+  errorCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    borderRadius: radii.xl,
+    paddingVertical: spacing.md,
+    paddingHorizontal: 14,
+    backgroundColor: colors.surface,
+  },
+  errorText: {
+    flex: 1,
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
     color: colors.textBody,
   },
   spacer: {

@@ -72,6 +72,8 @@ class ExistingParticipationOut(BaseModel):
     can_return: bool
     can_erase: bool
     can_cancel_erasure: bool
+    entered_at: datetime | None
+    left_at: datetime | None
     decided_at: datetime | None
     erasure_due_at: datetime | None
 
@@ -107,6 +109,7 @@ class ParticipantMeOut(BaseModel):
     alias: str | None
     locale: Locale | None
     entered_at: datetime | None
+    left_at: datetime | None
     availability_any_time: bool
     has_consent: bool
     push_token_registered: bool

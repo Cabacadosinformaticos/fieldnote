@@ -5,6 +5,13 @@ import type { components } from '@/api/schema';
 import type { TeamMemberLike } from '@/components/join/format';
 
 export type ParticipationStatus = components['schemas']['ParticipantStatus'];
+export type ParticipantMe = components['schemas']['ParticipantMeOut'];
+
+export type ConsentSnapshot = {
+  consentText?: string | null;
+  consentVersion?: string | null;
+  consentedAt?: string | null;
+};
 
 type ParticipationStatusListener = (
   studyId: string,
@@ -43,6 +50,9 @@ export type Participation = {
   title: string;
   description: string | null;
   consentText: string | null;
+  consentVersion: string | null;
+  consentedAt: string | null;
+  enteredAt: string | null;
   team: TeamMemberLike[];
   maxPromptsPerDay: number | null;
   todayFreeEntryDisplay: TodayFreeEntryDisplay;
@@ -57,19 +67,57 @@ export type Participation = {
 /** Older callers keep the fields they do not know; the stored value is preserved. */
 export type ParticipationInput = Omit<
   Participation,
-    | 'updatedAt'
+  | 'updatedAt'
   | 'description'
   | 'consentText'
+  | 'consentVersion'
+  | 'consentedAt'
+  | 'enteredAt'
   | 'team'
   | 'maxPromptsPerDay'
   | 'todayFreeEntryDisplay'
 > & {
   description?: string | null;
   consentText?: string | null;
+  consentVersion?: string | null;
+  consentedAt?: string | null;
+  enteredAt?: string | null;
   team?: TeamMemberLike[] | null;
   maxPromptsPerDay?: number | null;
   todayFreeEntryDisplay?: string | null;
 };
+
+/**
+ * Maps a `ParticipantMeOut` response to the SQLite input shape, optionally attaching
+ * the accepted consent snapshot captured at join time.
+ *
+ * // Examples:
+ * // participationFromMe(me).studyId -> me.study.id
+ * // participationFromMe(me, { consentVersion: '2.0', consentedAt: '2026-10-09T10:00:00Z' }).consentVersion -> '2.0'
+ */
+export function participationFromMe(
+  me: ParticipantMe,
+  consent?: ConsentSnapshot,
+): ParticipationInput {
+  return {
+    studyId: me.study.id,
+    title: me.study.title,
+    description: me.study.description,
+    consentText:
+      consent?.consentText !== undefined ? consent.consentText : me.study.consent_text,
+    consentVersion: consent?.consentVersion ?? null,
+    consentedAt: consent?.consentedAt ?? null,
+    enteredAt: me.entered_at,
+    team: me.study.team,
+    maxPromptsPerDay: me.study.max_prompts_per_day,
+    todayFreeEntryDisplay: me.study.today_free_entry_display,
+    status: me.status,
+    alias: me.alias,
+    startsOn: me.study.starts_on,
+    endsOn: me.study.ends_on,
+    timezone: me.study.timezone,
+  };
+}
 
 const DATABASE_NAME = 'fieldnote-participations.db';
 const TOKEN_PREFIX = 'fieldnote.device.';
@@ -82,6 +130,9 @@ const CREATE_TABLE = `
     title TEXT NOT NULL,
     description TEXT,
     consent_text TEXT,
+    consent_version TEXT,
+    consented_at TEXT,
+    entered_at TEXT,
     team TEXT,
     max_prompts_per_day INTEGER,
     today_free_entry_display TEXT,
@@ -97,6 +148,9 @@ const CREATE_TABLE = `
 const ADDED_COLUMNS: { name: string; definition: string }[] = [
   { name: 'description', definition: 'TEXT' },
   { name: 'consent_text', definition: 'TEXT' },
+  { name: 'consent_version', definition: 'TEXT' },
+  { name: 'consented_at', definition: 'TEXT' },
+  { name: 'entered_at', definition: 'TEXT' },
   { name: 'team', definition: 'TEXT' },
   { name: 'max_prompts_per_day', definition: 'INTEGER' },
   { name: 'today_free_entry_display', definition: 'TEXT' },
@@ -137,6 +191,9 @@ type ParticipationRow = {
   title: string;
   description: string | null;
   consent_text: string | null;
+  consent_version: string | null;
+  consented_at: string | null;
+  entered_at: string | null;
   team: string | null;
   max_prompts_per_day: number | null;
   today_free_entry_display: string | null;
@@ -179,6 +236,9 @@ function toParticipation(row: ParticipationRow): Participation {
     title: row.title,
     description: row.description,
     consentText: row.consent_text,
+    consentVersion: row.consent_version,
+    consentedAt: row.consented_at,
+    enteredAt: row.entered_at,
     team: parseTeam(row.team),
     maxPromptsPerDay: row.max_prompts_per_day,
     todayFreeEntryDisplay: normalizeTodayFreeEntryDisplay(
@@ -211,15 +271,21 @@ export async function saveParticipation(input: ParticipationInput): Promise<void
     'SELECT status FROM participations WHERE study_id = ?',
     input.studyId,
   );
+  // Consent snapshot fields and entered_at are write-once so later refreshes from /me never
+  // replace the accepted version with a newer study text (FR-03, AP-039).
   await db.runAsync(
     `INSERT INTO participations
-       (study_id, title, description, consent_text, team, max_prompts_per_day,
-        today_free_entry_display, status, alias, starts_on, ends_on, timezone, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (study_id, title, description, consent_text, consent_version, consented_at, entered_at,
+        team, max_prompts_per_day, today_free_entry_display, status, alias, starts_on, ends_on,
+        timezone, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(study_id) DO UPDATE SET
        title = excluded.title,
        description = COALESCE(excluded.description, participations.description),
-       consent_text = COALESCE(excluded.consent_text, participations.consent_text),
+       consent_text = COALESCE(participations.consent_text, excluded.consent_text),
+       consent_version = COALESCE(participations.consent_version, excluded.consent_version),
+       consented_at = COALESCE(participations.consented_at, excluded.consented_at),
+       entered_at = COALESCE(participations.entered_at, excluded.entered_at),
        team = COALESCE(excluded.team, participations.team),
        max_prompts_per_day = COALESCE(
          excluded.max_prompts_per_day,
@@ -240,6 +306,9 @@ export async function saveParticipation(input: ParticipationInput): Promise<void
       input.title,
       input.description ?? null,
       input.consentText ?? null,
+      input.consentVersion ?? null,
+      input.consentedAt ?? null,
+      input.enteredAt ?? null,
       input.team ? JSON.stringify(input.team) : null,
       input.maxPromptsPerDay ?? null,
       input.todayFreeEntryDisplay ?? null,

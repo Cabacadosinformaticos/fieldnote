@@ -242,6 +242,9 @@ export default function AcceptedConsentScreen() {
           ? state.cached?.title ?? null
           : null;
 
+  const hasStoredConsentMeta =
+    state.kind === 'offline' && Boolean(state.cached?.consentVersion);
+
   const versionLine =
     state.kind === 'loaded'
       ? formatAcceptedLine(
@@ -249,7 +252,13 @@ export default function AcceptedConsentScreen() {
           state.consent.accepted_at,
           state.cached?.timezone,
         )
-      : null;
+      : state.kind === 'offline' && state.cached?.consentVersion
+        ? formatAcceptedLine(
+            state.cached.consentVersion,
+            state.cached.consentedAt ?? '',
+            state.cached.timezone,
+          )
+        : null;
 
   return (
     <Screen contentStyle={styles.content}>
@@ -309,25 +318,27 @@ export default function AcceptedConsentScreen() {
 
       {state.kind === 'offline' ? (
         <>
-          <View style={styles.noticeCard}>
-            <View style={styles.noticeRow}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={20}
-                color={colors.primaryDark}
+          {hasStoredConsentMeta ? null : (
+            <View style={styles.noticeCard}>
+              <View style={styles.noticeRow}>
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={20}
+                  color={colors.primaryDark}
+                />
+                <Text style={styles.noticeText}>
+                  {state.cached
+                    ? tm('consentView.offlineNotice')
+                    : tm('consentView.loadError')}
+                </Text>
+              </View>
+              <Button
+                label={tm('consentView.retry')}
+                onPress={retry}
+                variant="secondary"
               />
-              <Text style={styles.noticeText}>
-                {state.cached
-                  ? tm('consentView.offlineNotice')
-                  : tm('consentView.loadError')}
-              </Text>
             </View>
-            <Button
-              label={tm('consentView.retry')}
-              onPress={retry}
-              variant="secondary"
-            />
-          </View>
+          )}
 
           {state.cached ? (
             <Card style={styles.card}>

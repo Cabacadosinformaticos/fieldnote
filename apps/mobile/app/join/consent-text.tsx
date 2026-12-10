@@ -8,16 +8,16 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ConsentDeclineDialog } from '@/components/join/ConsentDeclineDialog';
 import { ConsentText } from '@/components/join/ConsentText';
-import { StepProgress } from '@/components/join/StepProgress';
+import { StepProgress, joinStepPosition } from '@/components/join/StepProgress';
 import { Screen } from '@/components/Screen';
 import { tj } from '@/i18n/tj';
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
-/** Join step 2 consent screen, kept strictly for an active join lookup (read-only views live in /study/consent). */
+/** Join consent screen kept strictly for an active join lookup (read-only views live in /study/consent). */
 export default function ConsentTextScreen() {
   const [declineVisible, setDeclineVisible] = useState(false);
-  const { lookup } = useJoinSession();
+  const { lookup, setAnswers } = useJoinSession();
 
   const leaveStudy = () => {
     setDeclineVisible(false);
@@ -34,6 +34,18 @@ export default function ConsentTextScreen() {
     return null;
   }
 
+  const hasQuestions = lookup.questions.length > 0;
+  const { step, total } = joinStepPosition('consent', hasQuestions);
+
+  const acceptConsent = () => {
+    if (hasQuestions) {
+      router.push('/join/questions');
+    } else {
+      setAnswers([]);
+      router.push('/join/availability');
+    }
+  };
+
   return (
     <Screen contentStyle={styles.content}>
       <StatusBar style="dark" />
@@ -42,7 +54,11 @@ export default function ConsentTextScreen() {
         <BackButton onPress={() => router.back()} />
       </View>
 
-      <StepProgress filled={2} label={tj('consent.step')} />
+      <StepProgress
+        filled={step}
+        total={total}
+        label={tj('consent.step', { step, total })}
+      />
 
       <View style={styles.intro}>
         <Text style={typography.title}>{tj('consent.title')}</Text>
@@ -60,10 +76,7 @@ export default function ConsentTextScreen() {
       </Card>
 
       <View style={styles.actions}>
-        <Button
-          label={tj('consent.accept')}
-          onPress={() => router.push('/join/questions')}
-        />
+        <Button label={tj('consent.accept')} onPress={acceptConsent} />
         <Button
           label={tj('consent.decline')}
           onPress={() => setDeclineVisible(true)}

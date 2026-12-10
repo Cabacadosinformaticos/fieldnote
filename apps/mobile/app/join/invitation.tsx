@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ComponentProps } from 'react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { api } from '@/api/client';
+import { accountClient, api } from '@/api/client';
 import { getAndroidId } from '@/api/device';
 import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
 import { BackButton } from '@/components/BackButton';
@@ -14,6 +14,7 @@ import { Card } from '@/components/Card';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { accountHref } from '@/components/account/navigation';
 import {
+  formatDate,
   formatEntryTypes,
   formatPeriod,
   formatRequestsPerDay,
@@ -32,17 +33,182 @@ import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
-type Status = 'loading' | 'ready' | 'error';
+type BlockedKind = 'removed' | 'erasure_scheduled' | 'declined';
+
+type ViewState =
+  | { kind: 'loading' }
+  | { kind: 'ready' }
+  | {
+      kind: 'blocked';
+      status: BlockedKind;
+      studyTitle: string | null;
+      erasureDueAt: string | null;
+    }
+  | {
+      kind: 'error';
+      title: string;
+      body: string;
+      retryable: boolean;
+    };
+
+type ApiErrorBody = {
+  error?: {
+    code?: string;
+  };
+};
+
+function readErrorCode(error: unknown): string | null {
+  const code = (error as ApiErrorBody | undefined)?.error?.code;
+  return typeof code === 'string' && code.length > 0 ? code : null;
+}
+
+/**
+ * Maps an existing blocked participation status to its dedicated state card copy (AP-018).
+ *
+ * // Examples:
+ * // blockedStateView('declined', null).title -> 'Entrada não aceite'
+ * // blockedStateView('erasure_scheduled', '2026-10-16T14:00:00Z').body -> contains '16 out. 2026'
+ */
+function blockedStateView(
+  status: BlockedKind,
+  erasureDueAt: string | null,
+): { icon: IoniconName; title: string; body: string } {
+  switch (status) {
+    case 'removed':
+      return {
+        icon: 'remove-circle-outline',
+        title: tj('invitation.removedTitle'),
+        body: tj('invitation.removedBody'),
+      };
+    case 'erasure_scheduled': {
+      const dueDate = erasureDueAt ? formatDate(erasureDueAt) : '';
+      return {
+        icon: 'trash-outline',
+        title: tj('invitation.erasureTitle'),
+        body: dueDate
+          ? tj('invitation.erasureBody', { date: dueDate })
+          : tj('invitation.erasureBodyNoDate'),
+      };
+    }
+    case 'declined':
+      return {
+        icon: 'close-circle-outline',
+        title: tj('invitation.declinedTitle'),
+        body: tj('invitation.declinedBody'),
+      };
+  }
+}
+
+/**
+ * Classifies lookup failures into permanent vs retryable errors with specific messages (AP-028).
+ *
+ * // Examples:
+ * // classifyLookupError('code_expired', 404, null) -> { kind: 'error', retryable: false, ... }
+ * // classifyLookupError(null, 503, null) -> { kind: 'error', retryable: true, ... }
+ * // classifyLookupError('participation_removed', 409, null) -> { kind: 'blocked', status: 'removed', ... }
+ */
+function classifyLookupError(
+  errorCode: string | null,
+  httpStatus: number,
+  rawError: unknown,
+): ViewState {
+  if (errorCode === 'participation_removed') {
+    return { kind: 'blocked', status: 'removed', studyTitle: null, erasureDueAt: null };
+  }
+  if (errorCode === 'erasure_scheduled') {
+    return {
+      kind: 'blocked',
+      status: 'erasure_scheduled',
+      studyTitle: null,
+      erasureDueAt: null,
+    };
+  }
+  if (errorCode === 'entry_declined') {
+    return { kind: 'blocked', status: 'declined', studyTitle: null, erasureDueAt: null };
+  }
+
+  switch (errorCode) {
+    case 'code_expired':
+    case 'invite_expired':
+      return {
+        kind: 'error',
+        title: tj('invitation.codeExpiredTitle'),
+        body: tj('error.codeExpired'),
+        retryable: false,
+      };
+    case 'code_used':
+    case 'code_already_used':
+    case 'invite_used':
+      return {
+        kind: 'error',
+        title: tj('invitation.codeUsedTitle'),
+        body: tj('error.codeUsed'),
+        retryable: false,
+      };
+    case 'study_closed':
+      return {
+        kind: 'error',
+        title: tj('invitation.studyClosedTitle'),
+        body: tj('error.studyClosed'),
+        retryable: false,
+      };
+    case 'too_many_attempts':
+      return {
+        kind: 'error',
+        title: tj('invitation.loadErrorTitle'),
+        body: tj('error.tooManyAttempts'),
+        retryable: true,
+      };
+    case 'invalid_code':
+      return {
+        kind: 'error',
+        title: tj('invitation.loadErrorTitle'),
+        body: tj('error.invalidCode'),
+        retryable: false,
+      };
+    default:
+      return {
+        kind: 'error',
+        title: tj('invitation.loadErrorTitle'),
+        body: apiErrorMessage(rawError),
+        retryable: httpStatus >= 500,
+      };
+  }
+}
 
 export default function InvitationScreen() {
-  const { code, lookup, reset, setLookup } = useJoinSession();
-  const [status, setStatus] = useState<Status>(lookup ? 'ready' : 'loading');
-  const [error, setError] = useState('');
+  const {
+    code,
+    lookup,
+    reset,
+    returnToInvitation,
+    setLookup,
+    setReturnToInvitation,
+  } = useJoinSession();
+  const [view, setView] = useState<ViewState>(() =>
+    lookup && !returnToInvitation ? { kind: 'ready' } : { kind: 'loading' },
+  );
   const [attempt, setAttempt] = useState(0);
   const [showDecline, setShowDecline] = useState(false);
   const [showLater, setShowLater] = useState(false);
 
+  // Coming back from the account detour forces a fresh lookup with the new account token
+  // so existing participations linked to that account are detected (AP-020).
+  useFocusEffect(
+    useCallback(() => {
+      if (returnToInvitation) {
+        setReturnToInvitation(false);
+        setLookup(null);
+        setView({ kind: 'loading' });
+      }
+    }, [returnToInvitation, setLookup, setReturnToInvitation]),
+  );
+
   useEffect(() => {
+    if (returnToInvitation) {
+      return;
+    }
+
     if (lookup) {
       return;
     }
@@ -55,27 +221,40 @@ export default function InvitationScreen() {
     let active = true;
 
     const lookupCode = async () => {
-      setStatus('loading');
-      setError('');
+      setView({ kind: 'loading' });
 
       try {
-        const result = await api.POST('/api/v1/participation/invitations/lookup', {
-          body: { code, android_id: getAndroidId() },
-        });
+        const accountToken = await getAccountToken().catch(() => null);
+        const body = { code, android_id: getAndroidId() };
+        let result = await (accountToken ? accountClient(accountToken) : api).POST(
+          '/api/v1/participation/invitations/lookup',
+          { body },
+        );
+
+        // If a stale account token fails auth on lookup, retry once anonymously so the card
+        // still loads and can prompt for account sign-in if the code requires one.
+        if (!result.data && accountToken && result.response.status === 401) {
+          result = await api.POST('/api/v1/participation/invitations/lookup', { body });
+        }
 
         if (!active) {
           return;
         }
 
         if (result.error || !result.data) {
-          setError(apiErrorMessage(result.error));
-          setStatus('error');
+          setView(
+            classifyLookupError(
+              readErrorCode(result.error),
+              result.response.status,
+              result.error,
+            ),
+          );
           return;
         }
 
         if (result.data.requires_account) {
-          const accountToken = await getAccountToken().catch(() => null);
-          if (!accountToken) {
+          const currentAccountToken = await getAccountToken().catch(() => null);
+          if (!currentAccountToken) {
             setLookup(result.data);
             router.replace(accountHref('/join/account'));
             return;
@@ -101,26 +280,28 @@ export default function InvitationScreen() {
               router.replace('/join/return');
               return;
             case 'declined':
-              setError(tj('error.entryDeclined'));
-              setStatus('error');
-              return;
             case 'removed':
-              setError(tj('error.participationRemoved'));
-              setStatus('error');
-              return;
             case 'erasure_scheduled':
-              setError(tj('error.erasureScheduled'));
-              setStatus('error');
+              setView({
+                kind: 'blocked',
+                status: existing.status,
+                studyTitle: result.data.study.title,
+                erasureDueAt: existing.erasure_due_at,
+              });
               return;
           }
         }
 
         setLookup(result.data);
-        setStatus('ready');
+        setView({ kind: 'ready' });
       } catch {
         if (active) {
-          setError(networkErrorMessage());
-          setStatus('error');
+          setView({
+            kind: 'error',
+            title: tj('invitation.loadErrorTitle'),
+            body: networkErrorMessage(),
+            retryable: true,
+          });
         }
       }
     };
@@ -130,7 +311,7 @@ export default function InvitationScreen() {
     return () => {
       active = false;
     };
-  }, [attempt, code, lookup, setLookup]);
+  }, [attempt, code, lookup, returnToInvitation, setLookup]);
 
   const study = lookup?.study;
   const poster = lookup?.code_kind === 'study';
@@ -171,6 +352,15 @@ export default function InvitationScreen() {
         ]
       : [];
 
+  // Keep the typed code in session when backing out of an error or blocked card (AP-028).
+  const goBackKeepingCode = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/join/code');
+    }
+  };
+
   const leave = () => {
     setShowDecline(false);
     void clearInviteCode();
@@ -185,26 +375,40 @@ export default function InvitationScreen() {
     setShowLater(false);
   };
 
+  const effectiveView: ViewState =
+    !returnToInvitation && lookup && view.kind === 'loading'
+      ? { kind: 'ready' }
+      : view;
+
+  const blockedView =
+    effectiveView.kind === 'blocked'
+      ? blockedStateView(effectiveView.status, effectiveView.erasureDueAt)
+      : null;
+
   return (
     <Screen contentStyle={[styles.content, poster ? styles.contentPoster : styles.contentCode]}>
       <StatusBar style="dark" />
 
       <View style={styles.header}>
-        <BackButton onPress={() => router.back()} />
+        <BackButton onPress={goBackKeepingCode} />
       </View>
 
-      <Text style={typography.title}>{t('invitation.title')}</Text>
-
-      {status === 'ready' && study ? (
+      {effectiveView.kind === 'ready' && study && lookup ? (
         <>
+          <Text style={typography.title}>{t('invitation.title')}</Text>
+
           <Card style={styles.studyCard}>
             <View style={styles.studyIntro}>
               <Text style={typography.heading}>{study.title}</Text>
               {study.description ? (
                 <Text style={styles.description}>{study.description}</Text>
               ) : null}
-              {lookup?.code_kind === 'study' ? (
-                <Text style={styles.codeKind}>{tj('invitation.studyCodeNote')}</Text>
+              {lookup.code_kind === 'study' ? (
+                <Text style={styles.codeKind}>
+                  {lookup.requires_approval
+                    ? tj('invitation.studyCodeNote')
+                    : tj('invitation.studyCodeImmediate')}
+                </Text>
               ) : null}
             </View>
 
@@ -224,6 +428,17 @@ export default function InvitationScreen() {
               ))}
             </View>
           </Card>
+
+          {lookup.requires_approval ? (
+            <View style={styles.approvalBox}>
+              <Ionicons
+                name="information-circle-outline"
+                size={20}
+                color={colors.primaryDark}
+              />
+              <Text style={styles.approvalText}>{tj('invitation.approvalNotice')}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.spacer} />
 
@@ -246,43 +461,65 @@ export default function InvitationScreen() {
             </Pressable>
           </View>
         </>
-      ) : (
+      ) : effectiveView.kind === 'blocked' && blockedView ? (
         <>
+          <Text style={typography.title}>{blockedView.title}</Text>
+
           <Card style={styles.stateCard}>
-            {status === 'loading' ? (
-              <>
-                <ActivityIndicator color={colors.primary} size="small" />
-                <Text style={styles.stateText}>{tj('invitation.loading')}</Text>
-              </>
-            ) : (
-              <>
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={28}
-                  color={colors.primaryDark}
-                />
-                <Text style={styles.stateTitle}>{tj('invitation.loadErrorTitle')}</Text>
-                <Text style={styles.stateText}>{error}</Text>
-              </>
-            )}
+            <Ionicons
+              name={blockedView.icon}
+              size={28}
+              color={colors.primaryDark}
+            />
+            {effectiveView.studyTitle ? (
+              <Text style={styles.stateTitle}>{effectiveView.studyTitle}</Text>
+            ) : null}
+            <Text style={styles.stateText}>{blockedView.body}</Text>
           </Card>
 
           <View style={styles.spacer} />
 
           <View style={styles.actions}>
-            <Button
-              label={tj('invitation.retry')}
-              onPress={() => setAttempt((value) => value + 1)}
+            <Button label={t('common.back')} onPress={goBackKeepingCode} />
+          </View>
+        </>
+      ) : effectiveView.kind === 'error' ? (
+        <>
+          <Text style={typography.title}>{effectiveView.title}</Text>
+
+          <Card style={styles.stateCard}>
+            <Ionicons
+              name="alert-circle-outline"
+              size={28}
+              color={colors.primaryDark}
             />
+            <Text style={styles.stateText}>{effectiveView.body}</Text>
+          </Card>
+
+          <View style={styles.spacer} />
+
+          <View style={styles.actions}>
+            {effectiveView.retryable ? (
+              <Button
+                label={tj('invitation.retry')}
+                onPress={() => setAttempt((value) => value + 1)}
+              />
+            ) : null}
             <Button
               label={t('common.back')}
-              variant="secondary"
-              onPress={() => {
-                reset();
-                router.replace('/');
-              }}
+              variant={effectiveView.retryable ? 'secondary' : 'primary'}
+              onPress={goBackKeepingCode}
             />
           </View>
+        </>
+      ) : (
+        <>
+          <Card style={styles.stateCard}>
+            <ActivityIndicator color={colors.primary} size="small" />
+            <Text style={styles.stateText}>{tj('invitation.loading')}</Text>
+          </Card>
+
+          <View style={styles.spacer} />
         </>
       )}
 
@@ -346,10 +583,10 @@ const styles = StyleSheet.create({
     color: colors.textBody,
   },
   codeKind: {
-    fontFamily: fonts.semibold,
+    fontFamily: fonts.regular,
     fontSize: 13,
-    lineHeight: 18,
-    color: colors.primaryDark,
+    lineHeight: 19,
+    color: colors.textMuted,
   },
   divider: {
     height: 1,
@@ -385,6 +622,22 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 15,
     lineHeight: 21,
+    color: colors.text,
+  },
+  approvalBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.md,
+    borderRadius: radii.xl,
+    paddingVertical: 14,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.primarySoft,
+  },
+  approvalText: {
+    flex: 1,
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
     color: colors.text,
   },
   stateCard: {

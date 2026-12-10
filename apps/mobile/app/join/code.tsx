@@ -27,12 +27,18 @@ function formatCode(value: string): string {
 }
 
 export default function CodeScreen() {
-  const [code, setCode] = useState('');
-  const { startJoin } = useJoinSession();
+  const { code: sessionCode, startJoin } = useJoinSession();
+  const [code, setCode] = useState(() => (sessionCode ? formatCode(sessionCode) : ''));
   const length = code.replace(/-/g, '').length;
   const isComplete = length === CODE_LENGTH || length === STUDY_CODE_LENGTH;
 
   useEffect(() => {
+    // Returning from a failed lookup keeps the typed code in session instead of replacing it
+    // with an older "Decidir mais tarde" code.
+    if (sessionCode) {
+      return;
+    }
+
     let active = true;
 
     void readInviteCode().then((saved) => {
@@ -44,7 +50,7 @@ export default function CodeScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [sessionCode]);
 
   return (
     <Screen contentStyle={styles.content}>

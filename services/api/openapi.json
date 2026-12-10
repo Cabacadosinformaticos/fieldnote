@@ -2721,6 +2721,18 @@
             ],
             "title": "Decided At"
           },
+          "entered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entered At"
+          },
           "erasure_due_at": {
             "anyOf": [
               {
@@ -2733,6 +2745,18 @@
             ],
             "title": "Erasure Due At"
           },
+          "left_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left At"
+          },
           "status": {
             "$ref": "#/components/schemas/ParticipantStatus"
           }
@@ -2743,6 +2767,8 @@
           "can_return",
           "can_erase",
           "can_cancel_erasure",
+          "entered_at",
+          "left_at",
           "decided_at",
           "erasure_due_at"
         ],
@@ -4041,6 +4067,13 @@
       },
       "ParticipantAddedOut": {
         "properties": {
+          "adherence_recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentAdherenceDay"
+            },
+            "title": "Adherence Recent",
+            "type": "array"
+          },
           "alias": {
             "anyOf": [
               {
@@ -4061,6 +4094,17 @@
                 "type": "null"
               }
             ]
+          },
+          "consent_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Version"
           },
           "consented_at": {
             "anyOf": [
@@ -4173,10 +4217,17 @@
       "ParticipantCreate": {
         "properties": {
           "alias": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "Alias",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
           },
           "email": {
             "anyOf": [
@@ -4203,9 +4254,6 @@
             "title": "Name"
           }
         },
-        "required": [
-          "alias"
-        ],
         "title": "ParticipantCreate",
         "type": "object"
       },
@@ -4303,6 +4351,18 @@
             "title": "Id",
             "type": "string"
           },
+          "left_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Left At"
+          },
           "locale": {
             "anyOf": [
               {
@@ -4341,6 +4401,7 @@
           "alias",
           "locale",
           "entered_at",
+          "left_at",
           "availability_any_time",
           "has_consent",
           "push_token_registered",
@@ -4353,6 +4414,13 @@
       },
       "ParticipantOut": {
         "properties": {
+          "adherence_recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentAdherenceDay"
+            },
+            "title": "Adherence Recent",
+            "type": "array"
+          },
           "alias": {
             "anyOf": [
               {
@@ -4373,6 +4441,17 @@
                 "type": "null"
               }
             ]
+          },
+          "consent_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent Version"
           },
           "consented_at": {
             "anyOf": [
@@ -5902,6 +5981,30 @@
         ],
         "title": "QuestionKind",
         "type": "string"
+      },
+      "RecentAdherenceDay": {
+        "properties": {
+          "answered": {
+            "title": "Answered",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "answered",
+          "sent"
+        ],
+        "title": "RecentAdherenceDay",
+        "type": "object"
       },
       "RecoveryAccountOut": {
         "properties": {

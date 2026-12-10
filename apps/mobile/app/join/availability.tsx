@@ -5,8 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { accountClient, api, deviceClient } from '@/api/client';
-import { getAndroidId } from '@/api/device';
+import { deviceClient } from '@/api/client';
 import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
@@ -15,20 +14,14 @@ import {
   type AvailabilityDraft,
 } from '@/components/join/AvailabilitySheet';
 import { clearInviteCode } from '@/components/join/savedInvitation';
-import { StepProgress } from '@/components/join/StepProgress';
+import { StepProgress, joinStepPosition } from '@/components/join/StepProgress';
 import { formatTime } from '@/components/join/TimeWheel';
 import { WeekdayChips } from '@/components/join/WeekdayChips';
 import { Screen } from '@/components/Screen';
 import type { JoinKey } from '@/i18n/join';
 import { t } from '@/i18n/pt';
 import { tj } from '@/i18n/tj';
-import { getAccountToken } from '@/state/actions';
-import { useJoinSession, type AvailabilityInput } from '@/state/join';
-import {
-  getDeviceToken,
-  saveDeviceToken,
-  saveParticipation,
-} from '@/state/participations';
+import { acceptInvitation, useJoinSession, type AvailabilityInput } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 const WEEKDAY_DAYS = [true, true, true, true, true, false, false];
@@ -206,60 +199,22 @@ export default function AvailabilityScreen() {
       let joined = await readPendingJoin(studyId);
 
       if (!joined) {
-        const storedToken = await getDeviceToken(studyId);
-        const accountToken = lookup.requires_account
-          ? await getAccountToken().catch(() => null)
-          : null;
-        const client = accountToken
-          ? accountClient(accountToken)
-          : storedToken
-            ? deviceClient(storedToken)
-            : api;
-        const accepted = await client.POST(
-          '/api/v1/participation/invitations/accept',
-          {
-            body: {
-              code: code ?? '',
-              android_id: getAndroidId(),
-              locale: 'pt',
-              consent_version: lookup.consent_version,
-              answers,
-            },
-          },
-        );
-
-        if (!accepted.data) {
-          setSubmitError(apiErrorMessage(accepted.error));
-          return;
-        }
-
-        if (accepted.data.device_token) {
-          await saveDeviceToken(studyId, accepted.data.device_token);
-        }
-
-        const deviceToken = accepted.data.device_token ?? storedToken;
-        if (!deviceToken) {
-          setSubmitError(tj('error.generic'));
-          return;
-        }
-
-        await saveParticipation({
-          studyId,
-          title: lookup.study.title,
-          status: accepted.data.participant.status,
-          alias: accepted.data.participant.alias,
-          startsOn: lookup.study.starts_on,
-          endsOn: lookup.study.ends_on,
-          timezone: lookup.study.timezone,
+        const result = await acceptInvitation(lookup, code ?? '', answers, {
+          recordConsent: true,
         });
 
-        const status = accepted.data.participant.status;
+        if (!result.ok) {
+          setSubmitError(result.error);
+          return;
+        }
+
+        const status = result.participant.status;
         if (status !== 'pending_approval' && status !== 'active') {
           setSubmitError(tj('error.generic'));
           return;
         }
 
-        joined = { deviceToken, status };
+        joined = { deviceToken: result.deviceToken, status };
         await SecureStore.setItemAsync(
           pendingJoinKey(studyId),
           JSON.stringify(joined),
@@ -298,6 +253,9 @@ export default function AvailabilityScreen() {
     }
   };
 
+  const hasQuestions = (lookup?.questions.length ?? 0) > 0;
+  const { step, total } = joinStepPosition('availability', hasQuestions);
+
   return (
     <Screen contentStyle={styles.content}>
       <StatusBar style="dark" />
@@ -306,7 +264,11 @@ export default function AvailabilityScreen() {
         <BackButton onPress={() => router.back()} />
       </View>
 
-      <StepProgress filled={3} label={tj('availability.step')} />
+      <StepProgress
+        filled={step}
+        total={total}
+        label={tj('availability.step', { step, total })}
+      />
 
       <Text style={typography.title}>{tj('availability.title')}</Text>
       <Text style={styles.body}>{tj('availability.body')}</Text>

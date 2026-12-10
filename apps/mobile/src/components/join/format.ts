@@ -27,6 +27,9 @@ const ENTRY_TYPE_LABELS: Record<string, JoinKey> = {
   choice: 'entryType.choice',
 };
 
+// Display order matching the invitation card wording ("Fotos, texto, vídeo, áudio e escala").
+const ENTRY_TYPE_ORDER = ['photo', 'text', 'video', 'audio', 'scale', 'choice'] as const;
+
 function parseDate(value: string): Date {
   return value.length <= 10
     ? new Date(`${value}T00:00:00Z`)
@@ -56,6 +59,33 @@ export function formatDate(value: string | null | undefined): string {
   return `${day} ${MONTHS[month]} ${year}`;
 }
 
+/**
+ * Formats a date omitting the year when it falls in the current year.
+ *
+ * // Examples:
+ * // formatDateCompact('2026-10-09T11:08:00Z', new Date('2026-12-09T12:00:00Z')) -> '9 out.'
+ * // formatDateCompact('2025-10-09T11:08:00Z', new Date('2026-12-09T12:00:00Z')) -> '9 out. 2025'
+ * // formatDateCompact(null) -> ''
+ */
+export function formatDateCompact(
+  value: string | null | undefined,
+  now = new Date(),
+): string {
+  if (!value) {
+    return '';
+  }
+
+  const date = parseDate(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const [day, month, year] = dateParts(value);
+  return year === now.getFullYear()
+    ? `${day} ${MONTHS[month]}`
+    : `${day} ${MONTHS[month]} ${year}`;
+}
+
 /** `9 out. 2026, 11:08` for an ISO timestamp. */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) {
@@ -70,6 +100,31 @@ export function formatDateTime(value: string | null | undefined): string {
   const hours = String(date.getHours()).padStart(2, '0');
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${formatDate(value)}, ${hours}:${minutes}`;
+}
+
+/**
+ * Formats a timestamp omitting the year when it falls in the current year.
+ *
+ * // Examples:
+ * // formatDateTimeCompact('2026-10-09T11:08:00Z', new Date('2026-12-09T12:00:00Z')) -> '9 out., 11:08' (in UTC)
+ * // formatDateTimeCompact('2025-10-09T11:08:00Z', new Date('2026-12-09T12:00:00Z')) -> '9 out. 2025, 11:08' (in UTC)
+ */
+export function formatDateTimeCompact(
+  value: string | null | undefined,
+  now = new Date(),
+): string {
+  if (!value) {
+    return '';
+  }
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${formatDateCompact(value, now)}, ${hours}:${minutes}`;
 }
 
 export function formatPeriod(
@@ -122,12 +177,35 @@ export function formatPeriod(
   });
 }
 
+/**
+ * Formats entry types in the invitation's canonical order ("Fotos, texto, vídeo, áudio e escala").
+ *
+ * // Examples:
+ * // formatEntryTypes(['text', 'photo', 'scale', 'video', 'audio']) -> 'Fotos, texto, vídeo, áudio e escala'
+ * // formatEntryTypes(['scale']) -> 'Escala'
+ * // formatEntryTypes([]) -> 'Ainda não definido'
+ */
 export function formatEntryTypes(types: string[], capitalize = true): string {
   if (types.length === 0) {
     return tj('entryType.empty');
   }
 
-  const labels = types.map((type) => {
+  const ordered = [...types].sort((left, right) => {
+    const leftIndex = ENTRY_TYPE_ORDER.indexOf(left as (typeof ENTRY_TYPE_ORDER)[number]);
+    const rightIndex = ENTRY_TYPE_ORDER.indexOf(right as (typeof ENTRY_TYPE_ORDER)[number]);
+    if (leftIndex === -1 && rightIndex === -1) {
+      return left.localeCompare(right);
+    }
+    if (leftIndex === -1) {
+      return 1;
+    }
+    if (rightIndex === -1) {
+      return -1;
+    }
+    return leftIndex - rightIndex;
+  });
+
+  const labels = ordered.map((type) => {
     const key = ENTRY_TYPE_LABELS[type];
     return key ? tj(key) : type;
   });
@@ -149,24 +227,49 @@ export function formatRequestsPerDay(count: number, minutes: number): string {
 }
 
 /** A team member from the API or from an older cached list that held only the email. */
-export type TeamMemberLike = string | { name?: string | null; email?: string | null };
+export type TeamMemberLike =
+  | string
+  | { name?: string | null; email?: string | null; institution?: string | null };
 
-export type TeamMember = { name: string | null; email: string | null };
+export type TeamMember = {
+  name: string | null;
+  email: string | null;
+  institution: string | null;
+};
 
 export function teamMembers(team: TeamMemberLike[]): TeamMember[] {
   return team.map((member) => {
     if (typeof member === 'string') {
       return member.includes('@')
-        ? { name: null, email: member }
-        : { name: member, email: null };
+        ? { name: null, email: member, institution: null }
+        : { name: member, email: null, institution: null };
     }
-    return { name: member.name ?? null, email: member.email ?? null };
+    return {
+      name: member.name ?? null,
+      email: member.email ?? null,
+      institution: member.institution ?? null,
+    };
   });
 }
 
+/**
+ * Formats the study team, including each member's institution when the API sends one.
+ *
+ * // Examples:
+ * // formatTeam([{ name: 'Inês Marques', email: 'ines@ua.pt', institution: 'UA' }]) -> 'Inês Marques (UA)'
+ * // formatTeam([{ name: 'Inês Marques', email: 'ines@ua.pt' }]) -> 'Inês Marques'
+ * // formatTeam([]) -> 'Equipa do estudo'
+ */
 export function formatTeam(team: TeamMemberLike[]): string {
   const labels = teamMembers(team)
-    .map((member) => member.name || member.email || '')
+    .map((member) => {
+      const identity = member.name?.trim() || member.email?.trim() || '';
+      const institution = member.institution?.trim() || '';
+      if (identity && institution) {
+        return `${identity} (${institution})`;
+      }
+      return identity || institution;
+    })
     .filter(Boolean);
   return labels.length > 0 ? labels.join(', ') : tj('invitation.teamEmpty');
 }

@@ -56,6 +56,7 @@ class Participant(Base):
     push_token: Mapped[str | None] = mapped_column(Text)
     device_hash: Mapped[str | None] = mapped_column(Text)
     entered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     locale: Mapped[Locale | None] = mapped_column(locale)
     status: Mapped[ParticipantStatus] = mapped_column(
         participant_status, server_default=text("'active'")

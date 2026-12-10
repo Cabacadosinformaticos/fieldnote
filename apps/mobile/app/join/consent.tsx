@@ -7,7 +7,7 @@ import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { ConsentDeclineDialog } from '@/components/join/ConsentDeclineDialog';
 import { ConsentText } from '@/components/join/ConsentText';
-import { StepProgress } from '@/components/join/StepProgress';
+import { StepProgress, joinStepPosition } from '@/components/join/StepProgress';
 import { Screen } from '@/components/Screen';
 import { tj } from '@/i18n/tj';
 import { useJoinSession } from '@/state/join';
@@ -15,7 +15,7 @@ import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 export default function ConsentScreen() {
   const [declineVisible, setDeclineVisible] = useState(false);
-  const { lookup } = useJoinSession();
+  const { lookup, setAnswers } = useJoinSession();
 
   const leaveStudy = () => {
     setDeclineVisible(false);
@@ -32,6 +32,18 @@ export default function ConsentScreen() {
     return null;
   }
 
+  const hasQuestions = lookup.questions.length > 0;
+  const { step, total } = joinStepPosition('consent', hasQuestions);
+
+  const acceptConsent = () => {
+    if (hasQuestions) {
+      router.push('/join/questions');
+    } else {
+      setAnswers([]);
+      router.push('/join/availability');
+    }
+  };
+
   return (
     <Screen contentStyle={styles.content} scroll={false}>
       <StatusBar style="dark" />
@@ -41,7 +53,11 @@ export default function ConsentScreen() {
           <BackButton onPress={() => router.back()} />
         </View>
 
-        <StepProgress filled={2} label={tj('consent.step')} />
+        <StepProgress
+          filled={step}
+          total={total}
+          label={tj('consent.step', { step, total })}
+        />
 
         <View style={styles.intro}>
           <Text style={typography.title}>{tj('consent.title')}</Text>
@@ -67,10 +83,7 @@ export default function ConsentScreen() {
 
       <View style={styles.footer}>
         <Text style={styles.footerNote}>{tj('consent.footerNote')}</Text>
-        <Button
-          label={tj('consent.accept')}
-          onPress={() => router.push('/join/questions')}
-        />
+        <Button label={tj('consent.accept')} onPress={acceptConsent} />
         <Button
           label={tj('consent.decline')}
           onPress={() => setDeclineVisible(true)}

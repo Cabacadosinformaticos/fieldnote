@@ -3,55 +3,136 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ComponentProps } from 'react';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 
 import { deviceClientForStudy } from '@/api/client';
+import { apiErrorMessage } from '@/api/errors';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { formatDateTime } from '@/components/join/format';
+import { formatDate, formatDateTimeCompact } from '@/components/join/format';
 import { Screen } from '@/components/Screen';
 import { tj } from '@/i18n/tj';
-import { useJoinSession } from '@/state/join';
+import {
+  deleteParticipationLocal,
+  getErasureDue,
+  setErasureDue,
+} from '@/state/actions';
+import { existingParticipationDates, useJoinSession } from '@/state/join';
 import {
   getParticipation,
+  listParticipations,
   updateParticipationStatus,
   type Participation,
 } from '@/state/participations';
 import { emitParticipationChanged } from '@/state/participationEvents';
+import { useStudyFocus } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
+type TerminalState =
+  | null
+  | { kind: 'declined' }
+  | { kind: 'removed' }
+  | { kind: 'erasure_scheduled'; dueAt: string | null };
+
+type PollNotice =
+  | null
+  | { kind: 'offline' }
+  | { kind: 'server' }
+  | { kind: 'http'; message: string };
+
 const WAITING_ICON_BACKGROUND = '#FFF3D6';
 const WAITING_ICON_COLOR = '#5C3900';
-const POLL_INTERVAL_MS = 5000;
+const MAX_POLL_ATTEMPTS = 60;
 
-const NEXT_STEPS: { icon: IoniconName; title: string; body: string }[] = [
-  {
-    icon: 'notifications-outline',
-    title: tj('waiting.acceptTitle'),
-    body: tj('waiting.acceptBody'),
-  },
-  {
-    icon: 'close-circle-outline',
-    title: tj('waiting.declineTitle'),
-    body: tj('waiting.declineBody'),
-  },
-  {
-    icon: 'lock-closed-outline',
-    title: tj('waiting.untilTitle'),
-    body: tj('waiting.untilBody'),
-  },
-];
+/**
+ * Progressive polling backoff: 5 s after the first check, 15 s after the second,
+ * then 60 s up to MAX_POLL_ATTEMPTS so an abandoned screen stops polling (AP-017).
+ *
+ * // Examples:
+ * // nextPollDelayMs(1) -> 5000
+ * // nextPollDelayMs(2) -> 15000
+ * // nextPollDelayMs(3) -> 60000
+ * // nextPollDelayMs(60) -> null
+ */
+export function nextPollDelayMs(attempt: number): number | null {
+  if (attempt >= MAX_POLL_ATTEMPTS) {
+    return null;
+  }
+  if (attempt <= 1) {
+    return 5000;
+  }
+  if (attempt === 2) {
+    return 15000;
+  }
+  return 60000;
+}
+
+// Built on render rather than at module load so translations are never frozen early.
+function nextSteps(): { icon: IoniconName; title: string; body: string }[] {
+  return [
+    {
+      icon: 'notifications-outline',
+      title: tj('waiting.acceptTitle'),
+      body: tj('waiting.acceptBody'),
+    },
+    {
+      icon: 'close-circle-outline',
+      title: tj('waiting.declineTitle'),
+      body: tj('waiting.declineBody'),
+    },
+    {
+      icon: 'lock-closed-outline',
+      title: tj('waiting.untilTitle'),
+      body: tj('waiting.untilBody'),
+    },
+  ];
+}
+
+function terminalHeading(state: Exclude<TerminalState, null>): {
+  icon: IoniconName;
+  title: string;
+  body: string;
+} {
+  switch (state.kind) {
+    case 'declined':
+      return {
+        icon: 'close-circle-outline',
+        title: tj('waiting.declinedTitle'),
+        body: tj('waiting.declinedBody'),
+      };
+    case 'removed':
+      return {
+        icon: 'remove-circle-outline',
+        title: tj('waiting.removedTitle'),
+        body: tj('waiting.removedBody'),
+      };
+    case 'erasure_scheduled': {
+      const dueDate = state.dueAt ? formatDate(state.dueAt) : '';
+      return {
+        icon: 'trash-outline',
+        title: tj('waiting.erasureTitle'),
+        body: dueDate
+          ? tj('waiting.erasureBody', { date: dueDate })
+          : tj('waiting.erasureBodyNoDate'),
+      };
+    }
+  }
+}
 
 export default function WaitingScreen() {
-  const { lookup } = useJoinSession();
+  const { lookup, reset } = useJoinSession();
+  const { focusStudy } = useStudyFocus();
   const params = useLocalSearchParams<{ studyId?: string }>();
   const studyId = params.studyId ?? lookup?.study.id ?? null;
   const [cached, setCached] = useState<Participation | null>(null);
-  const [declined, setDeclined] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [terminal, setTerminal] = useState<TerminalState>(null);
+  const [pollNotice, setPollNotice] = useState<PollNotice>(null);
   const [missingToken, setMissingToken] = useState(false);
+  const [pollPaused, setPollPaused] = useState(false);
+  const [pollNonce, setPollNonce] = useState(0);
+  const [removing, setRemoving] = useState(false);
 
   useEffect(() => {
     if (!studyId) {
@@ -61,10 +142,21 @@ export default function WaitingScreen() {
 
     let active = true;
 
-    getParticipation(studyId)
-      .then((row) => {
-        if (active) {
-          setCached(row);
+    Promise.all([
+      getParticipation(studyId).catch(() => null),
+      getErasureDue(studyId).catch(() => null),
+    ])
+      .then(([row, dueAt]) => {
+        if (!active) {
+          return;
+        }
+        setCached(row);
+        if (row?.status === 'declined') {
+          setTerminal({ kind: 'declined' });
+        } else if (row?.status === 'removed') {
+          setTerminal({ kind: 'removed' });
+        } else if (row?.status === 'erasure_scheduled') {
+          setTerminal({ kind: 'erasure_scheduled', dueAt });
         }
       })
       .catch(() => undefined);
@@ -80,38 +172,78 @@ export default function WaitingScreen() {
     }
 
     let active = true;
+    let stopped = false;
+    let inFlight = false;
+    let attempts = 0;
+    let appState: string = AppState.currentState ?? 'active';
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      if (!active || stopped || appState !== 'active') {
+        return;
+      }
+      const delay = nextPollDelayMs(attempts);
+      if (delay === null) {
+        setPollPaused(true);
+        return;
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        void poll();
+      }, delay);
+    };
+
     const poll = async () => {
+      if (!active || stopped || inFlight || appState !== 'active') {
+        return;
+      }
+      inFlight = true;
+      attempts += 1;
+
       try {
         const client = await deviceClientForStudy(studyId);
+        if (!active) {
+          return;
+        }
         if (!client) {
-          if (active) {
-            setMissingToken(true);
-          }
+          setMissingToken(true);
+          stopped = true;
           return;
         }
 
-        if (active) {
-          setMissingToken(false);
-        }
+        setMissingToken(false);
 
-        const { data } = await client.GET('/api/v1/participation/me/approval');
+        const { data, error, response } = await client.GET(
+          '/api/v1/participation/me/approval',
+        );
         if (!active) {
           return;
         }
 
         if (!data) {
-          setOffline(true);
+          const status = response.status;
+          if (status === 401 || status === 404) {
+            setPollNotice({ kind: 'http', message: tj('waiting.httpError') });
+            stopped = true;
+            return;
+          }
+          if (status >= 400 && status < 500) {
+            setPollNotice({ kind: 'http', message: apiErrorMessage(error) });
+            stopped = true;
+            return;
+          }
+          setPollNotice({ kind: 'server' });
         } else {
-          setOffline(false);
+          setPollNotice(null);
 
-          if (
-            data.status === 'active' ||
-            data.status === 'declined' ||
-            data.status === 'removed' ||
-            data.status === 'erasure_scheduled'
-          ) {
+          if (data.status !== 'pending_approval') {
             await updateParticipationStatus(
               studyId,
               data.status,
@@ -121,71 +253,152 @@ export default function WaitingScreen() {
           }
 
           if (data.status === 'active') {
+            stopped = true;
+            focusStudy(studyId);
+            router.replace('/(tabs)');
+            return;
+          }
+
+          if (data.status === 'declined') {
+            stopped = true;
+            setTerminal({ kind: 'declined' });
+            return;
+          }
+
+          if (data.status === 'removed') {
+            stopped = true;
+            setTerminal({ kind: 'removed' });
+            return;
+          }
+
+          if (data.status === 'erasure_scheduled') {
+            stopped = true;
+            let dueAt = await getErasureDue(studyId).catch(() => null);
+            try {
+              const me = await client.GET('/api/v1/participation/me');
+              if (me.data?.erasure_due_at) {
+                dueAt = me.data.erasure_due_at;
+                await setErasureDue(studyId, dueAt).catch(() => undefined);
+              }
+            } catch {
+              // Keep any locally stored due date when /me is unreachable.
+            }
             if (active) {
-              active = false;
-              router.replace('/(tabs)');
+              setTerminal({ kind: 'erasure_scheduled', dueAt });
             }
             return;
           }
 
-          if (
-            data.status === 'declined' ||
-            data.status === 'removed' ||
-            data.status === 'erasure_scheduled'
-          ) {
-            setDeclined(true);
+          if (data.status === 'withdrawn') {
+            stopped = true;
+            router.replace('/(tabs)/studies');
             return;
           }
         }
       } catch {
         if (active) {
-          setOffline(true);
+          setPollNotice({ kind: 'offline' });
         }
+      } finally {
+        inFlight = false;
       }
 
-      if (active) {
-        timer = setTimeout(() => {
-          void poll();
-        }, POLL_INTERVAL_MS);
-      }
+      scheduleNext();
     };
 
-    void poll();
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const wasBackground = appState !== 'active';
+      appState = nextState;
+      if (nextState !== 'active') {
+        clearTimer();
+        return;
+      }
+      if (wasBackground && active && !stopped) {
+        attempts = 0;
+        setPollPaused(false);
+        clearTimer();
+        void poll();
+      }
+    });
+
+    if (appState === 'active') {
+      void poll();
+    }
 
     return () => {
       active = false;
-      if (timer) {
-        clearTimeout(timer);
-      }
+      clearTimer();
+      subscription.remove();
     };
-  }, [studyId]);
+  }, [focusStudy, pollNonce, studyId]);
+
+  const removeDeclinedFromPhone = async () => {
+    if (!studyId || removing) {
+      return;
+    }
+
+    setRemoving(true);
+    try {
+      await deleteParticipationLocal(studyId);
+      emitParticipationChanged();
+      reset();
+      const remaining = await listParticipations().catch(() => []);
+      router.replace(remaining.length > 0 ? '/(tabs)/studies' : '/');
+    } finally {
+      setRemoving(false);
+    }
+  };
 
   const studyTitle = lookup?.study.title ?? cached?.title ?? '';
-  const entryNote = cached
+  const { enteredAt: lookupEnteredAt } = existingParticipationDates(
+    lookup?.existing_participation,
+  );
+  const requestedAt = cached?.enteredAt ?? lookupEnteredAt ?? null;
+  const requestedDate = requestedAt ? formatDateTimeCompact(requestedAt) : '';
+  const entryNote = requestedDate
     ? lookup
       ? tj('waiting.entryNote', {
           kind:
             lookup.code_kind === 'study'
               ? tj('waiting.kindStudy')
               : tj('waiting.kindPersonal'),
-          date: formatDateTime(cached.updatedAt),
+          date: requestedDate,
         })
-      : tj('waiting.entryNoteDate', { date: formatDateTime(cached.updatedAt) })
+      : tj('waiting.entryNoteDate', { date: requestedDate })
     : null;
+
+  const heading = terminal ? terminalHeading(terminal) : null;
+  const steps = nextSteps();
+
+  const statusText = missingToken
+    ? tj('waiting.noToken')
+    : pollNotice?.kind === 'offline'
+      ? tj('waiting.offline')
+      : pollNotice?.kind === 'server'
+        ? tj('waiting.serverError')
+        : pollNotice?.kind === 'http'
+          ? pollNotice.message
+          : pollPaused
+            ? tj('waiting.pollPaused')
+            : null;
 
   return (
     <Screen contentStyle={styles.content}>
       <StatusBar style="dark" />
 
       <View style={styles.intro}>
-        <View style={styles.icon}>
-          <Ionicons name="time-outline" size={32} color={WAITING_ICON_COLOR} />
+        <View style={[styles.icon, terminal ? styles.iconTerminal : null]}>
+          <Ionicons
+            name={heading ? heading.icon : 'time-outline'}
+            size={32}
+            color={terminal ? colors.primaryDark : WAITING_ICON_COLOR}
+          />
         </View>
         <Text style={typography.title}>
-          {declined ? tj('waiting.declinedTitle') : tj('waiting.title')}
+          {heading ? heading.title : tj('waiting.title')}
         </Text>
         <Text style={styles.body}>
-          {declined ? tj('waiting.declinedBody') : tj('waiting.body')}
+          {heading ? heading.body : tj('waiting.body')}
         </Text>
       </View>
 
@@ -193,17 +406,32 @@ export default function WaitingScreen() {
         <Card style={styles.studyCard}>
           <Text style={styles.studyLabel}>{tj('waiting.studyLabel')}</Text>
           <Text style={styles.studyTitle}>{studyTitle}</Text>
-          {entryNote && !declined ? (
+          {entryNote && !terminal ? (
             <Text style={styles.studyNote}>{entryNote}</Text>
           ) : null}
         </Card>
       ) : null}
 
-      {declined ? null : (
+      {terminal?.kind === 'declined' ? (
+        <Card style={styles.removeCard}>
+          <Text style={styles.nextTitle}>{tj('waiting.removeTitle')}</Text>
+          <Text style={styles.rowBody}>{tj('waiting.removeBody')}</Text>
+          <Button
+            disabled={removing}
+            label={removing ? tj('waiting.removing') : tj('waiting.removeButton')}
+            onPress={() => {
+              void removeDeclinedFromPhone();
+            }}
+            variant="secondary"
+          />
+        </Card>
+      ) : null}
+
+      {terminal ? null : (
         <Card style={styles.nextCard}>
           <Text style={styles.nextTitle}>{tj('waiting.nextTitle')}</Text>
           <View style={styles.rows}>
-            {NEXT_STEPS.map((step) => (
+            {steps.map((step) => (
               <View key={step.title} style={styles.row}>
                 <View style={styles.rowIcon}>
                   <Ionicons name={step.icon} size={20} color={colors.primary} />
@@ -218,13 +446,22 @@ export default function WaitingScreen() {
         </Card>
       )}
 
-      {offline || missingToken ? (
-        <Text style={styles.status}>
-          {missingToken ? tj('waiting.noToken') : tj('waiting.offline')}
-        </Text>
+      {statusText && !terminal ? (
+        <Text style={styles.status}>{statusText}</Text>
       ) : null}
 
-      <Text style={styles.note}>{tj('waiting.note')}</Text>
+      {pollPaused && !terminal ? (
+        <Button
+          label={tj('waiting.checkNow')}
+          onPress={() => {
+            setPollPaused(false);
+            setPollNonce((value) => value + 1);
+          }}
+          variant="secondary"
+        />
+      ) : null}
+
+      {terminal ? null : <Text style={styles.note}>{tj('waiting.note')}</Text>}
 
       <View style={styles.spacer} />
 
@@ -254,6 +491,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: radii.card,
     backgroundColor: WAITING_ICON_BACKGROUND,
+  },
+  iconTerminal: {
+    backgroundColor: colors.primarySoft,
   },
   body: {
     fontFamily: fonts.regular,
@@ -285,6 +525,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: colors.textMuted,
+  },
+  removeCard: {
+    gap: spacing.md,
+    borderRadius: radii.card,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
   },
   nextCard: {
     gap: 14,

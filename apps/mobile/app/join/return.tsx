@@ -4,22 +4,18 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { accountClient, api, deviceClient } from '@/api/client';
-import { getAndroidId } from '@/api/device';
-import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
-import { formatDate, formatPeriod, formatTeam } from '@/components/join/format';
+import { formatDateCompact, formatPeriod, formatTeam } from '@/components/join/format';
+import { clearInviteCode } from '@/components/join/savedInvitation';
 import { Screen } from '@/components/Screen';
 import { tj } from '@/i18n/tj';
-import { getAccountToken } from '@/state/actions';
-import { useJoinSession } from '@/state/join';
 import {
-  getDeviceToken,
-  saveDeviceToken,
-  saveParticipation,
-} from '@/state/participations';
+  acceptInvitation,
+  existingParticipationDates,
+  useJoinSession,
+} from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 export default function ReturnScreen() {
@@ -44,70 +40,35 @@ export default function ReturnScreen() {
     setSubmitting(true);
     setError(null);
 
-    try {
-      const storedToken = await getDeviceToken(lookup.study.id);
-      const accountToken = lookup.requires_account
-        ? await getAccountToken().catch(() => null)
-        : null;
-      const client = accountToken
-        ? accountClient(accountToken)
-        : storedToken
-          ? deviceClient(storedToken)
-          : api;
-      const accepted = await client.POST(
-        '/api/v1/participation/invitations/accept',
-        {
-          body: {
-            code: code ?? '',
-            android_id: getAndroidId(),
-            locale: 'pt',
-            consent_version: lookup.consent_version,
-            answers,
-          },
-        },
-      );
+    const result = await acceptInvitation(lookup, code ?? '', answers);
+    setSubmitting(false);
 
-      if (!accepted.data) {
-        setError(apiErrorMessage(accepted.error));
-        return;
-      }
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
 
-      if (accepted.data.device_token) {
-        await saveDeviceToken(lookup.study.id, accepted.data.device_token);
-      }
+    const status = result.participant.status;
+    if (status !== 'pending_approval' && status !== 'active') {
+      setError(tj('error.generic'));
+      return;
+    }
 
-      await saveParticipation({
-        studyId: lookup.study.id,
-        title: lookup.study.title,
-        status: accepted.data.participant.status,
-        alias: accepted.data.participant.alias,
-        startsOn: lookup.study.starts_on,
-        endsOn: lookup.study.ends_on,
-        timezone: lookup.study.timezone,
-      });
+    await clearInviteCode();
+    const studyId = result.participant.study.id;
+    // Unmount the join stack before leaving, so its screens stop reacting to
+    // the session while we navigate to the study.
+    router.dismissAll();
 
-      const status = accepted.data.participant.status;
-      if (status !== 'pending_approval' && status !== 'active') {
-        setError(tj('error.generic'));
-        return;
-      }
-
-      const studyId = lookup.study.id;
-      // Unmount the join stack before leaving, so its screens stop reacting to
-      // the session while we navigate to the study.
-      router.dismissAll();
-
-      if (status === 'pending_approval') {
-        router.replace({ pathname: '/join/waiting', params: { studyId } });
-      } else {
-        router.replace('/(tabs)');
-      }
-    } catch {
-      setError(networkErrorMessage());
-    } finally {
-      setSubmitting(false);
+    if (status === 'pending_approval') {
+      router.replace({ pathname: '/join/waiting', params: { studyId } });
+    } else {
+      router.replace('/(tabs)');
     }
   };
+
+  const { leftAt } = existingParticipationDates(existing);
+  const leftDate = leftAt ? formatDateCompact(leftAt) : '';
 
   return (
     <Screen contentStyle={styles.content}>
@@ -118,8 +79,8 @@ export default function ReturnScreen() {
       </View>
 
       <Text style={typography.title}>
-        {existing?.decided_at
-          ? tj('return.title', { date: formatDate(existing.decided_at) })
+        {leftDate
+          ? tj('return.title', { date: leftDate })
           : tj('return.titleUnknown')}
       </Text>
 

@@ -354,6 +354,8 @@ def test_lookup_reports_an_existing_participation_and_stores_no_device_hash(
     assert existing["status"] == "active"
     assert existing["can_erase"] is True
     assert existing["can_return"] is False
+    assert existing["entered_at"] is not None
+    assert existing["left_at"] is None
     session.refresh(code)
     assert code.used_at is None
 
@@ -666,6 +668,7 @@ def test_withdrawn_participant_returns_to_the_same_pseudonym_with_a_new_token(
     participant = make_participant(study, device_token="old-token", alias="P-01")
     participant.device_hash = compute_device_hash(study, "android-1")
     participant.status = ParticipantStatus.WITHDRAWN
+    participant.left_at = datetime.now(UTC)
     session.commit()
     # The code is already full, but a person who is in the study is not affected by the limit.
     raw, code = _study_code(session, study, approval=False, max_uses=1, used=1)
@@ -677,6 +680,9 @@ def test_withdrawn_participant_returns_to_the_same_pseudonym_with_a_new_token(
     assert body["outcome"] == "returned"
     assert body["participant"]["id"] == str(participant.id)
     assert body["participant"]["status"] == "active"
+    assert body["participant"]["left_at"] is None
+    session.refresh(participant)
+    assert participant.left_at is None
     assert body["device_token"] != "old-token"
     assert client.get(ME, headers=_device("old-token")).status_code == 401
     assert client.get(ME, headers=_device(body["device_token"])).status_code == 200
@@ -1263,13 +1269,28 @@ def test_leave_deletes_planned_prompts_and_return_reactivates(
 
     assert response.status_code == 200
     assert response.json()["status"] == "withdrawn"
+    assert response.json()["left_at"] is not None
     session.refresh(participant)
     assert participant.status == ParticipantStatus.WITHDRAWN
+    assert participant.left_at is not None
     assert session.get(Prompt, planned.id) is None
+
+    # Lookup exposes entered_at and left_at so the return screen can show the leave date.
+    participant.device_hash = compute_device_hash(study, "android-leave")
+    session.commit()
+    raw_code, _ = _study_code(session, study, approval=False)
+    lookup = client.post(LOOKUP, json={"code": raw_code, "android_id": "android-leave"})
+    assert lookup.status_code == 200
+    existing = lookup.json()["existing_participation"]
+    assert existing["entered_at"] is not None
+    assert existing["left_at"] is not None
 
     returned = client.post(RETURN, headers=_device("leave-token"))
     assert returned.status_code == 200
     assert returned.json()["status"] == "active"
+    assert returned.json()["left_at"] is None
+    session.refresh(participant)
+    assert participant.left_at is None
 
 
 def test_leave_and_return_refuse_states_that_do_not_allow_it(

@@ -15,7 +15,7 @@ import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 export default function JoinAccountScreen() {
-  const { lookup, reset } = useJoinSession();
+  const { lookup, reset, setReturnToInvitation } = useJoinSession();
   const [missing, setMissing] = useState(false);
 
   useFocusEffect(
@@ -25,6 +25,7 @@ export default function JoinAccountScreen() {
       getAccountToken()
         .then((token) => {
           if (active && token) {
+            setReturnToInvitation(true);
             router.replace(accountHref('/join/invitation'));
           }
         })
@@ -33,7 +34,7 @@ export default function JoinAccountScreen() {
       return () => {
         active = false;
       };
-    }, []),
+    }, [setReturnToInvitation]),
   );
 
   const continueJoining = async () => {
@@ -43,6 +44,7 @@ export default function JoinAccountScreen() {
       return;
     }
 
+    setReturnToInvitation(true);
     router.replace(accountHref('/join/invitation'));
   };
 
@@ -87,11 +89,17 @@ export default function JoinAccountScreen() {
       <View style={styles.actions}>
         <Button
           label={tj('joinAccount.create')}
-          onPress={() => router.push(accountHref('/account'))}
+          onPress={() => {
+            setReturnToInvitation(true);
+            router.push(accountHref('/account'));
+          }}
         />
         <Button
           label={tj('joinAccount.restore')}
-          onPress={() => router.push(accountHref('/account/restore'))}
+          onPress={() => {
+            setReturnToInvitation(true);
+            router.push(accountHref('/account/restore'));
+          }}
           variant="secondary"
         />
         <Button

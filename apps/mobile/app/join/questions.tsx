@@ -8,7 +8,7 @@ import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { ChoiceChip } from '@/components/join/ChoiceChip';
-import { StepProgress } from '@/components/join/StepProgress';
+import { StepProgress, joinStepPosition } from '@/components/join/StepProgress';
 import { Screen } from '@/components/Screen';
 import { t } from '@/i18n/pt';
 import { tj } from '@/i18n/tj';
@@ -47,8 +47,21 @@ export default function QuestionsScreen() {
   useEffect(() => {
     if (!lookup) {
       router.replace('/join/code');
+      return;
     }
-  }, [lookup]);
+
+    // Studies without screening questions skip this step (FR-109, AP-007).
+    if (lookup.questions.length === 0) {
+      setAnswers([]);
+      router.replace('/join/availability');
+    }
+  }, [lookup, setAnswers]);
+
+  if (!lookup || questions.length === 0) {
+    return null;
+  }
+
+  const { step, total } = joinStepPosition('questions', true);
 
   const choose = (questionId: string, value: string) => {
     setLocalAnswers((current) => ({ ...current, [questionId]: value }));
@@ -105,7 +118,11 @@ export default function QuestionsScreen() {
         <BackButton onPress={() => router.back()} />
       </View>
 
-      <StepProgress filled={2} label={tj('questions.step')} />
+      <StepProgress
+        filled={step}
+        total={total}
+        label={tj('questions.step', { step, total })}
+      />
 
       <View style={styles.intro}>
         <Text style={typography.title}>{tj('questions.title')}</Text>

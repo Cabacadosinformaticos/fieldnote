@@ -483,6 +483,7 @@ def _resume_participation(
 
     if participant.status == ParticipantStatus.WITHDRAWN:
         participant.status = ParticipantStatus.ACTIVE
+        participant.left_at = None
         raw = _rotate_token(participant)
         session.commit()
         return Acceptance("returned", raw, participant)
@@ -622,6 +623,7 @@ def _accept_invitation(
             participant.entered_at = now
         if participant.status == ParticipantStatus.WITHDRAWN:
             participant.status = ParticipantStatus.ACTIVE
+            participant.left_at = None
         code.used_at = now
         _add_consent(session, participant, study, consent_version, now)
         _store_answers(session, participant, prepared, now)
@@ -790,6 +792,7 @@ def register_push_token(session: Session, participant: Participant, push_token: 
 def leave_study(session: Session, participant: Participant) -> Participant:
     _ensure_status(participant, frozenset({ParticipantStatus.ACTIVE}))
     participant.status = ParticipantStatus.WITHDRAWN
+    participant.left_at = datetime.now(UTC)
     session.execute(
         delete(Prompt).where(
             Prompt.participant_id == participant.id,
@@ -815,6 +818,7 @@ def return_to_study(session: Session, participant: Participant) -> Participant:
         )
     _ensure_status(participant, frozenset({ParticipantStatus.WITHDRAWN}))
     participant.status = ParticipantStatus.ACTIVE
+    participant.left_at = None
     session.commit()
     return participant
 

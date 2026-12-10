@@ -1,7 +1,7 @@
 const join = {
   'step.accessibility': 'Passo {step} de {total}',
 
-  'consent.step': 'Passo 2 de 4 · Consentimento',
+  'consent.step': 'Passo {step} de {total} · Consentimento',
   'consent.title': 'Consentimento informado',
   'consent.subtitle': '{title} · versão {version} · Português',
   'consent.scrollLabel': 'Texto do consentimento, deslize para ler tudo',
@@ -39,7 +39,7 @@ const join = {
   'consent.closing':
     'Ao tocar em «Aceito participar», confirma que leu e compreendeu este texto e que aceita participar.',
 
-  'questions.step': 'Passo 2 de 4 · Perguntas do estudo',
+  'questions.step': 'Passo {step} de {total} · Perguntas do estudo',
   'questions.title': 'Algumas perguntas da equipa',
   'questions.study': '{title}',
   'questions.body':
@@ -54,7 +54,7 @@ const join = {
   'questions.yes': 'Sim',
   'questions.no': 'Não',
 
-  'availability.step': 'Passo 3 de 4 · As suas horas',
+  'availability.step': 'Passo {step} de {total} · As suas horas',
   'availability.title': 'Em que horas pode receber pedidos?',
   'availability.body':
     'O estudo nunca lhe pede nada fora destas horas. Não lhe mostramos antes a que horas chegam os pedidos, para que as respostas sejam espontâneas.',
@@ -120,11 +120,30 @@ const join = {
   'waiting.kindStudy': 'pelo cartaz do estudo',
   'waiting.kindPersonal': 'por código pessoal',
   'waiting.offline': 'Sem ligação. Voltamos a tentar.',
+  'waiting.serverError': 'O servidor não respondeu. Voltamos a tentar.',
+  'waiting.httpError':
+    'Não foi possível confirmar o estado desta participação. A entrada pode ter sido recusada ou removida pela equipa.',
+  'waiting.pollPaused':
+    'A verificação automática parou. Toque abaixo para verificar agora.',
+  'waiting.checkNow': 'Verificar agora',
   'waiting.noToken':
     'Este telemóvel não guardou a chave desta participação. Peça à equipa do estudo para confirmar a entrada.',
   'waiting.declinedTitle': 'A equipa não aceitou a sua entrada',
   'waiting.declinedBody':
-    'Não fica nenhum registo seu neste estudo. Pode fechar a app.',
+    'A equipa não aceitou a sua entrada. Os seus dados e respostas foram apagados.',
+  'waiting.removedTitle': 'A equipa removeu a sua participação',
+  'waiting.removedBody':
+    'A equipa do estudo removeu a sua participação neste telemóvel. Se quiser que os seus dados sejam apagados, abra os detalhes do estudo ou contacte a equipa.',
+  'waiting.erasureTitle': 'Apagamento dos dados agendado',
+  'waiting.erasureBody':
+    'O apagamento dos seus dados neste estudo está agendado para {date}. Pode cancelá-lo nos detalhes do estudo até essa data.',
+  'waiting.erasureBodyNoDate':
+    'O apagamento dos seus dados neste estudo está agendado. Pode cancelá-lo nos detalhes do estudo.',
+  'waiting.removeTitle': 'Remover este estudo do telemóvel',
+  'waiting.removeBody':
+    'Como a entrada não foi aceite, pode apagar este cartão da lista de estudos.',
+  'waiting.removeButton': 'Remover do telemóvel',
+  'waiting.removing': 'A remover…',
   'waiting.nextTitle': 'O que acontece a seguir',
   'waiting.acceptTitle': 'Se a equipa aceitar',
   'waiting.acceptBody':
@@ -150,7 +169,8 @@ const join = {
   'already.enteredLabel': 'Entrou neste estudo',
   'already.entered': '{date}',
   'already.enteredUnknown': 'Data não disponível',
-  'already.open': 'Abrir o estudo',
+  'already.open': 'Voltar a usar o estudo neste telemóvel',
+  'already.opening': 'A abrir o estudo…',
   'already.backHome': 'Voltar ao início',
 
   'return.title': 'Saiu deste estudo a {date}. Quer voltar?',
@@ -167,8 +187,25 @@ const join = {
   'invitation.locationValue': 'Só em algumas atividades, que o indicam',
   'invitation.locationNone': 'Não é recolhida',
   'invitation.studyCodeNote': 'Entrada pelo cartaz do estudo.',
+  'invitation.studyCodeImmediate':
+    'Entrada pelo cartaz do estudo. A participação começa de imediato.',
+  'invitation.approvalNotice':
+    'A equipa confirma cada entrada antes de começar. Até lá, nenhum pedido lhe é enviado.',
   'invitation.loading': 'A ler o convite…',
   'invitation.loadErrorTitle': 'Não foi possível abrir o convite',
+  'invitation.codeExpiredTitle': 'Este código já expirou',
+  'invitation.codeUsedTitle': 'Este código já foi usado',
+  'invitation.studyClosedTitle': 'Este estudo já terminou',
+  'invitation.removedTitle': 'Participação removida pela equipa',
+  'invitation.removedBody':
+    'A equipa do estudo removeu a sua participação neste telemóvel. Se quiser que os seus dados sejam apagados, peça-o à equipa do estudo.',
+  'invitation.erasureTitle': 'Apagamento dos dados agendado',
+  'invitation.erasureBody':
+    'O apagamento dos seus dados neste estudo está agendado para {date}. Para o cancelar, use o telemóvel onde fez o pedido ou contacte a equipa.',
+  'invitation.erasureBodyNoDate':
+    'O apagamento dos seus dados neste estudo está agendado. Para o cancelar, use o telemóvel onde fez o pedido ou contacte a equipa.',
+  'invitation.declinedTitle': 'Entrada não aceite',
+  'invitation.declinedBody': 'A equipa não aceitou a sua entrada neste estudo.',
   'invitation.retry': 'Tentar outra vez',
   'invitation.later': 'Decidir mais tarde',
   'invitation.laterTitle': 'Convite guardado',
@@ -187,8 +224,8 @@ const join = {
   'entryType.photo': 'fotos',
   'entryType.video': 'vídeo',
   'entryType.audio': 'áudio',
-  'entryType.scale': 'uma escala de 1 a 7',
-  'entryType.choice': 'uma escolha',
+  'entryType.scale': 'escala',
+  'entryType.choice': 'escolha',
   'entryType.empty': 'Ainda não definido',
 
   'date.unknown': 'Datas a anunciar',
@@ -223,7 +260,14 @@ const join = {
   'error.network':
     'Não foi possível ligar-nos. Verifique a ligação à internet e tente outra vez.',
   'error.generic': 'Não foi possível concluir o pedido. Tente outra vez.',
-  'error.invalidCode': 'O código não é válido ou já não está disponível.',
+  'error.invalidCode':
+    'Este código não é válido, já expirou ou já foi usado. Confirme as letras e os números ou peça um novo código à equipa do estudo.',
+  'error.codeExpired': 'Este código já expirou. Peça um novo código à equipa do estudo.',
+  'error.codeUsed':
+    'Este código já foi usado. Se precisa de entrar novamente, peça um novo código à equipa do estudo.',
+  'error.studyClosed': 'Este estudo já está encerrado e não aceita novas entradas.',
+  'error.tooManyAttempts':
+    'Demasiadas tentativas seguidas. Aguarde um pouco e tente outra vez.',
   'error.invalidStudyAnswer':
     'Uma das respostas não é válida. Volte às perguntas e confirme.',
   'error.invalidAvailability':
@@ -231,10 +275,10 @@ const join = {
   'error.accountRequired':
     'Este código exige uma conta Fieldnote. Crie uma conta ou entre na sua e tente outra vez.',
   'error.participationRemoved':
-    'A equipa removeu esta participação. Fale com a equipa do estudo.',
+    'A equipa do estudo removeu a sua participação neste telemóvel. Se quiser que os seus dados sejam apagados, peça-o à equipa do estudo.',
   'error.erasureScheduled':
-    'Os seus dados deste estudo estão a ser apagados e não é possível voltar a entrar.',
-  'error.entryDeclined': 'A equipa não aceitou a entrada neste estudo.',
+    'O apagamento dos seus dados neste estudo está agendado. Para o cancelar, use o telemóvel onde fez o pedido ou contacte a equipa.',
+  'error.entryDeclined': 'A equipa não aceitou a sua entrada neste estudo.',
 } as const;
 
 export type JoinKey = keyof typeof join;
