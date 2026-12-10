@@ -1,25 +1,27 @@
-"""Server-sent events for the study dashboard (FR-31, NFR-32).
+"""Asynchronous database-polled server-sent events for the study dashboard (FR-31, NFR-32).
 
-The prototype has no broker, so the stream polls the database every second. The events only say
-what changed; the dashboard reads the data from the REST API. A comment line every 20 seconds
-keeps idle connections open, and the response is not cached and not compressed.
+The stream polls the database every second without holding a worker thread while idle. Events only
+say what changed; the dashboard reads the details from the REST API.
 """
 
+import asyncio
 import json
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+import anyio
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.db import get_session
-from app.models import Entry, Participant
-from app.models.enums import ParticipantStatus
+from app.db import SessionLocal, get_session
+from app.models import Entry, Participant, Prompt
+from app.models.enums import ParticipantStatus, PromptStatus
 from app.security.deps import StudyAccess, require_study_role
 from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 
@@ -28,6 +30,8 @@ router = APIRouter(prefix="/studies/{study_id}", tags=["events"])
 POLL_INTERVAL_SECONDS = 1.0
 COMMENT_INTERVAL_SECONDS = 20.0
 BATCH_SIZE = 200
+# Production streams stay open until the client disconnects; tests bound the loop via monkeypatch.
+MAX_POLL_CYCLES: int | None = None
 
 study_member = require_study_role()
 
@@ -107,13 +111,128 @@ def _entries_after(
     ).all()
 
 
-def _event_stream(session: Session, study_id: uuid.UUID, since: datetime | None) -> Iterator[str]:
+def _prompt_status_counts(
+    session: Session, study_id: uuid.UUID
+) -> dict[tuple[uuid.UUID, PromptStatus], int]:
+    rows = session.execute(
+        select(Prompt.participant_id, Prompt.status, func.count())
+        .join(Participant, Participant.id == Prompt.participant_id)
+        .where(Participant.study_id == study_id)
+        .group_by(Prompt.participant_id, Prompt.status)
+    ).all()
+    return {(participant_id, status): count for participant_id, status, count in rows}
+
+
+def _prompt_rows(session: Session, study_id: uuid.UUID):
+    return session.execute(
+        select(Prompt.id, Prompt.participant_id, Prompt.activity_id, Prompt.status)
+        .join(Participant, Participant.id == Prompt.participant_id)
+        .where(Participant.study_id == study_id)
+        .order_by(Prompt.id)
+    ).all()
+
+
+def _prompt_changes(
+    session: Session,
+    study_id: uuid.UUID,
+    previous_counts: dict[tuple[uuid.UUID, PromptStatus], int],
+    previous: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, PromptStatus]],
+) -> tuple[
+    list[tuple[str, dict[str, object]]],
+    dict[tuple[uuid.UUID, PromptStatus], int],
+    dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, PromptStatus]],
+]:
+    # Prompt has no updated_at column, so per-participant status counts cheaply signal a change.
+    counts = _prompt_status_counts(session, study_id)
+    if counts == previous_counts:
+        return [], counts, previous
+
+    rows = _prompt_rows(session, study_id)
+    current = {
+        row.id: (row.participant_id, row.activity_id, row.status)
+        for row in rows
+    }
+    events: list[tuple[str, dict[str, object]]] = []
+    for row in rows:
+        old = previous.get(row.id)
+        if old is not None and old[2] == row.status:
+            continue
+        events.append(
+            (
+                "prompt.updated",
+                {
+                    "prompt_id": row.id,
+                    "participant_id": row.participant_id,
+                    "activity_id": row.activity_id,
+                    "status": row.status,
+                },
+            )
+        )
+    return events, counts, current
+
+
+@contextmanager
+def _open_session() -> Iterator[Session]:
+    """Open a short-lived poll session; tests override this to share the rollback transaction."""
+    with SessionLocal() as session:
+        yield session
+
+
+def _initial_state(study_id: uuid.UUID):
+    with _open_session() as session:
+        try:
+            participants = _participant_rows(session, study_id)
+            statuses = {row.id: row.status for row in participants}
+            counts = _prompt_status_counts(session, study_id)
+            prompts = {
+                row.id: (row.participant_id, row.activity_id, row.status)
+                for row in _prompt_rows(session, study_id)
+            }
+            return participants, statuses, counts, prompts
+        finally:
+            session.rollback()
+
+
+def _poll(
+    study_id: uuid.UUID,
+    cursor_at: datetime,
+    cursor_id: uuid.UUID,
+    previous_participants: dict[uuid.UUID, ParticipantStatus],
+    previous_prompt_counts: dict[tuple[uuid.UUID, PromptStatus], int],
+    previous_prompts: dict[uuid.UUID, tuple[uuid.UUID, uuid.UUID, PromptStatus]],
+):
+    with _open_session() as session:
+        try:
+            entries = _entries_after(session, study_id, cursor_at, cursor_id)
+            participant_events, participant_statuses = _participant_changes(
+                session, study_id, previous_participants
+            )
+            prompt_events, prompt_counts, prompts = _prompt_changes(
+                session, study_id, previous_prompt_counts, previous_prompts
+            )
+            return (
+                entries,
+                participant_events,
+                participant_statuses,
+                prompt_events,
+                prompt_counts,
+                prompts,
+            )
+        finally:
+            session.rollback()
+
+
+async def _event_stream(
+    study_id: uuid.UUID,
+    since: datetime | None,
+    request: Request | None = None,
+) -> AsyncIterator[str]:
     if since is not None:
         since = _as_utc(since)
-    session.rollback()
 
-    initial = _participant_rows(session, study_id)
-    previous = {row.id: row.status for row in initial}
+    initial, previous_participants, previous_prompt_counts, previous_prompts = (
+        await anyio.to_thread.run_sync(_initial_state, study_id)
+    )
     yield ": connected\n\n"
     if since is not None:
         for row in initial:
@@ -124,11 +243,30 @@ def _event_stream(session: Session, study_id: uuid.UUID, since: datetime | None)
     cursor_id = uuid.UUID(int=0)
     last_comment = time.monotonic()
 
-    while True:
-        time.sleep(POLL_INTERVAL_SECONDS)
-        session.expire_all()
-
-        entries = _entries_after(session, study_id, cursor_at, cursor_id)
+    cycles = 0
+    while MAX_POLL_CYCLES is None or cycles < MAX_POLL_CYCLES:
+        if request is not None and await request.is_disconnected():
+            break
+        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        if request is not None and await request.is_disconnected():
+            break
+        cycles += 1
+        (
+            entries,
+            participant_events,
+            previous_participants,
+            prompt_events,
+            previous_prompt_counts,
+            previous_prompts,
+        ) = await anyio.to_thread.run_sync(
+            _poll,
+            study_id,
+            cursor_at,
+            cursor_id,
+            previous_participants,
+            previous_prompt_counts,
+            previous_prompts,
+        )
         for entry in entries:
             yield _sse(
                 "entry.created",
@@ -143,11 +281,11 @@ def _event_stream(session: Session, study_id: uuid.UUID, since: datetime | None)
             cursor_at = entries[-1].received_at
             cursor_id = entries[-1].id
 
-        changes, previous = _participant_changes(session, study_id, previous)
-        for event, payload in changes:
+        for event, payload in participant_events:
+            yield _sse(event, payload)
+        for event, payload in prompt_events:
             yield _sse(event, payload)
 
-        session.rollback()
         if time.monotonic() - last_comment >= COMMENT_INTERVAL_SECONDS:
             yield ": keep-alive\n\n"
             last_comment = time.monotonic()
@@ -156,12 +294,15 @@ def _event_stream(session: Session, study_id: uuid.UUID, since: datetime | None)
 @router.get("/events")
 def events(
     study_id: uuid.UUID,
+    request: Request,
     session: Annotated[Session, Depends(get_session)],
     _access: Annotated[StudyAccess, Depends(study_member)],
     since: Annotated[datetime | None, Query()] = None,
 ) -> StreamingResponse:
+    # The dependency session has served authorization; the stream opens short-lived poll sessions.
+    session.rollback()
     return StreamingResponse(
-        _event_stream(session, study_id, since),
+        _event_stream(study_id, since, request=request),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-store",

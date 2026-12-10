@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import secrets
 import struct
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from urllib.parse import quote, urlencode
 
 from app.config import settings
@@ -29,17 +29,32 @@ def generate_code(secret: str, at: datetime | None = None) -> str:
     return str(value % (10**settings.totp_digits)).zfill(settings.totp_digits)
 
 
-def verify_code(secret: str, code: str, at: datetime | None = None) -> bool:
+def verify_code(
+    secret: str, code: str, at: datetime | None = None, last_step: int | None = None
+) -> int | None:
     cleaned = code.strip().replace(" ", "")
     if len(cleaned) != settings.totp_digits or not cleaned.isdigit():
-        return False
+        return None
     moment = at or datetime.now(UTC)
-    window = range(-settings.totp_valid_window, settings.totp_valid_window + 1)
-    expected = {
-        generate_code(secret, moment + timedelta(seconds=step * settings.totp_period_seconds))
-        for step in window
-    }
-    return any(hmac.compare_digest(cleaned, candidate) for candidate in expected)
+    current_step = int(moment.timestamp()) // settings.totp_period_seconds
+    matched_steps = [
+        step
+        for step in range(
+            current_step - settings.totp_valid_window,
+            current_step + settings.totp_valid_window + 1,
+        )
+        if hmac.compare_digest(
+            cleaned,
+            generate_code(
+                secret,
+                datetime.fromtimestamp(step * settings.totp_period_seconds, UTC),
+            ),
+        )
+    ]
+    if not matched_steps:
+        return None
+    matched_step = max(matched_steps)
+    return matched_step if last_step is None or matched_step > last_step else None
 
 
 def provisioning_uri(secret: str, email: str) -> str:

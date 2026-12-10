@@ -1,11 +1,31 @@
+import logging
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+logger = logging.getLogger(__name__)
+
+engine = create_engine(settings.database_url, pool_pre_ping=True, pool_recycle=1800)
+
+
+def _handle_engine_error(exception_context) -> None:
+    original = exception_context.original_exception
+    read_only_failure = (
+        original is not None
+        and (
+            type(original).__name__ == "ReadOnlySqlTransaction"
+            or "read-only transaction" in str(original).casefold()
+        )
+    )
+    if exception_context.is_disconnect or read_only_failure:
+        engine.dispose()
+        logger.warning("database connection failed; disposed the connection pool")
+
+
+event.listen(engine, "handle_error", _handle_engine_error)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

@@ -175,8 +175,30 @@ def run_once(
             if result is not None:
                 handled += 1
     handled += _audit_missing_requests(session, moment)
-    delete_unconfirmed_accounts(session, moment)
-    maintenance.close_expired_studies(session, moment)
+    maintenance_tasks = [
+        ("delete_unconfirmed_accounts", lambda: delete_unconfirmed_accounts(session, moment)),
+        ("close_expired_studies", lambda: maintenance.close_expired_studies(session, moment)),
+        (
+            "decline_expired_code_participants",
+            lambda: maintenance.decline_expired_code_participants(session, moment),
+        ),
+        (
+            "delete_stale_pending_media",
+            lambda: maintenance.delete_stale_pending_media(session, moment),
+        ),
+        ("prune_published_outbox", lambda: maintenance.prune_published_outbox(session, moment)),
+        (
+            "delete_expired_email_codes",
+            lambda: maintenance.delete_expired_email_codes(session, moment),
+        ),
+        ("expire_pool_invitations", lambda: maintenance.expire_pool_invitations(session, moment)),
+    ]
+    for task_name, task in maintenance_tasks:
+        try:
+            task()
+        except Exception:
+            session.rollback()
+            logger.exception("maintenance task %s failed", task_name)
     return handled
 
 

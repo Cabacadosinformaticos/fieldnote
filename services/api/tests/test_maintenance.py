@@ -1,13 +1,49 @@
 """Tests for periodic maintenance tasks (PT-001: automatic closing of expired studies)."""
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.maintenance import close_expired_studies
-from app.models import Activity, AuditLog, Prompt, Study
-from app.models.enums import AuditActorType, EntryType, PromptStatus, StudyStatus
+from app import erasure_job
+from app import maintenance as maintenance_module
+from app.maintenance import (
+    close_expired_studies,
+    decline_expired_code_participants,
+    delete_expired_email_codes,
+    delete_stale_pending_media,
+    expire_pool_invitations,
+    prune_published_outbox,
+)
+from app.models import (
+    AccountEmailCode,
+    Activity,
+    AuditLog,
+    Availability,
+    Consent,
+    InviteCode,
+    MediaObject,
+    OutboxEvent,
+    Participant,
+    PoolInvitation,
+    Prompt,
+    Study,
+    StudyAnswer,
+)
+from app.models.enums import (
+    AuditActorType,
+    EmailCodePurpose,
+    EntryType,
+    InviteCodeKind,
+    MediaStatus,
+    ParticipantStatus,
+    PoolInvitationStatus,
+    PromptStatus,
+    QuestionKind,
+    StudyStatus,
+)
+from app.services import storage
 
 
 def _configure(
@@ -159,3 +195,303 @@ def test_close_expired_studies_respects_each_studys_timezone(
     session.expire_all()
     assert session.get(Study, auckland.id).status == StudyStatus.CLOSED
     assert session.get(Study, lisbon.id).status == StudyStatus.RUNNING
+
+
+def test_declines_pending_participants_after_their_study_code_ends(
+    session: Session, make_study
+) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    study = make_study()
+    ended_code = InviteCode(
+        study_id=study.id,
+        kind=InviteCodeKind.STUDY,
+        code_value="ENDED-CODE",
+        expires_at=now - timedelta(seconds=1),
+        uses=1,
+        requires_approval=True,
+    )
+    live_code = InviteCode(
+        study_id=study.id,
+        kind=InviteCodeKind.STUDY,
+        code_value="LIVE-CODE",
+        expires_at=now + timedelta(seconds=1),
+        uses=1,
+        requires_approval=True,
+    )
+    session.add_all([ended_code, live_code])
+    session.flush()
+    expired = Participant(
+        study_id=study.id,
+        status=ParticipantStatus.PENDING_APPROVAL,
+        admitted_by_code_id=ended_code.id,
+        push_token="push-token",
+    )
+    waiting = Participant(
+        study_id=study.id,
+        status=ParticipantStatus.PENDING_APPROVAL,
+        admitted_by_code_id=live_code.id,
+    )
+    session.add_all([expired, waiting])
+    session.flush()
+    session.add_all(
+        [
+            Consent(participant_id=expired.id, version="1", text="consent"),
+            StudyAnswer(
+                participant_id=expired.id,
+                question_text="Question",
+                kind=QuestionKind.SHORT_TEXT,
+                answer="Answer",
+            ),
+            Availability(
+                participant_id=expired.id,
+                start_time=time(9, 0),
+                end_time=time(17, 0),
+                weekdays=[1],
+            ),
+        ]
+    )
+    session.commit()
+
+    assert decline_expired_code_participants(session, now) == 1
+
+    session.expire_all()
+    assert session.get(Participant, expired.id).status == ParticipantStatus.DECLINED
+    assert session.get(Participant, expired.id).push_token is None
+    assert session.get(Participant, expired.id).decided_by is None
+    assert session.get(Participant, waiting.id).status == ParticipantStatus.PENDING_APPROVAL
+    assert session.get(InviteCode, ended_code.id).uses == 0
+    assert session.get(InviteCode, live_code.id).uses == 1
+    assert session.scalars(select(Consent).where(Consent.participant_id == expired.id)).all() == []
+    assert (
+        session.scalars(select(StudyAnswer).where(StudyAnswer.participant_id == expired.id)).all()
+        == []
+    )
+    assert (
+        session.scalars(select(Availability).where(Availability.participant_id == expired.id)).all()
+        == []
+    )
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "participant_declined",
+            AuditLog.target == str(expired.id),
+        )
+    )
+    assert audit is not None
+    assert audit.actor_type == AuditActorType.SYSTEM
+    assert audit.actor_id is None
+    assert audit.details["reason"] == "code_ended"
+    assert decline_expired_code_participants(session, now) == 0
+
+
+def test_removes_pending_media_older_than_seven_days(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    old = MediaObject(
+        object_key="old-object",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256="a" * 64,
+        status=MediaStatus.PENDING,
+        created_at=now - timedelta(days=8),
+    )
+    recent = MediaObject(
+        object_key="recent-object",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256="b" * 64,
+        status=MediaStatus.PENDING,
+        created_at=now - timedelta(days=6),
+    )
+    uploaded = MediaObject(
+        object_key="uploaded-object",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256="c" * 64,
+        status=MediaStatus.UPLOADED,
+        created_at=now - timedelta(days=8),
+    )
+    session.add_all([old, recent, uploaded])
+    session.commit()
+    deleted_keys: list[str] = []
+    monkeypatch.setattr(storage, "delete_object", deleted_keys.append)
+
+    assert delete_stale_pending_media(session, now) == 1
+
+    assert deleted_keys == ["old-object"]
+    assert session.get(MediaObject, old.id) is None
+    assert session.get(MediaObject, recent.id) is not None
+    assert session.get(MediaObject, uploaded.id) is not None
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "pending_media_deleted",
+            AuditLog.target == str(old.id),
+        )
+    )
+    assert audit is not None and audit.actor_id is None
+
+
+def test_keeps_pending_media_row_when_object_storage_delete_fails(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    media = MediaObject(
+        object_key="object-that-cannot-be-deleted",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256="a" * 64,
+        status=MediaStatus.PENDING,
+        created_at=now - timedelta(days=8),
+    )
+    session.add(media)
+    session.commit()
+
+    def fail_delete(_key: str) -> None:
+        raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(storage, "delete_object", fail_delete)
+
+    assert delete_stale_pending_media(session, now) == 0
+
+    session.expire_all()
+    assert session.get(MediaObject, media.id) is not None
+
+
+def test_prunes_published_outbox_events_older_than_seven_days(session: Session) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    old = OutboxEvent(
+        event_type="published",
+        payload={},
+        published_at=now - timedelta(days=8),
+    )
+    recent = OutboxEvent(
+        event_type="published",
+        payload={},
+        published_at=now - timedelta(days=6),
+    )
+    unpublished = OutboxEvent(event_type="pending", payload={})
+    session.add_all([old, recent, unpublished])
+    session.commit()
+
+    assert prune_published_outbox(session, now) == 1
+
+    assert session.get(OutboxEvent, old.id) is None
+    assert session.get(OutboxEvent, recent.id) is not None
+    assert session.get(OutboxEvent, unpublished.id) is not None
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "outbox_events_pruned",
+            AuditLog.target == str(old.id),
+        )
+    )
+    assert audit is not None and audit.actor_id is None
+
+
+def test_deletes_account_email_codes_a_day_after_expiry(session: Session) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    old = AccountEmailCode(
+        email_lookup="old@example.org",
+        purpose=EmailCodePurpose.SIGN_IN,
+        code_hash="old",
+        expires_at=now - timedelta(days=1, seconds=1),
+    )
+    recent = AccountEmailCode(
+        email_lookup="recent@example.org",
+        purpose=EmailCodePurpose.SIGN_IN,
+        code_hash="recent",
+        expires_at=now - timedelta(hours=23),
+    )
+    session.add_all([old, recent])
+    session.commit()
+
+    assert delete_expired_email_codes(session, now) == 1
+
+    assert session.get(AccountEmailCode, old.id) is None
+    assert session.get(AccountEmailCode, recent.id) is not None
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "account_email_codes_deleted",
+            AuditLog.target == str(old.id),
+        )
+    )
+    assert audit is not None and audit.actor_id is None
+
+
+def test_expires_sent_pool_invitations_after_their_deadline(session: Session, make_study) -> None:
+    now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
+    study = make_study()
+    expired = PoolInvitation(
+        study_id=study.id,
+        status=PoolInvitationStatus.SENT,
+        expires_at=now - timedelta(seconds=1),
+    )
+    current = PoolInvitation(
+        study_id=study.id,
+        status=PoolInvitationStatus.SENT,
+        expires_at=now + timedelta(seconds=1),
+    )
+    session.add_all([expired, current])
+    session.commit()
+
+    assert expire_pool_invitations(session, now) == 1
+
+    session.expire_all()
+    assert session.get(PoolInvitation, expired.id).status == PoolInvitationStatus.EXPIRED
+    assert session.get(PoolInvitation, current.id).status == PoolInvitationStatus.SENT
+
+
+def test_erasure_job_runs_independent_maintenance_tasks_after_study_closure(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called: list[str] = []
+    monkeypatch.setattr(erasure_job, "_retry_pending_files", lambda _session: 0)
+    monkeypatch.setattr(erasure_job, "_due_participants", lambda *_args: [])
+    monkeypatch.setattr(erasure_job, "_audit_missing_requests", lambda *_args: 0)
+    monkeypatch.setattr(
+        erasure_job,
+        "delete_unconfirmed_accounts",
+        lambda *_args: called.append("delete_unconfirmed_accounts"),
+    )
+    monkeypatch.setattr(
+        maintenance_module,
+        "close_expired_studies",
+        lambda *_args: called.append("close_expired_studies"),
+    )
+    monkeypatch.setattr(
+        maintenance_module,
+        "decline_expired_code_participants",
+        lambda *_args: called.append("decline_expired_code_participants"),
+    )
+
+    def fail_media_cleanup(*_args) -> None:
+        called.append("delete_stale_pending_media")
+        raise RuntimeError("storage unavailable")
+
+    monkeypatch.setattr(maintenance_module, "delete_stale_pending_media", fail_media_cleanup)
+    monkeypatch.setattr(
+        maintenance_module,
+        "prune_published_outbox",
+        lambda *_args: called.append("prune_published_outbox"),
+    )
+    monkeypatch.setattr(
+        maintenance_module,
+        "delete_expired_email_codes",
+        lambda *_args: called.append("delete_expired_email_codes"),
+    )
+    monkeypatch.setattr(
+        maintenance_module,
+        "expire_pool_invitations",
+        lambda *_args: called.append("expire_pool_invitations"),
+    )
+
+    assert erasure_job.run_once(session, now=datetime(2026, 11, 16, tzinfo=UTC)) == 0
+
+    assert called == [
+        "delete_unconfirmed_accounts",
+        "close_expired_studies",
+        "decline_expired_code_participants",
+        "delete_stale_pending_media",
+        "prune_published_outbox",
+        "delete_expired_email_codes",
+        "expire_pool_invitations",
+    ]

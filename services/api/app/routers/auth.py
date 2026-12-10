@@ -89,7 +89,12 @@ def _register_failure(user: UserAccount) -> bool:
 
 
 def _authenticate_password(session: Session, email: str, password: str) -> UserAccount:
-    user = session.scalar(select(UserAccount).where(UserAccount.email == email))
+    user = session.scalar(
+        select(UserAccount)
+        .where(UserAccount.email == email)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if user is None:
         passwords.dummy_verify(password)
         _note_failure(email)
@@ -113,8 +118,9 @@ def _authenticate_password(session: Session, email: str, password: str) -> UserA
         raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
     _clear_failures(email)
-    user.failed_logins = 0
-    user.locked_until = None
+    if user.role != UserRole.ADMIN:
+        user.failed_logins = 0
+        user.locked_until = None
     return user
 
 
@@ -174,6 +180,9 @@ def login(
 ) -> TokenResponse:
     email = payload.email.strip().lower()
     user = _authenticate_password(session, email, payload.password)
+    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
+        _audit_login_failure(session, user, email, "locked")
+        raise ApiError(429, "account_locked", ACCOUNT_LOCKED)
 
     if user.role == UserRole.ADMIN:
         if user.totp_secret is None or user.totp_confirmed_at is None:
@@ -186,13 +195,19 @@ def login(
         if not payload.totp_code:
             # The first step has no TOTP code yet; it is a challenge, not a failed attempt.
             raise ApiError(401, "totp_required", "A TOTP code is required.")
-        if not totp.verify_code(user.totp_secret, payload.totp_code):
+        step = totp.verify_code(
+            user.totp_secret, payload.totp_code, last_step=user.last_totp_step
+        )
+        if step is None:
             locked = _register_failure(user)
             _note_failure(email)
             _audit_login_failure(session, user, email, "bad_totp")
             if locked:
                 raise ApiError(429, "account_locked", ACCOUNT_LOCKED)
             raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
+        user.last_totp_step = step
+        user.failed_logins = 0
+        user.locked_until = None
 
     raw_refresh, _ = tokens.create_refresh_token(session, user.id)
     access_token = tokens.create_access_token(user)
@@ -219,6 +234,24 @@ def refresh(
     if not raw:
         return _invalid_refresh_response()
 
+    candidate = tokens.find_refresh_token(session, raw)
+    if candidate is None:
+        session.rollback()
+        return _invalid_refresh_response()
+    user = session.scalar(
+        select(UserAccount)
+        .where(UserAccount.id == candidate.user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if user is None:
+        session.rollback()
+        return _invalid_refresh_response()
+    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
+        tokens.revoke_family(session, candidate.family_id)
+        session.commit()
+        raise ApiError(403, "account_locked", "This account is locked.")
+
     try:
         new_raw, row = tokens.rotate_refresh_token(session, raw)
     except tokens.RefreshTokenReuse as exc:
@@ -236,8 +269,7 @@ def refresh(
         session.rollback()
         return _invalid_refresh_response()
 
-    user = session.get(UserAccount, row.user_id)
-    if user is None:
+    if row.user_id != user.id:
         session.rollback()
         return _invalid_refresh_response()
 
@@ -361,7 +393,10 @@ def confirm_totp_enrolment(
     if user.totp_secret is None:
         raise ApiError(409, "totp_not_enrolled", "Start the TOTP enrolment first.")
 
-    if not totp.verify_code(user.totp_secret, payload.totp_code):
+    step = totp.verify_code(
+        user.totp_secret, payload.totp_code, last_step=user.last_totp_step
+    )
+    if step is None:
         locked = _register_failure(user)
         _note_failure(email)
         _audit_login_failure(session, user, email, "bad_totp")
@@ -369,6 +404,7 @@ def confirm_totp_enrolment(
             raise ApiError(429, "account_locked", ACCOUNT_LOCKED)
         raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
+    user.last_totp_step = step
     user.totp_confirmed_at = datetime.now(UTC)
     user.failed_logins = 0
     user.locked_until = None

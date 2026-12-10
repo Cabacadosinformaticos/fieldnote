@@ -373,7 +373,11 @@ def approve_participant(
 
 
 def decline_participant(
-    session: Session, participant: Participant, actor: UserAccount
+    session: Session,
+    participant: Participant,
+    actor: UserAccount | None,
+    *,
+    reason: str | None = None,
 ) -> Participant:
     if participant.status != ParticipantStatus.PENDING_APPROVAL:
         raise ApiError(
@@ -381,7 +385,7 @@ def decline_participant(
         )
     participant.status = ParticipantStatus.DECLINED
     participant.push_token = None
-    participant.decided_by = actor.id
+    participant.decided_by = actor.id if actor is not None else None
     participant.decided_at = datetime.now(UTC)
     session.execute(sa_delete(Consent).where(Consent.participant_id == participant.id))
     session.execute(sa_delete(StudyAnswer).where(StudyAnswer.participant_id == participant.id))
@@ -392,13 +396,10 @@ def decline_participant(
             .where(InviteCode.id == participant.admitted_by_code_id)
             .values(uses=func.greatest(InviteCode.uses - 1, 0))
         )
-    record(
-        session,
-        actor,
-        "participant_declined",
-        target=str(participant.id),
-        details={"study_id": str(participant.study_id)},
-    )
+    details = {"study_id": str(participant.study_id)}
+    if reason is not None:
+        details["reason"] = reason
+    record(session, actor, "participant_declined", target=str(participant.id), details=details)
     enqueue_participant_decided(session, participant, "declined")
     session.commit()
     return participant

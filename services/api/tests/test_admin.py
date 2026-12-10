@@ -28,11 +28,13 @@ from app.models.enums import (
     StudyStatus,
     UserRole,
 )
-from app.security import origin, tokens
+from app.routers import admin as admin_router
+from app.security import origin, tokens, totp
 from app.security.audit import record
 from app.security.passwords import verify_password
 from app.security.tokens import hash_token
 from app.services import mail
+from app.services.erasure import ErasureResult
 
 API = "/api/v1"
 ADMIN = f"{API}/admin"
@@ -319,6 +321,66 @@ def test_lock_revokes_refresh_tokens_and_blocks_sign_in_until_unlocked(
         )
         is not None
     )
+
+
+def test_lock_immediately_rejects_an_existing_access_token(
+    client: TestClient,
+    admin: UserAccount,
+    researcher: UserAccount,
+    bearer_headers,
+) -> None:
+    signed_in = client.post(
+        LOGIN, json={"email": researcher.email, "password": PASSWORD}
+    )
+    assert signed_in.status_code == 200
+    old_token = signed_in.json()["access_token"]
+
+    locked = client.post(f"{ADMIN}/accounts/{researcher.id}/lock", headers=bearer_headers(admin))
+    assert locked.status_code == 200
+
+    refused = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_token}"})
+
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "account_locked"
+
+
+def test_erasure_rejects_reuse_of_a_totp_step(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = totp.generate_secret()
+    admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
+    participant = make_participant(make_study())
+    erased: list[uuid.UUID] = []
+
+    def fake_erase(_session: Session, _admin: UserAccount, participant_id: uuid.UUID):
+        erased.append(participant_id)
+        return ErasureResult(participant_id=participant_id, entries=0, files=0)
+
+    monkeypatch.setattr(admin_router.erasure_service, "erase_participant_now", fake_erase)
+    url = f"{ADMIN}/participants/{participant.id}/erasure"
+    payload = {"totp_code": totp.generate_code(secret)}
+    headers = bearer_headers(admin)
+
+    accepted = client.post(url, headers=headers, json=payload)
+    reused = client.post(url, headers=headers, json=payload)
+
+    assert accepted.status_code == 200
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "invalid_totp"
+    assert erased == [participant.id]
+    audit = session.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "erasure_failed",
+            AuditLog.target == str(participant.id),
+        )
+    )
+    assert audit is not None and audit.details == {"reason": "bad_totp"}
 
 
 def test_an_administrator_cannot_deactivate_their_own_account(

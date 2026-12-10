@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_session
@@ -308,6 +309,14 @@ def _audit_erasure_failure(
 def _require_totp(
     session: Session, admin: UserAccount, participant_id: uuid.UUID, code: str | None
 ) -> None:
+    admin = session.scalar(
+        select(UserAccount)
+        .where(UserAccount.id == admin.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if admin is None:
+        raise ApiError(401, "not_authenticated", "Authentication is required.")
     # A wrong code follows the same path as a failed sign-in: counted, audited and locked after
     # the same number of attempts, so the six digits cannot be guessed by repeated tries.
     if service.is_locked(admin):
@@ -322,12 +331,14 @@ def _require_totp(
     if not code or not code.strip():
         # Missing TOTP is a challenge rather than a failed erasure attempt.
         raise ApiError(401, "totp_required", TOTP_REQUIRED)
-    if not totp.verify_code(admin.totp_secret, code):
+    step = totp.verify_code(admin.totp_secret, code, last_step=admin.last_totp_step)
+    if step is None:
         locked = service.register_failed_totp(admin)
         _audit_erasure_failure(session, admin, participant_id, "locked" if locked else "bad_totp")
         if locked:
             raise ApiError(429, "account_locked", ACCOUNT_LOCKED)
         raise ApiError(401, "invalid_totp", TOTP_INVALID)
+    admin.last_totp_step = step
     service.clear_failed_totp(admin)
     session.commit()
 

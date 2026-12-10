@@ -306,7 +306,9 @@ def test_administrator_must_enrol_confirm_and_then_supply_totp(
     assert missing_code.status_code == 401
     assert missing_code.json()["error"]["code"] == "totp_required"
 
-    code = totp.generate_code(secret)
+    code = totp.generate_code(
+        secret, datetime.now(UTC) + timedelta(seconds=settings.totp_period_seconds)
+    )
     accepted = client.post(
         LOGIN,
         json={"email": admin.email, "password": password, "totp_code": code},
@@ -355,6 +357,60 @@ def test_admin_two_step_login_writes_only_one_login_audit_row(
     assert rows[0].actor_id == admin.id
     session.expire_all()
     assert session.get(UserAccount, admin.id).failed_logins == 0
+
+
+def test_admin_login_rejects_reuse_of_a_totp_step(
+    client: TestClient, make_user
+) -> None:
+    secret = totp.generate_secret()
+    admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
+    code = totp.generate_code(secret)
+    payload = {"email": admin.email, "password": "correct horse battery staple", "totp_code": code}
+
+    assert client.post(LOGIN, json=payload).status_code == 200
+    reused = client.post(LOGIN, json=payload)
+
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "invalid_credentials"
+
+
+def test_temporary_lock_after_totp_failures_revokes_refresh_family(
+    client: TestClient, session: Session, make_user
+) -> None:
+    secret = totp.generate_secret()
+    admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
+    login = client.post(
+        LOGIN,
+        json={
+            "email": admin.email,
+            "password": "correct horse battery staple",
+            "totp_code": totp.generate_code(secret),
+        },
+    )
+    assert login.status_code == 200
+
+    for attempt in range(settings.login_max_failures):
+        wrong_code = "000000"
+        while totp.verify_code(secret, wrong_code) is not None:
+            next_value = (int(wrong_code) + 1) % 10**settings.totp_digits
+            wrong_code = f"{next_value:0{settings.totp_digits}d}"
+        response = client.post(
+            LOGIN,
+            json={
+                "email": admin.email,
+                "password": "correct horse battery staple",
+                "totp_code": wrong_code,
+            },
+        )
+        expected_status = 429 if attempt == settings.login_max_failures - 1 else 401
+        assert response.status_code == expected_status
+
+    blocked = client.post(REFRESH)
+
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "account_locked"
+    session.expire_all()
+    assert all(row.revoked_at is not None for row in session.scalars(select(RefreshToken)).all())
 
 
 def test_admin_login_with_wrong_totp_records_bad_totp_failure(
@@ -408,9 +464,13 @@ def test_totp_enrolment_can_be_repeated_until_the_first_code_confirms_it(
         json={"email": admin.email, "password": password, "totp_code": good_code},
     )
     assert confirmed.status_code == 204
+    next_code = totp.generate_code(
+        second.json()["secret"],
+        datetime.now(UTC) + timedelta(seconds=settings.totp_period_seconds),
+    )
     login = client.post(
         LOGIN,
-        json={"email": admin.email, "password": password, "totp_code": good_code},
+        json={"email": admin.email, "password": password, "totp_code": next_code},
     )
     assert login.status_code == 200
 

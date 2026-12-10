@@ -340,7 +340,8 @@ def test_a_locked_admin_gets_the_sign_in_lock_error(
 
     response = _erase(client, admin, bearer_headers(admin), participant.id, _code(admin))
 
-    assert response.status_code == 429
+    # A locked account is refused immediately at token verification (BK-013), before TOTP runs.
+    assert response.status_code == 403
     assert response.json()["error"]["code"] == "account_locked"
     assert calls == []
     session.expire_all()

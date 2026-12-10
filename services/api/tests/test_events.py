@@ -1,3 +1,7 @@
+import asyncio
+import inspect
+import uuid
+from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 
 from fastapi.testclient import TestClient
@@ -6,6 +10,19 @@ from sqlalchemy.orm import Session
 from app.models import Activity, Entry, Participant, Prompt, Study, StudyMember, UserAccount
 from app.models.enums import EntryType, ParticipantStatus, PromptStatus, StudyRole
 from app.routers import events as events_router
+
+
+def _bound_stream(monkeypatch, session: Session, cycles: int = 1) -> None:
+    """Keep HTTP stream tests fast, bounded and able to read the uncommitted test transaction."""
+
+    @contextmanager
+    def _reuse_test_session():
+        yield session
+
+    monkeypatch.setattr(events_router, "_open_session", _reuse_test_session)
+    monkeypatch.setattr(events_router, "POLL_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(events_router, "COMMENT_INTERVAL_SECONDS", 0.0)
+    monkeypatch.setattr(events_router, "MAX_POLL_CYCLES", cycles)
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRole.MEMBER) -> None:
@@ -66,8 +83,7 @@ def test_stream_sends_existing_events_and_an_sse_comment(
     bearer_headers,
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(events_router, "POLL_INTERVAL_SECONDS", 0.0)
-    monkeypatch.setattr(events_router, "COMMENT_INTERVAL_SECONDS", 0.01)
+    _bound_stream(monkeypatch, session)
 
     study = make_study()
     user = make_user()
@@ -152,8 +168,7 @@ def test_entries_of_a_participant_with_a_scheduled_erasure_are_not_streamed(
     bearer_headers,
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(events_router, "POLL_INTERVAL_SECONDS", 0.0)
-    monkeypatch.setattr(events_router, "COMMENT_INTERVAL_SECONDS", 0.01)
+    _bound_stream(monkeypatch, session)
 
     study = make_study()
     user = make_user()
@@ -189,8 +204,7 @@ def test_unanswered_prompts_do_not_produce_entry_events(
     bearer_headers,
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr(events_router, "POLL_INTERVAL_SECONDS", 0.0)
-    monkeypatch.setattr(events_router, "COMMENT_INTERVAL_SECONDS", 0.01)
+    _bound_stream(monkeypatch, session)
 
     study = make_study()
     user = make_user()
@@ -222,3 +236,109 @@ def test_unanswered_prompts_do_not_produce_entry_events(
                 break
 
     assert "event: entry.created" not in "\n".join(lines)
+
+
+def test_prompt_status_changes_are_reported_with_prompt_context(
+    session: Session, make_study, make_participant
+) -> None:
+    study = make_study()
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+    prompt = Prompt(
+        participant_id=participant.id,
+        activity_id=activity.id,
+        plan_date=datetime.now(UTC).date(),
+        occurrence=0,
+        scheduled_at=datetime.now(UTC),
+        status=PromptStatus.SENT,
+    )
+    session.add(prompt)
+    session.commit()
+    counts = events_router._prompt_status_counts(session, study.id)
+    prompts = {
+        row.id: (row.participant_id, row.activity_id, row.status)
+        for row in events_router._prompt_rows(session, study.id)
+    }
+
+    prompt.status = PromptStatus.ANSWERED
+    session.commit()
+    changes, updated_counts, updated_prompts = events_router._prompt_changes(
+        session, study.id, counts, prompts
+    )
+
+    assert len(changes) == 1
+    event, payload = changes[0]
+    assert event == "prompt.updated"
+    assert payload == {
+        "prompt_id": prompt.id,
+        "participant_id": participant.id,
+        "activity_id": activity.id,
+        "status": PromptStatus.ANSWERED,
+    }
+    assert updated_counts != counts
+    assert updated_prompts[prompt.id][2] == PromptStatus.ANSWERED
+
+
+def test_async_event_stream_closes_after_the_connection_event(monkeypatch) -> None:
+    def initial_state(_study_id):
+        return [], {}, {}, {}
+
+    monkeypatch.setattr(events_router, "_initial_state", initial_state)
+
+    async def exercise() -> None:
+        stream = events_router._event_stream(uuid.uuid4(), None)
+        assert await anext(stream) == ": connected\n\n"
+        await stream.aclose()
+
+    assert inspect.isasyncgenfunction(events_router._event_stream)
+    asyncio.run(exercise())
+
+
+def test_fifty_async_streams_can_advance_without_blocking_threads(monkeypatch) -> None:
+    def initial_state(_study_id):
+        return [], {}, {}, {}
+
+    async def fake_run_sync(function, *args, **kwargs):
+        return function(*args, **kwargs)
+
+    monkeypatch.setattr(events_router, "_initial_state", initial_state)
+    monkeypatch.setattr(events_router.anyio.to_thread, "run_sync", fake_run_sync)
+
+    async def exercise() -> None:
+        streams = [events_router._event_stream(uuid.uuid4(), None) for _ in range(50)]
+        events = await asyncio.gather(*(anext(stream) for stream in streams))
+        assert events == [": connected\n\n"] * 50
+        await asyncio.gather(*(stream.aclose() for stream in streams))
+
+    assert inspect.isasyncgenfunction(events_router._event_stream)
+    asyncio.run(exercise())
+
+
+def test_async_event_stream_stops_when_the_client_disconnects(monkeypatch) -> None:
+    polls = 0
+
+    def initial_state(_study_id):
+        return [], {}, {}, {}
+
+    def poll(*_args):
+        nonlocal polls
+        polls += 1
+        return [], [], {}, [], {}, {}
+
+    class DisconnectedRequest:
+        async def is_disconnected(self) -> bool:
+            return True
+
+    monkeypatch.setattr(events_router, "_initial_state", initial_state)
+    monkeypatch.setattr(events_router, "_poll", poll)
+
+    async def exercise() -> list[str]:
+        return [
+            chunk
+            async for chunk in events_router._event_stream(
+                uuid.uuid4(), None, request=DisconnectedRequest()
+            )
+        ]
+
+    assert asyncio.run(exercise()) == [": connected\n\n"]
+    assert polls == 0

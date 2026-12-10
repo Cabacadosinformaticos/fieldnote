@@ -22,7 +22,7 @@ DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 OBJECT_KEY_PREFIX = "entries"
 # The media worker writes the JPEG preview next to the original (media_worker/storage.py).
 THUMBNAIL_SUFFIX = ".thumb.jpg"
-_NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
+_NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NoSuchObject", "NotFound"})
 
 
 class StorageDeleteError(RuntimeError):
@@ -116,6 +116,15 @@ def open_object(object_key: str):
     """
     response = _client(settings.s3_endpoint).get_object(Bucket=settings.s3_bucket, Key=object_key)
     return response["Body"]
+
+
+def delete_object(object_key: str) -> None:
+    """Delete one object, treating an already-missing key as successfully removed."""
+    try:
+        _client(settings.s3_endpoint).delete_object(Bucket=settings.s3_bucket, Key=object_key)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") not in _NOT_FOUND_CODES:
+            raise
 
 
 def delete_participant_objects(participant_id: uuid.UUID) -> int:

@@ -3,6 +3,7 @@
 import hmac
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Header
@@ -49,6 +50,8 @@ def _resolve_user(
         raise ApiError(
             401, "invalid_token", "The access token is invalid.", {"WWW-Authenticate": "Bearer"}
         )
+    if user.locked_until is not None and user.locked_until > datetime.now(UTC):
+        raise ApiError(403, "account_locked", "This account is locked.")
     return user
 
 
