@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTopBanner } from '@/components/TopBanner';
 import { td } from '@/i18n/td';
 import { useOutboxSummary } from '@/queue/hooks';
 import { retryOutbox } from '@/queue/sender';
+import { listParticipations } from '@/state/participations';
+import { subscribeParticipationChanged } from '@/state/participationEvents';
 import { colors, fonts, spacing } from '@/theme';
 
 const waitingColors = {
@@ -23,25 +25,52 @@ const errorColors = {
 export function SyncStatus() {
   const { show } = useTopBanner();
   const retrying = useRef(false);
+  const [hasParticipation, setHasParticipation] = useState(false);
   const { waiting, failed } = useOutboxSummary();
   const attention = failed > 0;
   const badge = waiting + failed;
+  const noStudy = !hasParticipation && badge === 0;
 
-  const icon = attention
-    ? 'alert-circle-outline'
-    : waiting > 0
-      ? 'cloud-offline-outline'
-      : 'cloud-done-outline';
-  const iconColor = attention
-    ? errorColors.text
-    : waiting > 0
-      ? waitingColors.text
-      : colors.successText;
-  const iconBackground = attention
-    ? errorColors.background
-    : waiting > 0
-      ? waitingColors.background
-      : colors.successBackground;
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void listParticipations()
+        .then((rows) => {
+          if (active) {
+            setHasParticipation(rows.length > 0);
+          }
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const unsubscribe = subscribeParticipationChanged(refresh);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const icon = noStudy
+    ? 'cloud-outline'
+    : attention
+      ? 'alert-circle-outline'
+      : waiting > 0
+        ? 'cloud-offline-outline'
+        : 'cloud-done-outline';
+  const iconColor = noStudy
+    ? colors.textMuted
+    : attention
+      ? errorColors.text
+      : waiting > 0
+        ? waitingColors.text
+        : colors.successText;
+  const iconBackground = noStudy
+    ? colors.surface
+    : attention
+      ? errorColors.background
+      : waiting > 0
+        ? waitingColors.background
+        : colors.successBackground;
 
   const retry = async () => {
     if (retrying.current) {
@@ -53,6 +82,9 @@ export function SyncStatus() {
   };
 
   const openStatus = () => {
+    if (noStudy) {
+      return;
+    }
     const title = attention
       ? td('sync.failedTitle')
       : waiting > 0
@@ -79,6 +111,7 @@ export function SyncStatus() {
       body,
       note,
       noteTone: attention ? 'error' : waiting > 0 ? 'warning' : undefined,
+      key: waiting === 0 && !attention ? 'sync.sent' : undefined,
       action:
         waiting > 0
           ? {
@@ -95,15 +128,17 @@ export function SyncStatus() {
     <Pressable
       accessibilityHint={td('today.syncOpenHint')}
       accessibilityLabel={
-        attention
-          ? failed === 1
-            ? td('today.syncFailedOne')
-            : td('today.syncFailed', { count: failed })
-          : waiting > 0
-            ? waiting === 1
-              ? td('today.syncWaitingOne')
-              : td('today.syncWaiting', { count: waiting })
-            : td('today.syncSent')
+        noStudy
+          ? td('today.syncNoStudy')
+          : attention
+            ? failed === 1
+              ? td('today.syncFailedOne')
+              : td('today.syncFailed', { count: failed })
+            : waiting > 0
+              ? waiting === 1
+                ? td('today.syncWaitingOne')
+                : td('today.syncWaiting', { count: waiting })
+              : td('today.syncSent')
       }
       accessibilityRole="button"
       onPress={openStatus}

@@ -112,7 +112,7 @@ const join = {
 
   'waiting.title': 'À espera da confirmação da equipa',
   'waiting.body':
-    'A equipa do estudo vai confirmar a sua entrada. Receberá um aviso.',
+    'A equipa do estudo vai confirmar a sua entrada. Receberá um aviso na app.',
   'waiting.studyLabel': 'Estudo',
   'waiting.studyTitle': '{title}',
   'waiting.entryNote': 'Entrada {kind} pedida a {date}',
@@ -128,7 +128,7 @@ const join = {
   'waiting.nextTitle': 'O que acontece a seguir',
   'waiting.acceptTitle': 'Se a equipa aceitar',
   'waiting.acceptBody':
-    'Recebe um aviso e os pedidos começam a chegar ao telemóvel.',
+    'Recebe um aviso na app e os pedidos começam a chegar ao telemóvel.',
   'waiting.declineTitle': 'Se a equipa recusar',
   'waiting.declineBody': 'É informado de forma clara e nada fica registado.',
   'waiting.untilTitle': 'Até lá',

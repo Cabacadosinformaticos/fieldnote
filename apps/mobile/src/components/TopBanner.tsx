@@ -42,6 +42,7 @@ export type TopBannerOptions = {
   noteTone?: 'warning' | 'error';
   action?: TopBannerAction;
   accessibilityLabel?: string;
+  key?: string;
 };
 
 type TopBannerContextValue = {
@@ -53,9 +54,14 @@ const TopBannerContext = createContext<TopBannerContextValue | null>(null);
 
 // Lets non-React code (the notification listeners) raise a banner too.
 let externalShow: ((options: TopBannerOptions) => void) | null = null;
+let externalHide: (() => void) | null = null;
 
 export function showTopBanner(options: TopBannerOptions): void {
   externalShow?.(options);
+}
+
+export function hideTopBanner(): void {
+  externalHide?.();
 }
 
 export function useTopBanner(): TopBannerContextValue {
@@ -82,6 +88,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
   const visibleRef = useRef(false);
   const reduceMotionRef = useRef(false);
   const sequenceRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const swipeThreshold = Math.min(140, width * 0.3);
   const verticalThreshold = 72;
@@ -97,6 +104,10 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
 
   const exit = useCallback(
     (direction: 'left' | 'right' | 'up') => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
       if (!visibleRef.current) {
         return;
       }
@@ -140,30 +151,72 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
     [finishExit, opacity, translateX, translateY, width],
   );
 
-  const hide = useCallback(() => exit('up'), [exit]);
+  const hide = useCallback(() => {
+    if (visibleRef.current) {
+      exit('up');
+      return;
+    }
+
+    sequenceRef.current += 1;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    bannerRef.current = null;
+    setBanner(null);
+    translateX.stopAnimation();
+    translateY.stopAnimation();
+    opacity.stopAnimation();
+    translateX.setValue(0);
+    translateY.setValue(-EXIT_OFFSET);
+    opacity.setValue(0);
+  }, [exit, opacity, translateX, translateY]);
 
   const show = useCallback(
     (options: TopBannerOptions) => {
       sequenceRef.current += 1;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
       bannerRef.current = options;
+      translateX.stopAnimation();
+      translateY.stopAnimation();
+      opacity.stopAnimation();
       if (!visibleRef.current) {
         translateX.setValue(0);
         translateY.setValue(-EXIT_OFFSET);
         opacity.setValue(0);
       }
       setBanner(options);
+      timerRef.current = setTimeout(
+        () => exit('up'),
+        options.key === 'sync.sent' ? 6000 : 7000,
+      );
     },
-    [opacity, translateX, translateY],
+    [exit, opacity, translateX, translateY],
   );
 
   useEffect(() => {
     externalShow = show;
+    externalHide = hide;
     return () => {
       if (externalShow === show) {
         externalShow = null;
       }
+      if (externalHide === hide) {
+        externalHide = null;
+      }
     };
-  }, [show]);
+  }, [hide, show]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!banner || visibleRef.current) {

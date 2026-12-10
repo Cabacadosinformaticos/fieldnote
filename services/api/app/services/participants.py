@@ -26,6 +26,7 @@ from app.models import (
 from app.models.enums import InviteCodeKind, ParticipantStatus, PromptStatus
 from app.security import codes
 from app.security.audit import record
+from app.services.outbox import enqueue_participant_decided
 
 PERSONAL_CODE_DAYS = 7
 
@@ -366,6 +367,7 @@ def approve_participant(
         target=str(participant.id),
         details={"study_id": str(participant.study_id)},
     )
+    enqueue_participant_decided(session, participant, "approved")
     session.commit()
     return participant
 
@@ -397,5 +399,6 @@ def decline_participant(
         target=str(participant.id),
         details={"study_id": str(participant.study_id)},
     )
+    enqueue_participant_decided(session, participant, "declined")
     session.commit()
     return participant

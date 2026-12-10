@@ -7,13 +7,13 @@ import {
 } from '@expo-google-fonts/manrope';
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { TopBannerProvider } from '@/components/TopBanner';
+import { hideTopBanner, TopBannerProvider } from '@/components/TopBanner';
 import { startNotifications } from '@/notifications';
 import { JoinProvider } from '@/state/join';
 import { StudyFocusProvider } from '@/state/studyFocus';
@@ -22,6 +22,7 @@ import { colors } from '@/theme';
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 export default function RootLayout() {
+  const pathname = usePathname();
   const [fontsLoaded, fontError] = useFonts({
     Manrope_400Regular,
     Manrope_500Medium,
@@ -42,6 +43,10 @@ export default function RootLayout() {
   useEffect(() => {
     startNotifications();
   }, []);
+
+  useEffect(() => {
+    hideTopBanner();
+  }, [pathname]);
 
   if (!fontsLoaded && !fontError) {
     return null;

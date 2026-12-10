@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  AppState,
   ActivityIndicator,
   Pressable,
   StyleSheet,
@@ -20,7 +21,9 @@ import {
   longDateToday,
 } from '@/components/daily/entryFormat';
 import { studyLineOf } from '@/components/daily/studyLine';
+import { studyStateOf } from '@/components/more/studyState';
 import { td } from '@/i18n/td';
+import type { DailyTranslationKey } from '@/i18n/daily';
 import {
   notificationNavigationReady,
   startNotifications,
@@ -29,7 +32,13 @@ import { startQueue } from '@/queue';
 import { recordPromptShown } from '@/queue/promptEvents';
 import { cacheFreeEntry, forgetFreeEntry, loadTodayPrompts } from '@/queue/prompts';
 import type { FreeEntryActivity, PromptActivity } from '@/queue/types';
-import type { Participation } from '@/state/participations';
+import type {
+  Participation,
+  ParticipationStatus,
+} from '@/state/participations';
+import {
+  subscribeParticipationChanged,
+} from '@/state/participationEvents';
 import { useStudyFocus } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing } from '@/theme';
 
@@ -54,12 +63,31 @@ function typeLabels(activity: PromptActivity): string {
     .join(td('common.listOr'));
 }
 
+function statusMessage(status: ParticipationStatus): DailyTranslationKey {
+  switch (status) {
+    case 'pending_approval':
+      return 'today.status.pending_approval';
+    case 'declined':
+      return 'today.status.declined';
+    case 'withdrawn':
+      return 'today.status.withdrawn';
+    case 'removed':
+      return 'today.status.removed';
+    case 'erasure_scheduled':
+      return 'today.status.erasure_scheduled';
+    default:
+      return 'today.status.pending_approval';
+  }
+}
+
 export default function TodayScreen() {
   const { focusedStudyId } = useStudyFocus();
   const [activities, setActivities] = useState<PromptActivity[]>([]);
   const [freeActivities, setFreeActivities] = useState<FreeEntryActivity[]>([]);
   const [participations, setParticipations] = useState<Participation[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [studyStatuses, setStudyStatuses] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +104,7 @@ export default function TodayScreen() {
       setActivities(result.activities);
       setFreeActivities(result.freeActivities);
       setParticipations(result.participations);
+      setStudyStatuses(result.studyStatuses);
     } catch {
       // The cached request stays on screen; the sync indicator reports the connection.
     } finally {
@@ -91,11 +120,32 @@ export default function TodayScreen() {
     notificationNavigationReady();
   }, []);
 
+  useEffect(() => {
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void load();
+      }
+    });
+    const unsubscribe = subscribeParticipationChanged(() => {
+      void load();
+    });
+    return () => {
+      appState.remove();
+      unsubscribe();
+    };
+  }, [load]);
+
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
+
+  const refresh = async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  };
 
   const active = participations.filter(
     (participation) => participation.status === 'active',
@@ -107,7 +157,14 @@ export default function TodayScreen() {
     ) ??
     active[0] ??
     participations[0];
-  const focusedActive = primaryParticipation?.status === 'active';
+  const primaryState = primaryParticipation
+    ? studyStateOf(
+        primaryParticipation,
+        studyStatuses[primaryParticipation.studyId],
+        new Date(),
+      )
+    : null;
+  const focusedActive = primaryState === 'active';
   // Today shows one study and one request; the Studies tab counts the requests of other studies.
   const primary = activities.find(
     (activity) => activity.studyId === primaryParticipation?.studyId,
@@ -149,8 +206,58 @@ export default function TodayScreen() {
       });
   };
 
+  const openParticipationState = () => {
+    if (!primaryParticipation) {
+      return;
+    }
+
+    switch (primaryParticipation.status) {
+      case 'pending_approval':
+      case 'declined':
+        router.push({
+          pathname: '/join/waiting',
+          params: { studyId: primaryParticipation.studyId },
+        });
+        return;
+      case 'withdrawn':
+        router.push({
+          pathname: '/study/[id]',
+          params: { id: primaryParticipation.studyId },
+        });
+        return;
+      case 'removed':
+        router.push({
+          pathname: '/study/removed',
+          params: { id: primaryParticipation.studyId },
+        });
+        return;
+      case 'erasure_scheduled':
+        router.push({
+          pathname: '/erase/scheduled',
+          params: {
+            scope: 'study',
+            studyId: primaryParticipation.studyId,
+            study: primaryParticipation.title,
+          },
+        });
+        return;
+      default:
+        router.push({
+          pathname: '/study/ended',
+          params: { id: primaryParticipation.studyId },
+        });
+    }
+  };
+
   return (
-    <Screen contentStyle={styles.content} edges={['top']}>
+    <Screen
+      contentStyle={styles.content}
+      edges={['top']}
+      onRefresh={() => {
+        void refresh();
+      }}
+      refreshing={refreshing}
+    >
       <StatusBar style="dark" />
 
       <View style={styles.header}>
@@ -187,6 +294,7 @@ export default function TodayScreen() {
 
       {!loading &&
       participations.length > 0 &&
+      primaryState === 'active' &&
       !primary &&
       visibleFreeActivities.length > 0 ? (
         <FreeEntrySection
@@ -196,7 +304,59 @@ export default function TodayScreen() {
         />
       ) : null}
 
-      {!loading && participations.length > 0 && !primary ? (
+      {!loading &&
+      primaryParticipation &&
+      primaryState === 'ended' ? (
+        <View style={styles.noRequestCard}>
+          <View style={styles.noRequestIcon}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={24}
+              color={colors.primaryDark}
+            />
+          </View>
+          <View style={styles.noRequestText}>
+            <Text style={styles.noRequestTitle}>{td('today.endedTitle')}</Text>
+            <Text style={styles.noRequestBody}>{td('today.endedBody')}</Text>
+            <Button
+              label={td('today.endedAction')}
+              onPress={() =>
+                router.push({
+                  pathname: '/study/ended',
+                  params: { id: primaryParticipation.studyId },
+                })
+              }
+              variant="secondary"
+            />
+          </View>
+        </View>
+      ) : null}
+
+      {!loading &&
+      primaryParticipation &&
+      primaryState !== 'active' &&
+      primaryState !== 'ended' ? (
+        <View style={styles.noRequestCard}>
+          <View style={styles.noRequestIcon}>
+            <Ionicons name="information-circle-outline" size={24} color={colors.primaryDark} />
+          </View>
+          <View style={styles.noRequestText}>
+            <Text style={styles.noRequestBody}>
+              {td(statusMessage(primaryParticipation.status))}
+            </Text>
+            <Button
+              label={td('today.statusAction')}
+              onPress={openParticipationState}
+              variant="secondary"
+            />
+          </View>
+        </View>
+      ) : null}
+
+      {!loading &&
+      participations.length > 0 &&
+      primaryState === 'active' &&
+      !primary ? (
         <View style={styles.noRequestCard}>
           <View style={styles.noRequestIcon}>
             <Ionicons
@@ -211,20 +371,16 @@ export default function TodayScreen() {
           </View>
           <View style={styles.noRequestText}>
             <Text style={styles.noRequestTitle}>
-              {focusedActive
-                ? td('today.noRequestTitle')
-                : td('today.pendingTitle')}
+              {td('today.noRequestTitle')}
             </Text>
             <Text style={styles.noRequestBody}>
-              {focusedActive
-                ? td('today.noRequestBody')
-                : td('today.pendingBody')}
+              {td('today.noRequestBody')}
             </Text>
           </View>
         </View>
       ) : null}
 
-      {primary ? (
+      {primary && primaryState === 'active' ? (
         <View style={styles.requestCard}>
           <Text style={styles.asked}>{requestedAt(primary)}</Text>
           <Text style={styles.requestTitle}>{primary.title}</Text>
@@ -285,6 +441,7 @@ export default function TodayScreen() {
 
       {!loading &&
       primary &&
+      primaryState === 'active' &&
       todayFreeEntryDisplay !== 'request_only' &&
       (todayFreeEntryDisplay === 'notice' ||
         visibleFreeActivities.length === 0) ? (
@@ -298,6 +455,7 @@ export default function TodayScreen() {
 
       {!loading &&
       primary &&
+      primaryState === 'active' &&
       todayFreeEntryDisplay === 'both' &&
       visibleFreeActivities.length > 0 ? (
         <FreeEntrySection

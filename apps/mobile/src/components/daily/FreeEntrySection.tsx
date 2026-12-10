@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SelectSheet } from '@/components/account/SelectSheet';
+import { captureTypeLabelKeys } from '@/components/daily/captureType';
 import { td } from '@/i18n/td';
 import type { FreeEntryActivity } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -50,6 +53,8 @@ export function FreeEntrySection({
   unavailable = false,
   onOpen,
 }: FreeEntrySectionProps) {
+  const [selectorVisible, setSelectorVisible] = useState(false);
+
   if (unavailable && !main) {
     return (
       <View style={[styles.card, styles.cardSecondary]}>
@@ -74,14 +79,39 @@ export function FreeEntrySection({
     );
   }
 
-  const activity =
-    activities.find((item) => !availabilityOf(item).disabled) ?? activities[0];
+  const availableActivities = activities.filter(
+    (item) => !availabilityOf(item).disabled,
+  );
+  const activity = availableActivities[0] ?? activities[0];
 
   if (!activity) {
     return null;
   }
 
   const { disabled, reason } = availabilityOf(activity);
+  const actionLabel =
+    availableActivities.length > 1
+      ? td('today.freeChooseActivity')
+      : td('today.freeAction');
+  const describeActivity = (item: FreeEntryActivity) => {
+    const types = item.captureTypes.map((type) => td(captureTypeLabelKeys[type]));
+    const typeLabel = types.join(td('common.listOr'));
+    const usage =
+      item.maxFreeEntriesPerDay === null
+        ? td('today.freeNoLimit')
+        : td('today.freeUsed', {
+            used: item.freeEntriesUsedToday,
+            max: item.maxFreeEntriesPerDay,
+          });
+    return `${item.title} · ${typeLabel} · ${usage}`;
+  };
+  const chooseActivity = () => {
+    if (availableActivities.length > 1) {
+      setSelectorVisible(true);
+    } else if (availableActivities[0]) {
+      onOpen(availableActivities[0]);
+    }
+  };
 
   if (main) {
     return (
@@ -89,16 +119,18 @@ export function FreeEntrySection({
         <View style={styles.iconMain}>
           <Ionicons name="create-outline" size={28} color={colors.primary} />
         </View>
-        <Text style={styles.titleMain}>{td('today.freeTitle')}</Text>
+        <Text style={styles.titleMain}>
+          {td('today.freeTitle')}: {activity.title}
+        </Text>
         <Text style={styles.bodyMain}>{td('today.freeBody')}</Text>
         <View style={styles.spacer} />
         <Text style={styles.usedMain}>{usedLabel(activity)}</Text>
         <Pressable
-          accessibilityLabel={`${td('today.freeAction')}: ${activity.title}`}
+          accessibilityLabel={`${actionLabel}: ${activity.title}`}
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
-          onPress={() => onOpen(activity)}
+          onPress={chooseActivity}
           style={({ pressed }) => [
             styles.actionMain,
             disabled && styles.actionDisabled,
@@ -116,10 +148,26 @@ export function FreeEntrySection({
               disabled && styles.actionLabelDisabled,
             ]}
           >
-            {td('today.freeAction')}
+            {actionLabel}
           </Text>
         </Pressable>
         {reason ? <Text style={styles.reason}>{reason}</Text> : null}
+        <SelectSheet
+          hint={td('today.freeChooseHint')}
+          onClose={() => setSelectorVisible(false)}
+          onSelect={(label) => {
+            const selected = availableActivities.find(
+              (item) => describeActivity(item) === label,
+            );
+            setSelectorVisible(false);
+            if (selected) {
+              onOpen(selected);
+            }
+          }}
+          options={availableActivities.map(describeActivity)}
+          title={td('today.freeChooseTitle')}
+          visible={selectorVisible}
+        />
       </View>
     );
   }
@@ -130,14 +178,15 @@ export function FreeEntrySection({
         <Text style={styles.title}>{td('today.freeTitle')}</Text>
         <Text style={styles.used}>{usedLabel(activity)}</Text>
       </View>
+      <Text style={styles.short}>{activity.title}</Text>
       {reason ? null : <Text style={styles.short}>{td('today.freeShort')}</Text>}
       <View style={styles.spacer} />
       <Pressable
-        accessibilityLabel={`${td('today.freeAction')}: ${activity.title}`}
+        accessibilityLabel={`${actionLabel}: ${activity.title}`}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
-        onPress={() => onOpen(activity)}
+        onPress={chooseActivity}
         style={({ pressed }) => [
           styles.action,
           disabled && styles.actionDisabled,
@@ -152,10 +201,26 @@ export function FreeEntrySection({
         <Text
           style={[styles.actionLabel, disabled && styles.actionLabelDisabled]}
         >
-          {td('today.freeAction')}
+          {actionLabel}
         </Text>
       </Pressable>
       {reason ? <Text style={styles.reason}>{reason}</Text> : null}
+      <SelectSheet
+        hint={td('today.freeChooseHint')}
+        onClose={() => setSelectorVisible(false)}
+        onSelect={(label) => {
+          const selected = availableActivities.find(
+            (item) => describeActivity(item) === label,
+          );
+          setSelectorVisible(false);
+          if (selected) {
+            onOpen(selected);
+          }
+        }}
+        options={availableActivities.map(describeActivity)}
+        title={td('today.freeChooseTitle')}
+        visible={selectorVisible}
+      />
     </View>
   );
 }

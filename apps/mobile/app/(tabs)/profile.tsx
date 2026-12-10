@@ -29,6 +29,7 @@ import {
   saveParticipation,
   type Participation,
 } from '@/state/participations';
+import { useStudyFocus } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const WEEKDAY_DAYS = [true, true, true, true, true, false, false];
@@ -83,6 +84,7 @@ function studyDay(participation: Participation | undefined): {
 }
 
 export default function HoursScreen() {
+  const { focusedStudyId } = useStudyFocus();
   const [participations, setParticipations] = useState<Participation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [anyTime, setAnyTime] = useState(false);
@@ -173,27 +175,35 @@ export default function HoursScreen() {
     setParticipations(rows);
     setLoading(false);
 
-    const next =
+    const preferred =
+      rows.find((row) => row.studyId === focusedStudyId) ??
       rows.find(
         (row) =>
           row.status === 'active' ||
           row.status === 'pending_approval' ||
           row.status === 'withdrawn',
-      ) ?? rows[0];
+      ) ??
+      rows[0];
 
-    const nextIdValue = next?.studyId ?? null;
-    if (nextIdValue !== selectedId) {
-      setSelectedId(nextIdValue);
-    }
-    if (nextIdValue) {
-      await loadAvailability(nextIdValue);
-    }
-  }, [loadAvailability, selectedId]);
+    setSelectedId((current) =>
+      rows.some((row) => row.studyId === current)
+        ? current
+        : (preferred?.studyId ?? null),
+    );
+  }, [focusedStudyId]);
 
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (selectedId) {
+        void loadAvailability(selectedId);
+      }
+    }, [loadAvailability, selectedId]),
   );
 
   const markChanged = () => {
@@ -250,12 +260,11 @@ export default function HoursScreen() {
     });
   };
 
-  const chooseStudy = async (studyId: string) => {
+  const chooseStudy = (studyId: string) => {
     setSelectedId(studyId);
     setSaved(false);
     setIntervals([]);
     setAnyTime(false);
-    await loadAvailability(studyId);
   };
 
   const copyOtherStudy = async (studyId: string) => {

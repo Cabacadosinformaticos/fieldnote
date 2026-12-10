@@ -5,10 +5,11 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from app.models import MediaObject, OutboxEvent
+from app.models import MediaObject, OutboxEvent, Participant
 
 ENTRY_CREATED_EVENT = "entry.created"
 MEDIA_PROCESS_EVENT = "media.process"
+PARTICIPANT_DECIDED_EVENT = "participant.decided"
 
 
 def enqueue(session: Session, event_type: str, payload: dict[str, object]) -> OutboxEvent:
@@ -49,5 +50,22 @@ def enqueue_entry_created(
             "entry_type": entry_type,
             "recorded_at": recorded_at.isoformat(),
             "received_at": received_at.isoformat(),
+        },
+    )
+
+
+def enqueue_participant_decided(
+    session: Session,
+    participant: Participant,
+    decision: str,
+) -> OutboxEvent:
+    return enqueue(
+        session,
+        PARTICIPANT_DECIDED_EVENT,
+        {
+            "study_id": str(participant.study_id),
+            "participant_id": str(participant.id),
+            "decision": decision,
+            "decided_at": participant.decided_at.isoformat(),
         },
     )

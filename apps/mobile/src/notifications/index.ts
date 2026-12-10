@@ -6,12 +6,17 @@ import { Linking } from 'react-native';
 import { deviceClientForStudy } from '@/api/client';
 import { showTopBanner } from '@/components/TopBanner';
 import { td } from '@/i18n/td';
+import { listAnsweredPromptIds } from '@/queue/outbox';
 import { recordPromptShown } from '@/queue/promptEvents';
 import {
   cachedActivityForPrompt,
   refreshPromptCache,
 } from '@/queue/prompts';
-import { listParticipations } from '@/state/participations';
+import { emitParticipationChanged } from '@/state/participationEvents';
+import {
+  listParticipations,
+  saveParticipation,
+} from '@/state/participations';
 import { focusStudyOutsideReact } from '@/state/studyFocus';
 
 type EasExtra = {
@@ -26,6 +31,7 @@ let started = false;
 // screen to mount, which only happens after that redirect.
 let navigationReady = false;
 let pendingPromptId: string | null = null;
+let pendingDecisionStudyId: string | null = null;
 const handledNotifications = new Set<string>();
 
 function projectId(): string | null {
@@ -118,6 +124,11 @@ export function notificationNavigationReady(): void {
   if (promptId) {
     void openPrompt(promptId);
   }
+  const studyId = pendingDecisionStudyId;
+  pendingDecisionStudyId = null;
+  if (studyId) {
+    void openParticipationDecision(studyId);
+  }
   // A response that launched the app is not readable this early at the root layout; it only
   // becomes available once the first screen is mounted. Ask again here, where it is.
   void Notifications.getLastNotificationResponseAsync()
@@ -131,33 +142,57 @@ async function openPrompt(promptId: string): Promise<void> {
     return;
   }
 
-  let activity = await cachedActivityForPrompt(promptId).catch(() => null);
+  const cached = await cachedActivityForPrompt(promptId).catch(() => null);
+  const answered = await listAnsweredPromptIds().catch(() => new Set<string>());
+  if (answered.has(promptId)) {
+    showTopBanner({
+      icon: 'checkmark-circle-outline',
+      title: td('notification.answeredTitle'),
+      body: td('notification.answeredBody'),
+      key: `prompt:${promptId}`,
+    });
+    router.replace('/(tabs)');
+    return;
+  }
+
+  const refreshed = await refreshPromptCache().catch(() => null);
+  const activity =
+    refreshed?.prompts.find((item) => item.promptId === promptId) ??
+    (refreshed?.online
+      ? null
+      : cached &&
+          Number.isFinite(Date.parse(cached.closesAt)) &&
+          Date.parse(cached.closesAt) >= Date.now()
+        ? cached
+        : null);
 
   if (!activity) {
-    const refreshed = await refreshPromptCache().catch(() => null);
-    activity =
-      refreshed?.prompts.find((item) => item.promptId === promptId) ??
-      (await cachedActivityForPrompt(promptId).catch(() => null));
-
-    if (!activity) {
-      // Today is the right place only when the API answered and the prompt is gone: closed,
-      // answered or belonging to a participation that is no longer active.
-      if (refreshed?.online) {
-        showTopBanner({
-          icon: 'time-outline',
-          title: td('notification.closedTitle'),
-          body: td('notification.closedBody'),
-        });
-      } else {
-        showTopBanner({
-          icon: 'cloud-offline-outline',
-          title: td('notification.unavailableTitle'),
-          body: td('notification.unavailableBody'),
-        });
-      }
-      router.replace('/(tabs)');
-      return;
+    // The local close time distinguishes an answered prompt from one that has expired.
+    if (refreshed?.online) {
+      const closed =
+        cached !== null &&
+        Number.isFinite(Date.parse(cached.closesAt)) &&
+        Date.parse(cached.closesAt) < Date.now();
+      showTopBanner({
+        icon: 'time-outline',
+        title: closed
+          ? td('notification.closedTitle')
+          : td('notification.unavailableTitle'),
+        body: closed
+          ? td('notification.closedBody')
+          : td('notification.unavailableBody'),
+        key: `prompt:${promptId}`,
+      });
+    } else {
+      showTopBanner({
+        icon: 'cloud-offline-outline',
+        title: td('notification.unavailableTitle'),
+        body: td('notification.unavailableBody'),
+        key: `prompt:${promptId}`,
+      });
     }
+    router.replace('/(tabs)');
+    return;
   }
 
   focusStudyOutsideReact(activity.studyId);
@@ -167,6 +202,80 @@ async function openPrompt(promptId: string): Promise<void> {
       ? { activityId: activity.id, promptId: activity.promptId }
       : { activityId: activity.id },
   });
+}
+
+function decisionStudyIdFrom(data: unknown): string | null {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  const record = data as Record<string, unknown>;
+  return record.kind === 'participation_decision' &&
+    typeof record.study_id === 'string'
+    ? record.study_id
+    : null;
+}
+
+async function openParticipationDecision(studyId: string): Promise<void> {
+  if (!navigationReady) {
+    pendingDecisionStudyId = studyId;
+    return;
+  }
+
+  try {
+    const client = await deviceClientForStudy(studyId);
+    if (!client) {
+      showTopBanner({
+        icon: 'cloud-offline-outline',
+        title: td('notification.unavailableTitle'),
+        body: td('notification.unavailableBody'),
+        key: `participation:${studyId}`,
+      });
+      return;
+    }
+
+    const { data } = await client.GET('/api/v1/participation/me');
+    if (!data) {
+      showTopBanner({
+        icon: 'cloud-offline-outline',
+        title: td('notification.unavailableTitle'),
+        body: td('notification.unavailableBody'),
+        key: `participation:${studyId}`,
+      });
+      return;
+    }
+
+    await saveParticipation({
+      studyId: data.study.id,
+      title: data.study.title,
+      description: data.study.description,
+      team: data.study.team,
+      maxPromptsPerDay: data.study.max_prompts_per_day,
+      todayFreeEntryDisplay: data.study.today_free_entry_display,
+      status: data.status,
+      alias: data.alias,
+      startsOn: data.study.starts_on,
+      endsOn: data.study.ends_on,
+      timezone: data.study.timezone,
+    });
+    emitParticipationChanged();
+
+    if (data.status === 'active') {
+      focusStudyOutsideReact(studyId);
+      router.replace('/(tabs)');
+    } else {
+      router.push({
+        pathname: '/join/waiting',
+        params: { studyId },
+      });
+    }
+  } catch {
+    showTopBanner({
+      icon: 'cloud-offline-outline',
+      title: td('notification.unavailableTitle'),
+      body: td('notification.unavailableBody'),
+      key: `participation:${studyId}`,
+    });
+  }
 }
 
 /**
@@ -212,9 +321,14 @@ async function handleResponse(
   }
   handledNotifications.add(request.identifier);
 
-  const promptId = promptIdFrom(request.content.data);
-  if (promptId) {
-    await openPrompt(promptId);
+  const studyId = decisionStudyIdFrom(request.content.data);
+  if (studyId) {
+    await openParticipationDecision(studyId);
+  } else {
+    const promptId = promptIdFrom(request.content.data);
+    if (promptId) {
+      await openPrompt(promptId);
+    }
   }
   await Notifications.clearLastNotificationResponseAsync().catch(
     () => undefined,
@@ -238,7 +352,25 @@ export function startNotifications(): void {
 
   Notifications.addNotificationReceivedListener((notification) => {
     // Only the prompt id is trusted; the banner text is always generic.
-    const promptId = promptIdFrom(notification.request.content.data);
+    const data = notification.request.content.data;
+    const studyId = decisionStudyIdFrom(data);
+    if (studyId) {
+      showTopBanner({
+        icon: 'notifications-outline',
+        title: td('notification.participationDecisionTitle'),
+        body: td('notification.participationDecisionBody'),
+        action: {
+          label: td('notification.view'),
+          onPress: () => {
+            void openParticipationDecision(studyId);
+          },
+        },
+        key: `participation:${studyId}`,
+      });
+      return;
+    }
+
+    const promptId = promptIdFrom(data);
     if (promptId) {
       void reportForegroundShown(promptId);
     }
@@ -254,6 +386,7 @@ export function startNotifications(): void {
             },
           }
         : undefined,
+      key: promptId ? `prompt:${promptId}` : undefined,
     });
   });
 

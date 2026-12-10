@@ -26,7 +26,9 @@ export function studyLineOf(
     return td('today.studyLine', { study: '' });
   }
   if (!active) {
-    return td('today.studyPending', { study: participation.title });
+    return participation.status === 'pending_approval'
+      ? td('today.studyPending', { study: participation.title })
+      : td('today.studyLine', { study: participation.title });
   }
 
   const start = utcDate(participation.startsOn);

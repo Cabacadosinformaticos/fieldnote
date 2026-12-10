@@ -12,6 +12,7 @@ import {
   type StudyCardModel,
   type StudyCardState,
 } from '@/components/more/StudyCard';
+import { studyStateOf } from '@/components/more/studyState';
 import { moreHref } from '@/components/more/navigation';
 import { tm } from '@/i18n/tm';
 import { loadTodayPrompts } from '@/queue/prompts';
@@ -36,44 +37,6 @@ type OpenRequests = {
   closesAt: string | null;
 };
 
-function stateOf(
-  participation: Participation,
-  studyStatus: string | undefined,
-  now: Date,
-  erasureDueAt: string | null = null,
-): StudyCardState {
-  // A pending erasure outranks the study ending: the card must offer the date and the cancel.
-  if (erasureDueAt || participation.status === 'erasure_scheduled') {
-    return 'erasing';
-  }
-
-  switch (participation.status) {
-    case 'pending_approval':
-      return 'pending';
-    case 'withdrawn':
-      return 'withdrawn';
-    case 'removed':
-      return 'removed';
-    case 'declined':
-      return 'declined';
-    default:
-      break;
-  }
-
-  if (studyStatus === 'closed') {
-    return 'ended';
-  }
-
-  if (participation.endsOn) {
-    const end = new Date(`${participation.endsOn}T23:59:59`);
-    if (!Number.isNaN(end.getTime()) && end.getTime() < now.getTime()) {
-      return 'ended';
-    }
-  }
-
-  return 'active';
-}
-
 function rowFromParticipation(
   participation: Participation,
   erasureDueAt: string | null,
@@ -82,7 +45,7 @@ function rowFromParticipation(
   return {
     id: participation.studyId,
     title: participation.title,
-    state: stateOf(participation, undefined, now, erasureDueAt),
+    state: studyStateOf(participation, undefined, now, erasureDueAt),
     erasureDueAt,
     endsOn: participation.endsOn,
   };
@@ -150,6 +113,9 @@ function openStudy(
       return;
     case 'removed':
       router.push({ pathname: '/study/removed', params: { id: row.id } });
+      return;
+    case 'ended':
+      router.push({ pathname: '/study/ended', params: { id: row.id } });
       return;
     default:
       router.push({ pathname: '/study/[id]', params: { id: row.id } });
@@ -250,7 +216,7 @@ export default function StudiesScreen() {
           return {
             id: data.study.id,
             title: data.study.title,
-            state: stateOf(
+            state: studyStateOf(
               updated,
               data.study.status,
               now,

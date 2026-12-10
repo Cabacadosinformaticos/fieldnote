@@ -1,5 +1,12 @@
 import type { PropsWithChildren } from 'react';
-import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { colors } from '@/theme';
@@ -10,6 +17,8 @@ type ScreenProps = PropsWithChildren<{
   scroll?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }>;
 
 export function Screen({
@@ -19,6 +28,8 @@ export function Screen({
   scroll = true,
   contentStyle,
   style,
+  onRefresh,
+  refreshing = false,
 }: ScreenProps) {
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor }, style]} edges={edges}>
@@ -26,6 +37,16 @@ export function Screen({
         <ScrollView
           contentContainerStyle={[styles.scrollContent, contentStyle]}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            onRefresh ? (
+              <RefreshControl
+                colors={[colors.primary]}
+                onRefresh={onRefresh}
+                refreshing={refreshing}
+                tintColor={colors.primary}
+              />
+            ) : undefined
+          }
           showsVerticalScrollIndicator={false}
         >
           {children}

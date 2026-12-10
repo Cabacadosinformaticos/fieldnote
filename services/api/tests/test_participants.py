@@ -15,6 +15,7 @@ from app.models import (
     InviteCode,
     Participant,
     ParticipantIdentity,
+    OutboxEvent,
     Prompt,
     StudyMember,
 )
@@ -212,6 +213,101 @@ def test_list_shows_states_and_how_each_participant_entered(
     assert rows[str(erasing.id)]["erasure_due_at"] is not None
     assert rows[str(erasing.id)]["entered_at"] is None
     assert rows[str(erasing.id)]["entry_route"] is None
+
+
+@pytest.mark.parametrize(
+    ("decision", "expected_status"),
+    [
+        ("approve", ParticipantStatus.ACTIVE),
+        ("decline", ParticipantStatus.DECLINED),
+    ],
+)
+def test_approval_decisions_write_outbox_events(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+    monkeypatch,
+    decision: str,
+    expected_status: ParticipantStatus,
+) -> None:
+    from app.services import push_notice
+
+    monkeypatch.setattr(push_notice.settings, "push_enabled", False)
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = Participant(
+        study_id=study.id,
+        status=ParticipantStatus.PENDING_APPROVAL,
+        push_token="ExponentPushToken[test]",
+        entered_at=datetime.now(UTC),
+    )
+    session.add(participant)
+    session.commit()
+
+    response = client.post(
+        f"{API}/studies/{study.id}/approvals/{participant.id}/{decision}",
+        headers=bearer_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == expected_status.value
+    event = session.scalar(
+        select(OutboxEvent).where(OutboxEvent.event_type == "participant.decided")
+    )
+    assert event is not None
+    assert event.payload == {
+        "study_id": str(study.id),
+        "participant_id": str(participant.id),
+        "decision": "approved" if decision == "approve" else "declined",
+        "decided_at": participant.decided_at.isoformat(),
+    }
+
+
+def test_approval_response_succeeds_when_push_transport_fails(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+    monkeypatch,
+) -> None:
+    from app.routers import participants as participant_router
+    from app.services import push_notice
+
+    monkeypatch.setattr(push_notice.settings, "push_enabled", True)
+
+    def failing_send(*args):
+        raise OSError("network unavailable")
+
+    monkeypatch.setattr(
+        participant_router,
+        "notify_participation_decided",
+        lambda token, study_id: push_notice.notify_participation_decided(
+            token, study_id, send=failing_send
+        ),
+    )
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = Participant(
+        study_id=study.id,
+        status=ParticipantStatus.PENDING_APPROVAL,
+        push_token="ExponentPushToken[test]",
+        entered_at=datetime.now(UTC),
+    )
+    session.add(participant)
+    session.commit()
+
+    response = client.post(
+        f"{API}/studies/{study.id}/approvals/{participant.id}/approve",
+        headers=bearer_headers(user),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == ParticipantStatus.ACTIVE.value
 
 
 def test_list_and_detail_include_consent_availability_and_last_entry(

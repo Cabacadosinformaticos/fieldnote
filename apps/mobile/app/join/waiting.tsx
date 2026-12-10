@@ -17,6 +17,7 @@ import {
   updateParticipationStatus,
   type Participation,
 } from '@/state/participations';
+import { emitParticipationChanged } from '@/state/participationEvents';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -105,10 +106,21 @@ export default function WaitingScreen() {
         } else {
           setOffline(false);
 
+          if (
+            data.status === 'active' ||
+            data.status === 'declined' ||
+            data.status === 'removed' ||
+            data.status === 'erasure_scheduled'
+          ) {
+            await updateParticipationStatus(
+              studyId,
+              data.status,
+              data.alias,
+            ).catch(() => undefined);
+            emitParticipationChanged();
+          }
+
           if (data.status === 'active') {
-            await updateParticipationStatus(studyId, data.status, data.alias).catch(
-              () => undefined,
-            );
             if (active) {
               active = false;
               router.replace('/(tabs)');

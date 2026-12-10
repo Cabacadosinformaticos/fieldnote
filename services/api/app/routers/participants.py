@@ -23,6 +23,7 @@ from app.schemas.participants import (
 )
 from app.security.deps import StudyAccess, require_study_role
 from app.services import participants as service
+from app.services.push_notice import notify_participation_decided
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["participants"])
 
@@ -216,7 +217,9 @@ def approve_entry(
 ) -> ParticipantOut:
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
+    push_token = participant.push_token
     service.approve_participant(session, participant, access.user)
+    notify_participation_decided(push_token, str(study_id))
     return _out(session, participant)
 
 
@@ -229,5 +232,7 @@ def decline_entry(
 ) -> ParticipantOut:
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
+    push_token = participant.push_token
     service.decline_participant(session, participant, access.user)
+    notify_participation_decided(push_token, str(study_id))
     return _out(session, participant)

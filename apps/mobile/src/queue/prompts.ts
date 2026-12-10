@@ -1,6 +1,11 @@
 import { deviceClientForStudy } from '@/api/client';
-import type { Participation } from '@/state/participations';
-import { listParticipations, setTodayFreeEntryDisplay } from '@/state/participations';
+import type { Participation, ParticipationStatus } from '@/state/participations';
+import { emitParticipationChanged } from '@/state/participationEvents';
+import {
+  listParticipations,
+  setTodayFreeEntryDisplay,
+  updateParticipationStatus,
+} from '@/state/participations';
 
 import { listAnsweredPromptIds } from './outbox';
 import {
@@ -190,6 +195,51 @@ type ParticipationResult = {
   freeActivities: FreeEntryActivity[];
 };
 
+/** Whether the cached state needs a lightweight approval-status refresh. */
+export function shouldCheckApprovalStatus(status: ParticipationStatus): boolean {
+  // Examples: pending_approval => true; active => false; declined => false.
+  return status === 'pending_approval';
+}
+
+function isResolvedApprovalStatus(
+  status: ParticipationStatus,
+): status is Extract<
+  ParticipationStatus,
+  'active' | 'declined' | 'removed' | 'erasure_scheduled'
+> {
+  return (
+    status === 'active' ||
+    status === 'declined' ||
+    status === 'removed' ||
+    status === 'erasure_scheduled'
+  );
+}
+
+async function refreshPendingApproval(
+  participation: Participation,
+): Promise<void> {
+  const client = await deviceClientForStudy(participation.studyId).catch(
+    () => null,
+  );
+  if (!client) {
+    return;
+  }
+
+  try {
+    const { data } = await client.GET('/api/v1/participation/me/approval');
+    if (data && isResolvedApprovalStatus(data.status)) {
+      await updateParticipationStatus(
+        participation.studyId,
+        data.status,
+        data.alias,
+      );
+      emitParticipationChanged();
+    }
+  } catch {
+    // The pending cache remains usable while the phone is offline.
+  }
+}
+
 async function fetchForParticipation(
   participation: Participation,
 ): Promise<ParticipationResult> {
@@ -246,11 +296,13 @@ async function fetchForParticipation(
 }
 
 // The team can change what Today shows at any time; offline, the last known choice stays.
-async function refreshFreeEntryDisplay(participation: Participation): Promise<void> {
+async function refreshFreeEntryDisplay(
+  participation: Participation,
+): Promise<string | null> {
   try {
     const client = await deviceClientForStudy(participation.studyId);
     if (!client) {
-      return;
+      return null;
     }
     const { data } = await client.GET('/api/v1/participation/me');
     if (data) {
@@ -258,16 +310,19 @@ async function refreshFreeEntryDisplay(participation: Participation): Promise<vo
         participation.studyId,
         data.study.today_free_entry_display,
       );
+      return data.study.status;
     }
   } catch {
     // Not a reason to report the phone as offline: the requests already say so.
   }
+  return null;
 }
 
 export type TodayPrompts = {
   activities: PromptActivity[];
   freeActivities: FreeEntryActivity[];
   participations: Participation[];
+  studyStatuses: Record<string, string>;
   offline: boolean;
 };
 
@@ -279,13 +334,26 @@ export type TodayPrompts = {
 export async function loadTodayPrompts(
   options: { refreshDisplay?: boolean } = {},
 ): Promise<TodayPrompts> {
+  const cached = await listParticipations();
+  await Promise.all(
+    cached
+      .filter((participation) => shouldCheckApprovalStatus(participation.status))
+      .map(refreshPendingApproval),
+  );
   const participations = await listParticipations();
   const active = participations.filter(
     (participation) => participation.status === 'active',
   );
   const results = await Promise.all(active.map(fetchForParticipation));
+  const studyStatuses: Record<string, string> = {};
   if (options.refreshDisplay) {
-    await Promise.all(active.map(refreshFreeEntryDisplay));
+    const statuses = await Promise.all(active.map(refreshFreeEntryDisplay));
+    active.forEach((participation, index) => {
+      const status = statuses[index];
+      if (status) {
+        studyStatuses[participation.studyId] = status;
+      }
+    });
   }
   const offline = results.some((result) => !result.ok);
   const activeStudyIds = new Set(active.map((participation) => participation.studyId));
@@ -330,6 +398,7 @@ export async function loadTodayPrompts(
     activities,
     freeActivities: [...freeActivities.values()],
     participations: await listParticipations(),
+    studyStatuses,
     offline,
   };
 }
