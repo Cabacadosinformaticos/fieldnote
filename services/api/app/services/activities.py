@@ -29,9 +29,7 @@ ACTIVITY_FIELDS = (
 
 
 def list_activities(session: Session, study_id: uuid.UUID) -> list[Activity]:
-    statement = (
-        select(Activity).where(Activity.study_id == study_id).order_by(Activity.title, Activity.id)
-    )
+    statement = select(Activity).where(Activity.study_id == study_id).order_by(Activity.id)
     return list(session.scalars(statement).all())
 
 

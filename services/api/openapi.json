@@ -1877,12 +1877,22 @@
       },
       "EntryListResponse": {
         "properties": {
+          "free_total": {
+            "default": 0,
+            "title": "Free Total",
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/EntryOut"
             },
             "title": "Items",
             "type": "array"
+          },
+          "late_total": {
+            "default": 0,
+            "title": "Late Total",
+            "type": "integer"
           },
           "next_cursor": {
             "anyOf": [
@@ -1894,6 +1904,21 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "tag_totals": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Tag Totals",
+            "type": "object"
+          },
+          "tagged_total": {
+            "default": 0,
+            "title": "Tagged Total",
+            "type": "integer"
           },
           "total": {
             "title": "Total",
@@ -2029,6 +2054,77 @@
               }
             ],
             "title": "Prompt Id"
+          },
+          "prompt_occurrence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Occurrence"
+          },
+          "prompt_opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Opened At"
+          },
+          "prompt_plan_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Plan Date"
+          },
+          "prompt_scheduled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Scheduled At"
+          },
+          "prompt_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Sent At"
+          },
+          "prompt_shown_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Shown At"
           },
           "received_at": {
             "format": "date-time",
@@ -2589,6 +2685,19 @@
         "title": "ExistingParticipationOut",
         "type": "object"
       },
+      "ExportColumnsResponse": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Columns",
+            "type": "array"
+          }
+        },
+        "title": "ExportColumnsResponse",
+        "type": "object"
+      },
       "ExportHistoryItem": {
         "properties": {
           "entry_count": {
@@ -2679,6 +2788,157 @@
           }
         },
         "title": "ExportHistoryResponse",
+        "type": "object"
+      },
+      "ExportTicketRequest": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "date_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date From"
+          },
+          "date_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date To"
+          },
+          "entry_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "free_only": {
+            "default": false,
+            "title": "Free Only",
+            "type": "boolean"
+          },
+          "include_csv": {
+            "default": true,
+            "title": "Include Csv",
+            "type": "boolean"
+          },
+          "include_identity": {
+            "default": false,
+            "title": "Include Identity",
+            "type": "boolean"
+          },
+          "include_location": {
+            "default": false,
+            "title": "Include Location",
+            "type": "boolean"
+          },
+          "include_media": {
+            "default": false,
+            "title": "Include Media",
+            "type": "boolean"
+          },
+          "late_only": {
+            "default": false,
+            "title": "Late Only",
+            "type": "boolean"
+          },
+          "media_types": {
+            "items": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "title": "Media Types",
+            "type": "array"
+          },
+          "participant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participant Id"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "scope": {
+            "default": "all",
+            "enum": [
+              "all",
+              "filtered"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "tag_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Id"
+          }
+        },
+        "title": "ExportTicketRequest",
+        "type": "object"
+      },
+      "ExportTicketResponse": {
+        "properties": {
+          "expires_in": {
+            "default": 60,
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ExportTicketResponse",
         "type": "object"
       },
       "FreeEntryActivityOut": {
@@ -3312,6 +3572,40 @@
         "title": "OpenPromptsOut",
         "type": "object"
       },
+      "OverviewActivityEntries": {
+        "properties": {
+          "activity_id": {
+            "format": "uuid",
+            "title": "Activity Id",
+            "type": "string"
+          },
+          "free": {
+            "default": 0,
+            "title": "Free",
+            "type": "integer"
+          },
+          "late": {
+            "default": 0,
+            "title": "Late",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity_id",
+          "title"
+        ],
+        "title": "OverviewActivityEntries",
+        "type": "object"
+      },
       "OverviewAdherence": {
         "properties": {
           "answered": {
@@ -3355,6 +3649,17 @@
       },
       "OverviewAlert": {
         "properties": {
+          "activity_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Title"
+          },
           "alias": {
             "anyOf": [
               {
@@ -3365,6 +3670,40 @@
               }
             ],
             "title": "Alias"
+          },
+          "code_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Name"
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
           },
           "entered_at": {
             "anyOf": [
@@ -3378,10 +3717,26 @@
             ],
             "title": "Entered At"
           },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
           "kind": {
             "enum": [
               "pending_approval",
-              "no_entries"
+              "no_entries",
+              "failed_media",
+              "unplanned_prompts",
+              "code_ending",
+              "invitation_expiring"
             ],
             "title": "Kind",
             "type": "string"
@@ -3399,17 +3754,77 @@
             "title": "Last Entry At"
           },
           "participant_id": {
-            "format": "uuid",
-            "title": "Participant Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participant Id"
+          },
+          "waiting_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Count"
           }
         },
         "required": [
-          "kind",
-          "participant_id",
-          "alias"
+          "kind"
         ],
         "title": "OverviewAlert",
+        "type": "object"
+      },
+      "OverviewDay": {
+        "properties": {
+          "answered": {
+            "default": 0,
+            "title": "Answered",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "expired": {
+            "default": 0,
+            "title": "Expired",
+            "type": "integer"
+          },
+          "free_entries": {
+            "default": 0,
+            "title": "Free Entries",
+            "type": "integer"
+          },
+          "planned": {
+            "default": 0,
+            "title": "Planned",
+            "type": "integer"
+          },
+          "sent_pending": {
+            "default": 0,
+            "title": "Sent Pending",
+            "type": "integer"
+          },
+          "unplanned": {
+            "default": 0,
+            "title": "Unplanned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "OverviewDay",
         "type": "object"
       },
       "OverviewEntry": {
@@ -6146,6 +6561,16 @@
             "title": "Max Prompts Per Slot",
             "type": "integer"
           },
+          "my_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudyRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "participant_count": {
             "title": "Participant Count",
             "type": "integer"
@@ -6380,8 +6805,32 @@
             "title": "Date",
             "type": "string"
           },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
           "entries": {
             "$ref": "#/components/schemas/OverviewEntryCounts"
+          },
+          "entries_by_activity": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewActivityEntries"
+            },
+            "title": "Entries By Activity",
+            "type": "array"
+          },
+          "entries_by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "title": "Entries By Type",
+            "type": "object"
           },
           "last_entries": {
             "items": {
@@ -6389,6 +6838,11 @@
             },
             "title": "Last Entries",
             "type": "array"
+          },
+          "late_total": {
+            "default": 0,
+            "title": "Late Total",
+            "type": "integer"
           },
           "participants": {
             "$ref": "#/components/schemas/OverviewParticipantCounts"
@@ -11666,6 +12120,192 @@
           }
         ],
         "summary": "Export Study",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/export/columns": {
+      "get": {
+        "operationId": "list_export_columns_api_v1_studies__study_id__export_columns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_location",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Location",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_identity",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Identity",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_media",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Media",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportColumnsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Export Columns",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/export/download": {
+      "get": {
+        "operationId": "download_export_api_v1_studies__study_id__export_download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "title": "Ticket",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Export",
+        "tags": [
+          "export"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/export/ticket": {
+      "post": {
+        "operationId": "create_ticket_api_v1_studies__study_id__export_ticket_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportTicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportTicketResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Ticket",
         "tags": [
           "export"
         ]

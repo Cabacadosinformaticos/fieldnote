@@ -35,23 +35,14 @@ import {
   type EntryKind,
   type FeedItem,
   type OverviewAlert,
-  type StudyPlan,
 } from '../../api/studies'
 import {
-  participantDisplayState,
-  participantStatusMeta,
-  participantsKeys,
-  useParticipants,
-} from '../../api/participants'
-import { useActivities, useStudyLiveRefresh, type EntryType } from '../../api/entries'
-import {
-  promptCell,
-  promptsForParticipant,
-  useOverviewDays,
-} from '../../components/overview/useOverviewDays'
-import { useEntryBreakdowns } from '../../components/overview/useEntryBreakdowns'
+  useActivities,
+  useRetryEntryMedia,
+  useStudyLiveRefresh,
+  type EntryType,
+} from '../../api/entries'
 import { t, type StudiesKey } from '../../i18n/studies'
-import { t as participantT } from '../../i18n/participants'
 import '../../styles/studies.css'
 
 const entryTypeKeys: Record<EntryType, StudiesKey> = {
@@ -80,6 +71,8 @@ const typeColors: Record<EntryType, string> = {
   scale: '#8A93A8',
   choice: '#4A72EC',
 }
+
+const entryTypeOrder: EntryType[] = ['photo', 'text', 'audio', 'video', 'scale', 'choice']
 
 const chartHours = Array.from({ length: 14 }, (_, index) => index + 8)
 
@@ -112,25 +105,16 @@ function percentValue(answered: number, sent: number): number {
   return sent === 0 ? 0 : Math.round((answered * 100) / sent)
 }
 
-function planTotals(
-  plan: StudyPlan | undefined,
-  activeIds: Set<string>,
-): { answered: number; sent: number } {
-  let answered = 0
-  let sent = 0
-  for (const prompt of plan?.prompts ?? []) {
-    if (!activeIds.has(prompt.participant_id)) {
-      continue
-    }
-    if (prompt.status === 'planned' || prompt.status === 'unplanned') {
-      continue
-    }
-    sent += 1
-    if (prompt.status === 'answered') {
-      answered += 1
-    }
+function dayNumber(study: { starts_on: string | null }, date: string): number {
+  if (!study.starts_on) {
+    return 0
   }
-  return { answered, sent }
+  return (
+    Math.round(
+      (Date.parse(`${date}T00:00:00Z`) - Date.parse(`${study.starts_on}T00:00:00Z`)) /
+        86_400_000,
+    ) + 1
+  )
 }
 
 function adherenceTier(cell: { answered: number; sent: number } | null) {
@@ -159,6 +143,33 @@ function alertTitle(alert: OverviewAlert): string {
   if (alert.kind === 'pending_approval') {
     return t('overview.attention.approvalsTitleOne')
   }
+  if (alert.kind === 'failed_media') {
+    return t('overview.attention.failedMediaTitle', {
+      alias: alert.alias ?? '–',
+      activity: alert.activity_title ?? t('overview.feed.noActivity'),
+    })
+  }
+  if (alert.kind === 'unplanned_prompts') {
+    return t(
+      alert.count === 1
+        ? 'overview.attention.unplannedTitleOne'
+        : 'overview.attention.unplannedTitleMany',
+      { count: alert.count ?? 0 },
+    )
+  }
+  if (alert.kind === 'code_ending') {
+    return t('overview.attention.codeEndingTitle', {
+      name: alert.code_name || t('overview.attention.studyCode'),
+    })
+  }
+  if (alert.kind === 'invitation_expiring') {
+    return t(
+      alert.count === 1
+        ? 'overview.attention.invitationExpiringTitleOne'
+        : 'overview.attention.invitationExpiringTitleMany',
+      { count: alert.count ?? 0 },
+    )
+  }
   return t('overview.attention.inactiveTitle', { alias: alert.alias ?? '–' })
 }
 
@@ -169,6 +180,26 @@ function alertDetail(
 ): string {
   if (alert.kind === 'pending_approval') {
     return t('overview.attention.approvalsDetail')
+  }
+  if (alert.kind === 'failed_media') {
+    return t('overview.attention.failedMediaDetail')
+  }
+  if (alert.kind === 'unplanned_prompts') {
+    return t('overview.attention.unplannedDetail', { count: alert.count ?? 0 })
+  }
+  if (alert.kind === 'code_ending') {
+    return t('overview.attention.codeEndingDetail', {
+      end: alert.ends_at
+        ? `${formatDayMonth(dateInTimezone(alert.ends_at, timezone))} ${timeLabel(
+            alert.ends_at,
+            timezone,
+          )}`
+        : '–',
+      waiting: alert.waiting_count ?? 0,
+    })
+  }
+  if (alert.kind === 'invitation_expiring') {
+    return t('overview.attention.invitationExpiringDetail')
   }
   if (!lastEntryAt) {
     return t('overview.attention.inactiveNoEntries')
@@ -187,11 +218,11 @@ export default function StudyOverviewPage() {
   const isAdmin = user?.role === 'admin'
   const studyQuery = useStudy(studyId)
   const overviewQuery = useStudyOverview(studyId)
-  const participantsQuery = useParticipants(studyId)
   const activitiesQuery = useActivities(studyId)
   const access = useStudyRole(studyId)
   const startStudy = useStartStudy(studyId)
   const closeStudy = useCloseStudy(studyId)
+  const retryMedia = useRetryEntryMedia(studyId)
   const [dialogOpen, setDialogOpen] = useState(false)
 
   const study = studyQuery.data
@@ -199,26 +230,21 @@ export default function StudyOverviewPage() {
   const activities = activitiesQuery.data ?? []
   const todayPlanQuery = useStudyPlan(studyId, overview?.date)
   const todayPlan = todayPlanQuery.data
-  const days = useOverviewDays(studyId, study, overview?.date)
-  const breakdowns = useEntryBreakdowns(studyId, activities)
-  // A new participant changes the matrix as well as the counts; both queries must refresh.
-  useStudyLiveRefresh(studyId, [studyKeys.all, participantsKeys.list(studyId)])
+  const days = overview?.days ?? []
+  useStudyLiveRefresh(studyId, [studyKeys.overview(studyId), studyKeys.list()])
 
   const timezone = overview?.timezone ?? study?.timezone ?? 'Europe/Lisbon'
-  const daysLoading = days.some((day) => day.isLoading)
   const isLoading =
     (studyQuery.isLoading && !study) ||
-    (overviewQuery.isLoading && !overview) ||
-    (participantsQuery.isLoading && !participantsQuery.data) ||
-    (activitiesQuery.isLoading && !activitiesQuery.data) ||
-    (todayPlanQuery.isLoading && !todayPlan) ||
-    daysLoading
+    (overviewQuery.isLoading && !overview)
   const error = studyQuery.error ?? overviewQuery.error
 
   if (isLoading) {
     return (
       <div className="st-page">
-        <p className="st-empty">{t('state.loading')}</p>
+        <div className="st-overview-skeleton" aria-label={t('state.loading')} />
+        <div className="st-overview-skeleton" aria-hidden="true" />
+        <div className="st-overview-skeleton" aria-hidden="true" />
       </div>
     )
   }
@@ -246,8 +272,8 @@ export default function StudyOverviewPage() {
   const phase = studyPhase(study, overview.date)
   // Running studies stay closeable even after their end date until the researcher or job closes them.
   const canClose = access.canManage && study.status === 'running'
-  // Draft, overdue and closed studies have no live collection today, so hide daily adherence and alerts.
-  const showLiveWidgets = phase === 'running' || phase === 'upcoming'
+  // Only studies collecting within their period show live adherence and alerts.
+  const showLiveWidgets = phase === 'running'
   const { day, total } = studyDay(study, overview.date)
   const dateLabel = formatWeekdayDayMonth(overview.date, timezone).replace(/^\w/, (character) =>
     character.toUpperCase(),
@@ -255,19 +281,11 @@ export default function StudyOverviewPage() {
   const now = nowClockInTimezone(timezone)
   const currentTime = `${String(now.hour).padStart(2, '0')}:${String(now.minute).padStart(2, '0')}`
   const today = overview.adherence_today
-  const pendingAlerts = overview.alerts?.filter((alert) => alert.kind === 'pending_approval') ?? []
-  const staleAlerts = overview.alerts?.filter((alert) => alert.kind === 'no_entries') ?? []
-  const staleIds = new Set(staleAlerts.map((alert) => alert.participant_id))
-  // The overview reports recorded_at; the participants list reports the arrival
-  // (received_at). Prefer the latter so both pages show the same last record.
-  const lastEntryById = new Map(
-    (participantsQuery.data ?? []).map((participant) => [
-      participant.id,
-      participant.last_entry_at,
-    ]),
-  )
-  const alertCount = overview.alerts?.length ?? 0
-  const shownAlertCount = pendingAlerts.length + Math.min(staleAlerts.length, 4)
+  const visibleAlerts = (overview.alerts ?? []).filter((alert) => alert.kind !== 'no_entries')
+  const pendingAlerts = visibleAlerts.filter((alert) => alert.kind === 'pending_approval')
+  const otherAlerts = visibleAlerts.filter((alert) => alert.kind !== 'pending_approval')
+  const alertCount = Number(pendingAlerts.length > 0) + otherAlerts.length
+  const shownAlertCount = Number(pendingAlerts.length > 0) + Math.min(otherAlerts.length, 4)
   const remainingAlerts = Math.max(0, alertCount - shownAlertCount)
 
   const answeredToday = today.answered
@@ -277,39 +295,27 @@ export default function StudyOverviewPage() {
   const shownToday = today.shown ?? 0
   const openedToday = today.opened ?? 0
   const plannedToday = sentToday + today.planned
-  // Same count as the Plan page: requests of people who left or were removed are not pending.
-  const activeToday = new Set(
-    todayPlan?.participants.filter((item) => item.active).map((item) => item.participant_id),
-  )
-  const unplannedToday =
-    todayPlan?.prompts.filter(
-      (prompt) => prompt.status === 'unplanned' && activeToday.has(prompt.participant_id),
-    ).length ?? 0
+  const unplannedToday = days.find((item) => item.date === overview.date)?.unplanned ?? 0
   const expectedToday = plannedToday + unplannedToday
 
-  // The trend and the matrix total row count the same people: active participants only.
-  const activeIds = new Set(
-    (participantsQuery.data ?? [])
-      .filter((participant) => participant.status === 'active')
-      .map((participant) => participant.id),
-  )
-  const trendDays = days.filter((item) => item.plan !== undefined).slice(-4)
+  const trendDays = days.slice(-4)
   const trendValues = trendDays.map((item) => {
-    const totals = planTotals(item.plan, activeIds)
+    const sent = item.answered + item.sent_pending + item.expired
     return {
       date: item.date,
       label:
         item.date === overview.date
           ? t('overview.trend.today')
-          : t('overview.trend.day', { day: item.dayNumber }),
-      text: percentLabel(totals.answered, totals.sent),
-      percent: percentValue(totals.answered, totals.sent),
+          : t('overview.trend.day', { day: dayNumber(study, item.date) }),
+      text: percentLabel(item.answered, sent),
+      percent: percentValue(item.answered, sent),
     }
   })
   const trendAria = trendValues.map((point) => `${point.label}, ${point.text}`).join('; ')
 
-  const participants = participantsQuery.data ?? []
-  const participantCount = participants.length || overview.participants.total
+  const participantCount = overview.participants.total
+  const visibleParticipantCount =
+    overview.participants.active + overview.participants.withdrawn + overview.participants.removed
   const pendingInvites = overview.participants.pending_approval
   const declinedParticipants = overview.participants.declined
   const inviteNote =
@@ -326,73 +332,11 @@ export default function StudyOverviewPage() {
         : t('overview.activeNoteDeclinedMany', { declined: declinedParticipants })
   const activeNote =
     [inviteNote, declinedNote].filter(Boolean).join(' e ') || t('overview.activeNoteNone')
-  const matrixRows = participants
-    .map((participant) => {
-      const cells = days.map((item) =>
-        promptCell(promptsForParticipant(item.plan, participant.id)),
-      )
-      const answered = cells.reduce((sum, cell) => sum + cell.answered, 0)
-      const sent = cells.reduce((sum, cell) => sum + cell.sent, 0)
-      const warn = showLiveWidgets && staleIds.has(participant.id)
-      const note = warn
-        ? t('overview.adherence.inactive')
-        : participantDisplayState(participant) !== 'active'
-          ? participantT(participantStatusMeta[participantDisplayState(participant)].labelKey)
-          : ''
-      return {
-        id: participant.id,
-        alias:
-          participant.alias ??
-          participantT(participantStatusMeta[participantDisplayState(participant)].labelKey),
-        cells,
-        last: lastEntryById.get(participant.id) ?? participant.last_entry_at,
-        warn,
-        note,
-        active: participant.status === 'active',
-        ratio: sent > 0 ? answered / sent : null,
-      }
-    })
-    .sort((left, right) => {
-      if (left.warn !== right.warn) {
-        return left.warn ? -1 : 1
-      }
-      if (left.active !== right.active) {
-        return left.active ? -1 : 1
-      }
-      if (left.ratio === null && right.ratio === null) {
-        return left.alias.localeCompare(right.alias)
-      }
-      if (left.ratio === null) {
-        return 1
-      }
-      if (right.ratio === null) {
-        return -1
-      }
-      return left.ratio - right.ratio
-    })
-  const shownRows = matrixRows.slice(0, 12)
-  // One column per elapsed day (up to 14), so the grid follows the study length, not a fixed four.
   const dayColumns = Math.max(days.length, 1)
   const adherenceColumns = {
     gridTemplateColumns: `minmax(190px, 1.6fr) repeat(${dayColumns}, minmax(52px, 0.7fr)) minmax(96px, 1fr)`,
   }
   const adherenceMinWidth = { minWidth: `${190 + 52 * dayColumns + 96}px` }
-  const dayTotals = days.map((item) => {
-    let answered = 0
-    let sent = 0
-    for (const prompt of item.plan?.prompts ?? []) {
-      if (!activeIds.has(prompt.participant_id)) {
-        continue
-      }
-      if (prompt.status === 'answered') {
-        answered += 1
-        sent += 1
-      } else if (prompt.status === 'sent' || prompt.status === 'expired') {
-        sent += 1
-      }
-    }
-    return sent > 0 ? `${Math.round((answered * 100) / sent)} %` : '–'
-  })
   const todayColumn = days.some((item) => item.date === overview.date)
 
   const hours = chartHours.map((hour) => ({ hour, sent: 0, planned: 0 }))
@@ -427,8 +371,23 @@ export default function StudyOverviewPage() {
     0,
   ]
 
-  const typeTotals = breakdowns.byType.filter((item) => item.total > 0)
-  const activityMax = Math.max(1, ...breakdowns.byActivity.map((item) => item.total))
+  const typeTotals = Object.entries(overview.entries_by_type)
+    .map(([type, total]) => ({ type: type as EntryType, total: total ?? 0 }))
+    .filter((item) => item.total > 0)
+    .sort(
+      (left, right) =>
+        entryTypeOrder.indexOf(left.type) - entryTypeOrder.indexOf(right.type),
+    )
+  const activityBreakdowns = activities
+    .map((activity) => ({
+      activity,
+      ...(overview.entries_by_activity.find((item) => item.activity_id === activity.id) ?? {
+        total: 0,
+        free: 0,
+        late: 0,
+      }),
+    }))
+  const activityMax = Math.max(1, ...activityBreakdowns.map((item) => item.total))
 
   const effortMinutes = activities.reduce(
     (sum, activity) => sum + activity.expected_minutes * activity.prompts_per_day,
@@ -567,7 +526,20 @@ export default function StudyOverviewPage() {
       {phase === 'closed' ? (
         <div className="st-note st-note-success" role="status">
           <CheckIcon width={18} height={18} />
-          <span>{t('overview.ended')}</span>
+          <div>
+            <span>{t('overview.ended')}</span>
+            <p>
+              {t('overview.closedSummary', {
+                answered: overview.adherence_study.answered,
+                sent:
+                  overview.adherence_study.answered +
+                  overview.adherence_study.sent +
+                  overview.adherence_study.expired,
+                percentage: overview.adherence_study.percentage,
+                entries: overview.entries.total,
+              })}
+            </p>
+          </div>
         </div>
       ) : null}
 
@@ -656,15 +628,34 @@ export default function StudyOverviewPage() {
           <span className="st-kpi-label">{t('overview.effort')}</span>
           <span className="st-kpi-value-row">
             <span className="st-kpi-value">
-              {activities.length > 0 ? `${effortMinutes} min` : '–'}
+              {activitiesQuery.isLoading && !activitiesQuery.data
+                ? '…'
+                : activitiesQuery.error || activities.length === 0
+                  ? '–'
+                  : `${effortMinutes} min`}
             </span>
             <span className="st-kpi-sub">{t('overview.effortPerDay')}</span>
           </span>
-          <span className="st-kpi-note">
-            {effortBreakdown
-              ? t('overview.effortNote', { breakdown: effortBreakdown })
-              : t('overview.effortNone')}
-          </span>
+          {activitiesQuery.isLoading && !activitiesQuery.data ? (
+            <div className="st-overview-skeleton" aria-label={t('state.loading')} />
+          ) : activitiesQuery.error ? (
+            <span className="st-kpi-note">
+              {studiesErrorMessage(activitiesQuery.error)}{' '}
+              <button
+                type="button"
+                className="st-btn st-btn-ghost st-btn-xs"
+                onClick={() => void activitiesQuery.refetch()}
+              >
+                {t('state.retry')}
+              </button>
+            </span>
+          ) : (
+            <span className="st-kpi-note">
+              {effortBreakdown
+                ? t('overview.effortNote', { breakdown: effortBreakdown })
+                : t('overview.effortNone')}
+            </span>
+          )}
         </div>
       </section>
 
@@ -709,29 +700,67 @@ export default function StudyOverviewPage() {
                 </div>
               ) : null}
 
-              {staleAlerts.slice(0, 4).map((alert) => (
-                <div className="st-attention-row" key={alert.participant_id}>
+              {otherAlerts.slice(0, 4).map((alert, index) => (
+                <div
+                  className="st-attention-row"
+                  key={`${alert.kind}:${index}:${alert.entry_id ?? alert.code_name ?? ''}`}
+                >
                   <span className="st-attention-icon st-tone-warning" aria-hidden="true">
                     <UserIcon />
                   </span>
                   <span className="st-attention-copy">
                     <span className="st-attention-title">{alertTitle(alert)}</span>
-                    <span className="st-attention-detail">
-                      {alertDetail(
-                        alert,
-                        lastEntryById.get(alert.participant_id) ?? alert.last_entry_at,
-                        timezone,
-                      )}
-                    </span>
+                    <span className="st-attention-detail">{alertDetail(alert, null, timezone)}</span>
                   </span>
-                  <Link
-                    className="st-btn st-btn-ghost st-btn-xs"
-                    to={`/estudos/${study.id}/participantes`}
-                  >
-                    {t('overview.attention.viewParticipant')}
-                  </Link>
+                  {alert.kind === 'failed_media' && alert.entry_id ? (
+                    <button
+                      type="button"
+                      className="st-btn st-btn-ghost st-btn-xs"
+                      disabled={retryMedia.isPending}
+                      onClick={() => {
+                        if (alert.entry_id) {
+                          retryMedia.mutate(alert.entry_id, {
+                            onSuccess: () => void overviewQuery.refetch(),
+                          })
+                        }
+                      }}
+                    >
+                      {t(
+                        retryMedia.isPending
+                          ? 'overview.attention.retrying'
+                          : 'overview.attention.retry',
+                      )}
+                    </button>
+                  ) : alert.kind === 'unplanned_prompts' ? (
+                    <Link
+                      className="st-btn st-btn-ghost st-btn-xs"
+                      to={`/estudos/${study.id}/plano`}
+                    >
+                      {t('overview.attention.plan')}
+                    </Link>
+                  ) : alert.kind === 'code_ending' ? (
+                    <Link
+                      className="st-btn st-btn-ghost st-btn-xs"
+                      to={`/estudos/${study.id}/participantes/codigos`}
+                    >
+                      {t('overview.attention.review')}
+                    </Link>
+                  ) : alert.kind === 'invitation_expiring' ? (
+                    <Link
+                      className="st-btn st-btn-ghost st-btn-xs"
+                      to={`/estudos/${study.id}/participantes/convidar`}
+                    >
+                      {t('overview.attention.review')}
+                    </Link>
+                  ) : null}
                 </div>
               ))}
+
+              {retryMedia.error ? (
+                <div className="st-note st-note-error" role="alert">
+                  <span>{studiesErrorMessage(retryMedia.error)}</span>
+                </div>
+              ) : null}
 
               {remainingAlerts > 0 ? (
                 <p className="st-attention-more">
@@ -759,6 +788,21 @@ export default function StudyOverviewPage() {
             <span className="st-muted-small">{dateLabel}</span>
           </div>
 
+          {todayPlanQuery.isLoading && !todayPlan ? (
+            <div className="st-overview-skeleton" aria-label={t('state.loading')} />
+          ) : todayPlanQuery.error ? (
+            <div className="st-note st-note-error" role="alert">
+              <span>{studiesErrorMessage(todayPlanQuery.error)}</span>
+              <button
+                type="button"
+                className="st-btn st-btn-ghost st-btn-xs"
+                onClick={() => void todayPlanQuery.refetch()}
+              >
+                {t('state.retry')}
+              </button>
+            </div>
+          ) : (
+            <>
           <div className="st-funnel">
             <div className="st-funnel-row">
               <span className="st-funnel-label">{t('overview.funnel.planned')}</span>
@@ -935,6 +979,8 @@ export default function StudyOverviewPage() {
               </span>
             </div>
           </div>
+            </>
+          )}
         </section>
       </div>
 
@@ -945,10 +991,7 @@ export default function StudyOverviewPage() {
               {t('overview.adherence.title')}
             </h2>
             <span className="st-muted-small">
-              {t('overview.adherence.subtitle', {
-                shown: shownRows.length,
-                total: participantCount,
-              })}
+              {t('overview.adherence.subtitle')}
             </span>
           </div>
 
@@ -964,8 +1007,10 @@ export default function StudyOverviewPage() {
                 <span role="columnheader" className="st-adherence-day" key={item.date}>
                   <span className="st-adherence-day-label">
                     {item.date === overview.date
-                      ? `${t('overview.trend.day', { day: item.dayNumber })} · ${t('plan.date.today')}`
-                      : t('overview.trend.day', { day: item.dayNumber })}
+                      ? `${t('overview.trend.day', {
+                          day: dayNumber(study, item.date),
+                        })} · ${t('plan.date.today')}`
+                      : t('overview.trend.day', { day: dayNumber(study, item.date) })}
                   </span>
                   <span className="st-adherence-day-sub">
                     {item.date === overview.date
@@ -974,64 +1019,44 @@ export default function StudyOverviewPage() {
                   </span>
                 </span>
               ))}
-              <span role="columnheader">{t('overview.adherence.lastEntry')}</span>
+              <span role="columnheader">{t('overview.adherence.todayColumn')}</span>
             </div>
 
-            {shownRows.map((row) => (
+            {visibleParticipantCount > 0 ? (
               <div
-                className={row.warn ? 'st-adherence-row st-adherence-warn' : 'st-adherence-row'}
+                className="st-adherence-row"
                 role="row"
                 style={adherenceColumns}
-                key={row.id}
               >
                 <div className="st-adherence-participant" role="cell">
-                  <span className="mono">{row.alias}</span>
-                  {row.note ? <span className="st-adherence-note">{row.note}</span> : null}
+                  <span className="mono">
+                    {t('overview.adherence.allActive', { count: visibleParticipantCount })}
+                  </span>
                 </div>
-                {row.cells.map((cell, index) => {
-                  const tier = adherenceTier(cell)
+                {days.map((item) => {
+                  const sent = item.answered + item.sent_pending + item.expired
+                  const tier = adherenceTier({ answered: item.answered, sent })
                   return (
-                    <div className="st-adherence-cell" role="cell" key={index}>
+                    <div className="st-adherence-cell" role="cell" key={item.date}>
                       <span className={tier.className} title={tier.title}>
                         {tier.text}
                       </span>
                     </div>
                   )
                 })}
-                <span
-                  className={row.warn ? 'st-adherence-last st-adherence-last-warn' : 'st-adherence-last'}
-                  role="cell"
-                >
-                  {row.last
-                    ? `${formatDayMonth(dateInTimezone(row.last, timezone))} ${timeLabel(
-                        row.last,
-                        timezone,
-                      )}`
-                    : '–'}
+                <span className="st-adherence-last" role="cell">
+                  {t('overview.adherence.totalToday', {
+                    answered: today.answered,
+                    sent: sentToday,
+                  })}
                 </span>
               </div>
-            ))}
+            ) : null}
 
-            {shownRows.length === 0 ? (
+            {visibleParticipantCount === 0 ? (
               <p className="st-empty">{t('overview.adherence.empty')}</p>
             ) : null}
 
-            <div className="st-adherence-row st-adherence-total" role="row" style={adherenceColumns}>
-              <span className="st-adherence-total-label" role="cell">
-                {t('overview.adherence.allActive', { count: overview.participants.active })}
-              </span>
-              {dayTotals.map((value, index) => (
-                <span className="st-adherence-total-cell" role="cell" key={index}>
-                  {value}
-                </span>
-              ))}
-              <span className="st-adherence-total-note" role="cell">
-                {t('overview.adherence.totalToday', {
-                  answered: today.answered,
-                  sent: sentToday,
-                })}
-              </span>
-            </div>
           </div>
 
           <div className="st-adherence-footer">
@@ -1291,9 +1316,22 @@ export default function StudyOverviewPage() {
 
           <div className="st-activities">
             <span className="st-types-label">{t('overview.types.byActivity')}</span>
-            {breakdowns.byActivity.length > 0 ? (
+            {activitiesQuery.isLoading && !activitiesQuery.data ? (
+              <div className="st-overview-skeleton" aria-label={t('state.loading')} />
+            ) : activitiesQuery.error ? (
+              <div className="st-note st-note-error" role="alert">
+                <span>{studiesErrorMessage(activitiesQuery.error)}</span>
+                <button
+                  type="button"
+                  className="st-btn st-btn-ghost st-btn-xs"
+                  onClick={() => void activitiesQuery.refetch()}
+                >
+                  {t('state.retry')}
+                </button>
+              </div>
+            ) : activityBreakdowns.length > 0 ? (
               <>
-                {breakdowns.byActivity.map((item, index) => {
+                {activityBreakdowns.map((item, index) => {
                   const requested = Math.max(0, item.total - item.free)
                   return (
                     <div className="st-activity-row" key={item.activity.id}>
@@ -1342,7 +1380,7 @@ export default function StudyOverviewPage() {
           <div className="st-mini-stats">
             <div className="st-mini-stat">
               <span>
-                <strong className="st-mini-stat-number">{breakdowns.late}</strong>{' '}
+                <strong className="st-mini-stat-number">{overview.late_total}</strong>{' '}
                 {t('overview.types.delayed')}
               </span>
             </div>

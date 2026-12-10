@@ -1,13 +1,29 @@
+from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
-from app.models import Activity, Entry, Participant, Prompt, Study, StudyMember, UserAccount
+from app.models import (
+    Activity,
+    Entry,
+    InviteCode,
+    MediaObject,
+    Participant,
+    PoolInvitation,
+    Prompt,
+    Study,
+    StudyMember,
+    UserAccount,
+)
 from app.models.enums import (
     EntryType,
+    InviteCodeKind,
+    MediaStatus,
     ParticipantStatus,
+    PoolInvitationStatus,
     PromptStatus,
     StudyRole,
     UnplannedReason,
@@ -113,6 +129,8 @@ def test_overview_counts_entries_adherence_and_alerts(
     now = datetime.now(UTC)
     today_local = now.astimezone(ZoneInfo("Europe/Lisbon")).date()
     yesterday = today_local - timedelta(days=1)
+    study.starts_on = today_local - timedelta(days=13)
+    session.commit()
 
     answered_today = _make_prompt(
         session,
@@ -220,9 +238,21 @@ def test_overview_counts_entries_adherence_and_alerts(
     )
     _make_entry(session, participants["P08"], activity, recorded_at=now)
 
-    response = client.get(f"/api/v1/studies/{study.id}/overview", headers=bearer_headers(user))
+    statements = 0
+
+    def count_statement(*_args) -> None:
+        nonlocal statements
+        statements += 1
+
+    engine = session.get_bind()
+    event.listen(engine, "before_cursor_execute", count_statement)
+    try:
+        response = client.get(f"/api/v1/studies/{study.id}/overview", headers=bearer_headers(user))
+    finally:
+        event.remove(engine, "before_cursor_execute", count_statement)
 
     assert response.status_code == 200, response.text
+    assert statements <= 12
     body = response.json()
     assert body["date"] == today_local.isoformat()
     assert body["timezone"] == "Europe/Lisbon"
@@ -270,17 +300,119 @@ def test_overview_counts_entries_adherence_and_alerts(
     stamps = [item["recorded_at"] for item in body["last_entries"]]
     assert stamps == sorted(stamps, reverse=True)
 
-    alerts = {(alert["kind"], alert["alias"]) for alert in body["alerts"]}
-    assert alerts == {
-        ("pending_approval", "P02"),
-        ("no_entries", "P03"),
-        ("no_entries", "P04"),
+    alerts = {(alert["kind"], alert.get("alias")) for alert in body["alerts"]}
+    assert alerts == {("pending_approval", "P02"), ("unplanned_prompts", None)}
+
+    by_day = {item["date"]: item for item in body["days"]}
+    assert len(by_day) == 14
+    assert by_day[today_local.isoformat()] == {
+        "date": today_local.isoformat(),
+        "answered": 1,
+        "expired": 1,
+        "sent_pending": 1,
+        "planned": 1,
+        "unplanned": 1,
+        "free_entries": 1,
     }
-    no_entries = {
-        alert["alias"]: alert for alert in body["alerts"] if alert["kind"] == "no_entries"
-    }
-    assert no_entries["P03"]["last_entry_at"] is not None
-    assert no_entries["P04"]["last_entry_at"] is None
+    assert by_day[yesterday.isoformat()]["answered"] == 1
+    assert by_day[yesterday.isoformat()]["free_entries"] == 0
+    assert body["entries_by_type"] == {"text": 5}
+    assert body["entries_by_activity"] == [
+        {"activity_id": str(activity.id), "title": "Walk", "total": 5, "free": 3, "late": 0}
+    ]
+    assert body["late_total"] == 0
+
+    plan_response = client.get(
+        f"/api/v1/studies/{study.id}/plan",
+        headers=bearer_headers(user),
+        params={"date": today_local.isoformat()},
+    )
+    assert plan_response.status_code == 200, plan_response.text
+    plan_counts = Counter(prompt["status"] for prompt in plan_response.json()["prompts"])
+    assert by_day[today_local.isoformat()]["answered"] == plan_counts["answered"]
+    assert by_day[today_local.isoformat()]["expired"] == plan_counts["expired"]
+    assert by_day[today_local.isoformat()]["sent_pending"] == plan_counts["sent"]
+    assert by_day[today_local.isoformat()]["planned"] == plan_counts["planned"]
+    assert by_day[today_local.isoformat()]["unplanned"] == plan_counts["unplanned"]
+
+
+def test_overview_includes_actionable_alert_kinds(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    activity = _make_activity(session, study)
+    now = datetime.now(UTC)
+    today = now.astimezone(ZoneInfo(study.timezone)).date()
+    waiting = make_participant(study, alias="P01")
+    waiting.status = ParticipantStatus.PENDING_APPROVAL
+    code = InviteCode(
+        study_id=study.id,
+        kind=InviteCodeKind.STUDY,
+        code_value="STUDY-CODE",
+        name="Study recruitment",
+        expires_at=now + timedelta(hours=12),
+        active=True,
+        requires_approval=True,
+        requires_account=False,
+    )
+    session.add(code)
+    session.flush()
+    waiting.admitted_by_code_id = code.id
+    failed_participant = make_participant(study, alias="P02")
+    unplanned = _make_prompt(
+        session,
+        failed_participant,
+        activity,
+        plan_date=today,
+        occurrence=1,
+        status=PromptStatus.UNPLANNED,
+        unplanned_reason=UnplannedReason.DAILY_CAP,
+    )
+    _make_entry(session, failed_participant, activity, recorded_at=now, prompt_id=unplanned.id)
+    failed_entry = _make_entry(session, failed_participant, activity, recorded_at=now)
+    session.add(
+        MediaObject(
+            entry_id=failed_entry.id,
+            object_key="failed/object",
+            mime_type="image/jpeg",
+            size_bytes=1,
+            sha256="b" * 64,
+            status=MediaStatus.FAILED,
+        )
+    )
+    session.add(
+        PoolInvitation(
+            study_id=study.id,
+            status=PoolInvitationStatus.SENT,
+            expires_at=now + timedelta(hours=8),
+        )
+    )
+    session.commit()
+
+    response = client.get(f"/api/v1/studies/{study.id}/overview", headers=bearer_headers(user))
+
+    assert response.status_code == 200, response.text
+    alerts = response.json()["alerts"]
+    by_kind = {alert["kind"]: alert for alert in alerts}
+    assert {
+        "pending_approval",
+        "failed_media",
+        "unplanned_prompts",
+        "code_ending",
+        "invitation_expiring",
+    }.issubset(by_kind)
+    assert by_kind["failed_media"]["entry_id"] == str(failed_entry.id)
+    assert by_kind["unplanned_prompts"]["count"] == 1
+    assert by_kind["code_ending"]["code_name"] == "Study recruitment"
+    assert by_kind["code_ending"]["waiting_count"] == 1
+    assert by_kind["invitation_expiring"]["count"] == 1
 
 
 def test_overview_requires_membership(

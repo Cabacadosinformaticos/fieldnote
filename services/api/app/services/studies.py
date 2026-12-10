@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
@@ -68,6 +68,7 @@ _ADHERENCE_STATUSES = frozenset({PromptStatus.ANSWERED, PromptStatus.SENT, Promp
 @dataclass(frozen=True)
 class StudyListRow:
     study: Study
+    my_role: StudyRole | None
     entry_count: int
     participant_count: int
     adherence_today: dict[str, object]
@@ -158,26 +159,34 @@ def list_studies(session: Session, user: UserAccount) -> list[StudyListRow]:
             Study,
             func.coalesce(entry_totals.c.entry_count, 0),
             func.coalesce(participant_totals.c.participant_count, 0),
+            StudyMember.role,
         )
         .outerjoin(entry_totals, entry_totals.c.study_id == Study.id)
         .outerjoin(participant_totals, participant_totals.c.study_id == Study.id)
+        .outerjoin(
+            StudyMember,
+            and_(StudyMember.study_id == Study.id, StudyMember.user_id == user.id),
+        )
         .order_by(Study.title)
     )
     if user.role != UserRole.ADMIN:
-        statement = statement.join(StudyMember, StudyMember.study_id == Study.id).where(
-            StudyMember.user_id == user.id
-        )
+        statement = statement.where(StudyMember.user_id.is_not(None))
     rows = session.execute(statement).all()
     study_counts, today_counts = _adherence_counts(session, [row[0] for row in rows])
     return [
         StudyListRow(
             study=study,
+            my_role=(
+                StudyRole.PRINCIPAL_INVESTIGATOR
+                if user.role == UserRole.ADMIN
+                else role
+            ),
             entry_count=entry_count,
             participant_count=participant_count,
             adherence_today=_adherence(today_counts.get(study.id, Counter())),
             adherence_study=_adherence(study_counts.get(study.id, Counter())),
         )
-        for study, entry_count, participant_count in rows
+        for study, entry_count, participant_count, role in rows
     ]
 
 

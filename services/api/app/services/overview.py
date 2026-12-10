@@ -1,26 +1,36 @@
-"""Counts and alerts for the study overview page.
-
-Every read of participant data follows the same rule as the other researcher views: waiting,
-declined and erasure-bound participants contribute no entries and no prompts. The counts that are
-part of the overview itself (participants by state, pending approvals) do read those rows, because
-the researcher has to see them; a participant with an erasure scheduled is left out entirely.
-"""
+"""Counts and alerts for the study overview page."""
 
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
-from app.models import Activity, Entry, Participant, Prompt, Study
-from app.models.enums import ParticipantStatus, PromptStatus
-from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
+from app.models import (
+    Activity,
+    Entry,
+    InviteCode,
+    MediaObject,
+    Participant,
+    PoolInvitation,
+    Prompt,
+    Study,
+)
+from app.models.enums import (
+    InviteCodeKind,
+    MediaStatus,
+    ParticipantStatus,
+    PoolInvitationStatus,
+    PromptStatus,
+)
+from app.services.entries_read import LATE_THRESHOLD, RESEARCHER_VISIBLE_STATUSES
 
 LAST_ENTRIES_LIMIT = 10
-NO_ENTRIES_DAYS = 2
+OVERVIEW_DAYS_LIMIT = 60
+ALERT_WINDOW = timedelta(hours=24)
 
 _COUNTED_STATUSES = (
     ParticipantStatus.ACTIVE,
@@ -61,46 +71,18 @@ def _adherence(statuses: Counter, shown: int, opened: int) -> dict[str, object]:
     }
 
 
-def _prompt_counts(
-    session: Session,
-    study_id: uuid.UUID,
-    *,
-    plan_date: date | None = None,
-) -> tuple[Counter, int, int]:
-    """Statuses plus how many of the same prompts were shown and opened in the app."""
-    statement = (
-        select(
-            Prompt.status,
-            func.count(),
-            func.count(Prompt.shown_at),
-            func.count(Prompt.opened_at),
-        )
-        .join(Participant, Participant.id == Prompt.participant_id)
-        .where(
-            Participant.study_id == study_id,
-            Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
-            Prompt.status != PromptStatus.UNPLANNED,
-        )
-    )
-    if plan_date is not None:
-        statement = statement.where(Prompt.plan_date == plan_date)
-    statuses: Counter = Counter()
-    shown = 0
-    opened = 0
-    for status, total, shown_count, opened_count in session.execute(
-        statement.group_by(Prompt.status)
-    ):
-        statuses[status] = total
-        shown += shown_count
-        opened += opened_count
-    return statuses, shown, opened
-
-
 def _visible_entry_clause(study_id: uuid.UUID):
     return (
         Participant.study_id == study_id,
         Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
     )
+
+
+def _study_days(study: Study, today: date) -> list[date]:
+    if study.starts_on is None or study.starts_on > today:
+        return []
+    start = max(study.starts_on, today - timedelta(days=OVERVIEW_DAYS_LIMIT - 1))
+    return [start + timedelta(days=offset) for offset in range((today - start).days + 1)]
 
 
 def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
@@ -111,9 +93,41 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     timezone = _timezone(study.timezone)
     now = datetime.now(UTC)
     today = now.astimezone(timezone).date()
-    start, end = _local_day_bounds(today, timezone)
+    days_dates = _study_days(study, today)
+    day_counts: dict[date, Counter] = defaultdict(Counter)
+    day_shown: Counter = Counter()
+    day_opened: Counter = Counter()
+    study_statuses: Counter = Counter()
+    study_shown = 0
+    study_opened = 0
 
-    status_counts = Counter(
+    prompt_rows = session.execute(
+        select(
+            Prompt.plan_date,
+            Prompt.status,
+            func.count(),
+            func.count(Prompt.shown_at),
+            func.count(Prompt.opened_at),
+        )
+        .join(Participant, Participant.id == Prompt.participant_id)
+        .where(
+            Participant.study_id == study_id,
+            Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
+        )
+        .group_by(Prompt.plan_date, Prompt.status)
+    ).all()
+    for plan_date, status, count, shown, opened in prompt_rows:
+        study_statuses[status] += count
+        if status != PromptStatus.UNPLANNED:
+            study_shown += shown
+            study_opened += opened
+        if plan_date == today or plan_date in days_dates:
+            day_counts[plan_date][status] += count
+            if status != PromptStatus.UNPLANNED:
+                day_shown[plan_date] += shown
+                day_opened[plan_date] += opened
+
+    participant_counts = Counter(
         dict(
             session.execute(
                 select(Participant.status, func.count())
@@ -122,32 +136,78 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
             ).all()
         )
     )
-    counts = {status: status_counts.get(status, 0) for status in _COUNTED_STATUSES}
+    counts = {status: participant_counts.get(status, 0) for status in _COUNTED_STATUSES}
 
-    total_entries = session.scalar(
-        select(func.count())
-        .select_from(Entry)
-        .join(Participant, Participant.id == Entry.participant_id)
-        .where(*_visible_entry_clause(study_id))
-    )
-    today_rows = session.execute(
+    entry_dates = days_dates if today in days_dates else [today, *days_dates]
+    day_conditions = []
+    for day in entry_dates:
+        start, end = _local_day_bounds(day, timezone)
+        day_conditions.append(
+            (and_(Entry.recorded_at >= start, Entry.recorded_at < end), day)
+        )
+    local_day = case(*day_conditions, else_=None) if day_conditions else case((False, None))
+    is_free = Entry.prompt_id.is_(None)
+    is_late = Entry.received_at > Entry.recorded_at + LATE_THRESHOLD
+    entry_rows = session.execute(
         select(
-            Entry.prompt_id.is_(None),
+            Entry.entry_type,
+            Entry.activity_id,
+            Activity.title,
+            is_free,
+            is_late,
+            local_day,
             func.count(),
         )
         .select_from(Entry)
         .join(Participant, Participant.id == Entry.participant_id)
-        .where(
-            *_visible_entry_clause(study_id),
-            Entry.recorded_at >= start,
-            Entry.recorded_at < end,
+        .outerjoin(Activity, Activity.id == Entry.activity_id)
+        .where(*_visible_entry_clause(study_id))
+        .group_by(
+            Entry.entry_type,
+            Entry.activity_id,
+            Activity.title,
+            is_free,
+            is_late,
+            local_day,
         )
-        .group_by(Entry.prompt_id.is_(None))
     ).all()
-    today_final: dict[str, int] = {}
-    for is_free, count in today_rows:
-        today_final["free" if is_free else "answered"] = count
-    today_entries = sum(today_final.values())
+    type_totals: Counter = Counter()
+    activity_totals: dict[uuid.UUID, dict[str, object]] = {}
+    entries_total = 0
+    today_entries = 0
+    today_answered = 0
+    today_free = 0
+    late_total = 0
+    free_entries_by_day: Counter = Counter()
+    for entry_type, activity_id, activity_title, free, late, entry_day, count in entry_rows:
+        entries_total += count
+        type_totals[entry_type] += count
+        if late:
+            late_total += count
+        if activity_id is not None:
+            activity = activity_totals.setdefault(
+                activity_id,
+                {
+                    "activity_id": activity_id,
+                    "title": activity_title or "",
+                    "total": 0,
+                    "free": 0,
+                    "late": 0,
+                },
+            )
+            activity["total"] += count
+            if free:
+                activity["free"] += count
+            if late:
+                activity["late"] += count
+        if entry_day == today:
+            today_entries += count
+            if free:
+                today_free += count
+            else:
+                today_answered += count
+        if entry_day in days_dates and free:
+            free_entries_by_day[entry_day] += count
 
     last_rows = session.execute(
         select(Entry, Participant.alias, Activity.title)
@@ -172,30 +232,6 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
         for entry, alias, activity_title in last_rows
     ]
 
-    active_participants = list(
-        session.scalars(
-            select(Participant)
-            .where(
-                Participant.study_id == study_id,
-                Participant.status == ParticipantStatus.ACTIVE,
-            )
-            .order_by(Participant.alias, Participant.id)
-        )
-    )
-    last_by_participant: dict[uuid.UUID, datetime] = {}
-    if active_participants:
-        last_by_participant = dict(
-            session.execute(
-                select(Entry.participant_id, func.max(Entry.recorded_at))
-                .where(
-                    Entry.participant_id.in_(
-                        [participant.id for participant in active_participants]
-                    )
-                )
-                .group_by(Entry.participant_id)
-            ).all()
-        )
-
     alerts: list[dict[str, object]] = []
     pending = session.scalars(
         select(Participant)
@@ -215,22 +251,90 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
             }
         )
 
-    stale_before = now - timedelta(days=NO_ENTRIES_DAYS)
-    for participant in active_participants:
-        last_entry_at = last_by_participant.get(participant.id)
-        if last_entry_at is None or last_entry_at < stale_before:
-            alerts.append(
-                {
-                    "kind": "no_entries",
-                    "participant_id": participant.id,
-                    "alias": participant.alias,
-                    "last_entry_at": last_entry_at,
-                }
-            )
+    failed_media = session.execute(
+        select(Entry.id, Participant.alias, Activity.title)
+        .join(MediaObject, MediaObject.entry_id == Entry.id)
+        .join(Participant, Participant.id == Entry.participant_id)
+        .outerjoin(Activity, Activity.id == Entry.activity_id)
+        .where(
+            *_visible_entry_clause(study_id),
+            MediaObject.status == MediaStatus.FAILED,
+        )
+        .group_by(Entry.id, Participant.alias, Activity.title)
+        .order_by(Entry.id)
+    )
+    for entry_id, alias, activity_title in failed_media:
+        alerts.append(
+            {
+                "kind": "failed_media",
+                "entry_id": entry_id,
+                "alias": alias,
+                "activity_title": activity_title,
+            }
+        )
 
-    today_statuses, today_shown, today_opened = _prompt_counts(session, study_id, plan_date=today)
-    study_statuses, study_shown, study_opened = _prompt_counts(session, study_id)
+    unplanned_today = day_counts[today].get(PromptStatus.UNPLANNED, 0)
+    if unplanned_today:
+        alerts.append({"kind": "unplanned_prompts", "count": unplanned_today})
 
+    alert_deadline = now + ALERT_WINDOW
+    ending_codes = session.execute(
+        select(
+            InviteCode.name,
+            InviteCode.expires_at,
+            func.count(Participant.id),
+        )
+        .join(Participant, Participant.admitted_by_code_id == InviteCode.id)
+        .where(
+            InviteCode.study_id == study_id,
+            InviteCode.kind == InviteCodeKind.STUDY,
+            InviteCode.active.is_(True),
+            InviteCode.expires_at > now,
+            InviteCode.expires_at <= alert_deadline,
+            Participant.status == ParticipantStatus.PENDING_APPROVAL,
+        )
+        .group_by(InviteCode.id, InviteCode.name, InviteCode.expires_at)
+        .order_by(InviteCode.expires_at, InviteCode.id)
+    )
+    for name, expires_at, waiting_count in ending_codes:
+        alerts.append(
+            {
+                "kind": "code_ending",
+                "code_name": name,
+                "ends_at": expires_at,
+                "waiting_count": waiting_count,
+            }
+        )
+
+    expiring_invitations = session.scalar(
+        select(func.count())
+        .select_from(PoolInvitation)
+        .where(
+            PoolInvitation.study_id == study_id,
+            PoolInvitation.status == PoolInvitationStatus.SENT,
+            PoolInvitation.expires_at > now,
+            PoolInvitation.expires_at <= alert_deadline,
+        )
+    ) or 0
+    if expiring_invitations:
+        alerts.append({"kind": "invitation_expiring", "count": expiring_invitations})
+
+    days = []
+    for day in days_dates:
+        statuses = day_counts[day]
+        days.append(
+            {
+                "date": day,
+                "answered": statuses.get(PromptStatus.ANSWERED, 0),
+                "expired": statuses.get(PromptStatus.EXPIRED, 0),
+                "sent_pending": statuses.get(PromptStatus.SENT, 0),
+                "planned": statuses.get(PromptStatus.PLANNED, 0),
+                "unplanned": statuses.get(PromptStatus.UNPLANNED, 0),
+                "free_entries": free_entries_by_day[day],
+            }
+        )
+
+    today_statuses = day_counts[today]
     return {
         "study_id": study.id,
         "date": today,
@@ -244,13 +348,22 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
             "removed": counts[ParticipantStatus.REMOVED],
         },
         "entries": {
-            "total": total_entries or 0,
+            "total": entries_total,
             "today": today_entries,
-            "today_answered": today_final.get("answered", 0),
-            "today_free": today_final.get("free", 0),
+            "today_answered": today_answered,
+            "today_free": today_free,
         },
-        "adherence_today": _adherence(today_statuses, today_shown, today_opened),
+        "adherence_today": _adherence(
+            today_statuses, day_shown[today], day_opened[today]
+        ),
         "adherence_study": _adherence(study_statuses, study_shown, study_opened),
+        "days": days,
+        "entries_by_type": dict(sorted(type_totals.items(), key=lambda item: item[0].value)),
+        "entries_by_activity": sorted(
+            activity_totals.values(),
+            key=lambda item: (item["title"], str(item["activity_id"])),
+        ),
+        "late_total": late_total,
         "last_entries": last_entries,
         "alerts": alerts,
     }

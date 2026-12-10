@@ -62,6 +62,7 @@ def list_my_studies(
     return [
         StudyListItemOut(
             **StudyOut.model_validate(row.study).model_dump(),
+            my_role=row.my_role,
             entry_count=row.entry_count,
             participant_count=row.participant_count,
             adherence_today=StudyAdherenceOut(**row.adherence_today),

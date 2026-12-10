@@ -120,6 +120,7 @@ class StudyAdherenceOut(BaseModel):
 class StudyListItemOut(StudyOut):
     """A study on the dashboard list, with the counts the cards show."""
 
+    my_role: StudyRole | None = None
     entry_count: int
     participant_count: int
     adherence_today: StudyAdherenceOut

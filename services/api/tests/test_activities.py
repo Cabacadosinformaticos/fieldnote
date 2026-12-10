@@ -276,6 +276,37 @@ def test_activities_are_listed_read_updated_and_deleted(
     assert "activity_deleted" in actions
 
 
+def test_activity_order_does_not_change_when_titles_are_renamed(
+    client: TestClient,
+    study: Study,
+    designer: UserAccount,
+    member: UserAccount,
+    bearer_headers,
+) -> None:
+    url = f"/api/v1/studies/{study.id}/activities"
+    first = client.post(url, headers=bearer_headers(designer), json=_payload(title="Zulu"))
+    second = client.post(url, headers=bearer_headers(designer), json=_payload(title="Alpha"))
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    activity_ids = [first.json()["id"], second.json()["id"]]
+
+    before = client.get(url, headers=bearer_headers(member))
+    assert before.status_code == 200
+    before_order = [activity["id"] for activity in before.json()]
+
+    for activity_id, title in zip(activity_ids, ("Aardvark", "Zulu"), strict=True):
+        response = client.patch(
+            f"{url}/{activity_id}",
+            headers=bearer_headers(designer),
+            json={"title": title},
+        )
+        assert response.status_code == 200, response.text
+
+    after = client.get(url, headers=bearer_headers(member))
+    assert after.status_code == 200
+    assert [activity["id"] for activity in after.json()] == before_order
+
+
 def test_an_activity_of_another_study_is_not_found(
     client: TestClient,
     session: Session,

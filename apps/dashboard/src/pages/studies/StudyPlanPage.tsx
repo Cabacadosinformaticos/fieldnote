@@ -61,6 +61,14 @@ const statusLabels: Record<PromptStatus, StudiesKey> = {
   unplanned: 'plan.schedule.status.unplanned',
 }
 
+const statusSymbols: Record<PromptStatus, string> = {
+  answered: '✓',
+  sent: '×',
+  expired: '◷',
+  planned: '○',
+  unplanned: '○',
+}
+
 const requestStatusClasses: Record<PromptStatus, string> = {
   answered: 'st-req-responded',
   sent: 'st-req-sent',
@@ -391,23 +399,25 @@ function PlanSummary({
         </p>
       ) : null}
 
-      <div className="st-constraint-row">
-        {minGap !== null && gapOk ? (
-          <span className="st-constraint-pill">
-            {t('plan.summary.intervalOk', { minutes: minGap })}
-          </span>
-        ) : null}
-        {highestPerParticipant <= study.max_prompts_per_day ? (
-          <span className="st-constraint-pill">
-            {t('plan.summary.dailyOk', { maxDay: study.max_prompts_per_day })}
-          </span>
-        ) : null}
-        {totals.peak <= study.max_prompts_per_slot ? (
-          <span className="st-constraint-pill">
-            {t('plan.summary.slotOk', { maxSlot: study.max_prompts_per_slot })}
-          </span>
-        ) : null}
-      </div>
+      {prompts.length > 0 ? (
+        <div className="st-constraint-row">
+          {minGap !== null && gapOk ? (
+            <span className="st-constraint-pill">
+              {t('plan.summary.intervalOk', { minutes: minGap })}
+            </span>
+          ) : null}
+          {highestPerParticipant <= study.max_prompts_per_day ? (
+            <span className="st-constraint-pill">
+              {t('plan.summary.dailyOk', { maxDay: study.max_prompts_per_day })}
+            </span>
+          ) : null}
+          {totals.peak <= study.max_prompts_per_slot ? (
+            <span className="st-constraint-pill">
+              {t('plan.summary.slotOk', { maxSlot: study.max_prompts_per_slot })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -1132,11 +1142,20 @@ export default function StudyPlanPage() {
           </div>
 
           <div className="st-status-legend">
-            {(['answered', 'sent', 'expired', 'planned'] as PromptStatus[]).map((status) => (
-              <span className="st-status-legend-item" key={status}>
-                <span className="st-tag st-tag-sm">{t(statusLabels[status])}</span>
-              </span>
-            ))}
+            {(['answered', 'sent', 'expired', 'planned'] as PromptStatus[]).map((status) => {
+              const chipStatus = status === 'answered' ? 'responded' : status
+              return (
+                <span className="st-status-legend-item" key={status}>
+                  <span
+                    className={`st-status-chip st-status-chip-${chipStatus}`}
+                    aria-hidden="true"
+                  >
+                    {statusSymbols[status]}
+                  </span>
+                  <span>{t(statusLabels[status])}</span>
+                </span>
+              )
+            })}
             <span className="st-status-legend-item">
               <span className="st-availability-swatch" />
               {t('plan.schedule.availability')}

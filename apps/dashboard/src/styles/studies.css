@@ -1100,6 +1100,12 @@
   font-size: var(--fn-text-12);
 }
 
+.st-overview-skeleton {
+  min-height: 48px;
+  border-radius: var(--fn-radius-sm);
+  background: var(--fn-color-border-soft);
+}
+
 .st-overview-day {
   color: var(--fn-color-text-soft);
   font-weight: 700;
@@ -2876,6 +2882,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 17px;
   width: 17px;
   height: 17px;
   border-radius: 4px;
@@ -2991,7 +2998,7 @@
   height: 30px;
   border-radius: 4px;
   background: var(--fn-color-bg);
-  overflow: hidden;
+  overflow: visible;
 }
 
 .st-plan-window {

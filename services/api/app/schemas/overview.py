@@ -35,6 +35,24 @@ class OverviewAdherence(BaseModel):
     percentage: float = 0.0
 
 
+class OverviewDay(BaseModel):
+    date: date
+    answered: int = 0
+    expired: int = 0
+    sent_pending: int = 0
+    planned: int = 0
+    unplanned: int = 0
+    free_entries: int = 0
+
+
+class OverviewActivityEntries(BaseModel):
+    activity_id: uuid.UUID
+    title: str
+    total: int = 0
+    free: int = 0
+    late: int = 0
+
+
 class OverviewEntry(BaseModel):
     id: uuid.UUID
     participant_id: uuid.UUID
@@ -48,11 +66,24 @@ class OverviewEntry(BaseModel):
 
 
 class OverviewAlert(BaseModel):
-    kind: Literal["pending_approval", "no_entries"]
-    participant_id: uuid.UUID
-    alias: str | None
+    kind: Literal[
+        "pending_approval",
+        "no_entries",
+        "failed_media",
+        "unplanned_prompts",
+        "code_ending",
+        "invitation_expiring",
+    ]
+    participant_id: uuid.UUID | None = None
+    alias: str | None = None
     entered_at: datetime | None = None
     last_entry_at: datetime | None = None
+    entry_id: uuid.UUID | None = None
+    activity_title: str | None = None
+    count: int | None = None
+    code_name: str | None = None
+    ends_at: datetime | None = None
+    waiting_count: int | None = None
 
 
 class StudyOverviewOut(BaseModel):
@@ -63,5 +94,9 @@ class StudyOverviewOut(BaseModel):
     entries: OverviewEntryCounts
     adherence_today: OverviewAdherence
     adherence_study: OverviewAdherence
+    days: list[OverviewDay] = Field(default_factory=list)
+    entries_by_type: dict[EntryType, int] = Field(default_factory=dict)
+    entries_by_activity: list[OverviewActivityEntries] = Field(default_factory=list)
+    late_total: int = 0
     last_entries: list[OverviewEntry] = Field(default_factory=list)
     alerts: list[OverviewAlert] = Field(default_factory=list)

@@ -193,6 +193,33 @@ def test_list_shows_only_the_studies_where_the_user_is_a_member(
     assert [row["title"] for row in everything.json()] == ["Mine", "Other"]
 
 
+def test_list_includes_the_calling_users_role(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    study = make_study(title="Roles")
+    principal = make_user(email="role-pi@example.org")
+    co_investigator = make_user(email="role-co@example.org")
+    member = make_user(email="role-member@example.org")
+    admin = make_user(email="role-admin@example.org", role=UserRole.ADMIN)
+    _add_member(session, study.id, principal, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, study.id, co_investigator, StudyRole.CO_INVESTIGATOR)
+    _add_member(session, study.id, member, StudyRole.MEMBER)
+
+    for user, expected_role in (
+        (principal, "principal_investigator"),
+        (co_investigator, "co_investigator"),
+        (member, "member"),
+        (admin, "principal_investigator"),
+    ):
+        response = client.get(STUDIES, headers=bearer_headers(user))
+        assert response.status_code == 200, response.text
+        assert response.json()[0]["my_role"] == expected_role
+
+
 def _add_entry(session: Session, participant) -> None:
     session.add(
         Entry(

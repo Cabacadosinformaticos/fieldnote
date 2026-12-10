@@ -6,7 +6,9 @@ import { client } from './client'
 import type { components } from './schema'
 
 export type Study = components['schemas']['StudyOut']
-export type StudyListItem = components['schemas']['StudyListItemOut']
+export type StudyListItem = components['schemas']['StudyListItemOut'] & {
+  my_role: StudyRole | null
+}
 export type StudyMember = components['schemas']['StudyMemberOut']
 export type StudyRole = components['schemas']['StudyRole']
 export type StudyStatusApi = components['schemas']['StudyStatus']
@@ -16,8 +18,56 @@ export type Adherence = components['schemas']['AdherenceResponse']
 export type Timeline = components['schemas']['TimelineResponse']
 export type TimelineEntry = components['schemas']['TimelineEntry']
 export type Entry = components['schemas']['EntryOut']
-export type StudyOverview = components['schemas']['StudyOverviewOut']
-export type OverviewAlert = components['schemas']['OverviewAlert']
+export type EntryType = components['schemas']['EntryType']
+export type OverviewDay = {
+  date: string
+  answered: number
+  expired: number
+  sent_pending: number
+  planned: number
+  unplanned: number
+  free_entries: number
+}
+export type OverviewActivityEntries = {
+  activity_id: string
+  title: string
+  total: number
+  free: number
+  late: number
+}
+export type OverviewAlertKind =
+  | 'pending_approval'
+  | 'no_entries'
+  | 'failed_media'
+  | 'unplanned_prompts'
+  | 'code_ending'
+  | 'invitation_expiring'
+export type OverviewAlert = Omit<
+  components['schemas']['OverviewAlert'],
+  'kind' | 'participant_id' | 'alias' | 'entered_at' | 'last_entry_at'
+> & {
+  kind: OverviewAlertKind
+  participant_id?: string | null
+  alias?: string | null
+  entered_at?: string | null
+  last_entry_at?: string | null
+  entry_id?: string | null
+  activity_title?: string | null
+  count?: number | null
+  code_name?: string | null
+  ends_at?: string | null
+  waiting_count?: number | null
+}
+export type StudyOverview = Omit<
+  components['schemas']['StudyOverviewOut'],
+  'alerts' | 'days' | 'entries_by_type' | 'entries_by_activity' | 'late_total'
+> & {
+  days: OverviewDay[]
+  entries_by_type: Partial<Record<EntryType, number>>
+  entries_by_activity: OverviewActivityEntries[]
+  late_total: number
+  alerts: OverviewAlert[]
+}
 export type StudyPlan = components['schemas']['StudyPlanOut']
 export type PlanParticipant = components['schemas']['PlanParticipant']
 export type PlanPrompt = components['schemas']['PlanPrompt']
@@ -363,7 +413,7 @@ export function useStudies(enabled = true) {
     queryFn: async () => {
       const { data, error, response } = await client.GET('/studies')
       if (data) {
-        return data
+        return data as StudyListItem[]
       }
       throw toApiError(error, response)
     },
@@ -372,10 +422,8 @@ export function useStudies(enabled = true) {
 
 export function useStudyCard(study: StudyListItem): StudySummary {
   const { user } = useAuth()
-  const members = useStudyMembers(study.id)
-  const member = members.data?.find((item) => item.user_id === user?.id)
   const role: StudyRole | null =
-    user?.role === 'admin' ? 'principal_investigator' : (member?.role ?? null)
+    user?.role === 'admin' ? 'principal_investigator' : (study.my_role ?? null)
   const status = statusFromApi(study.status)
   const phase = studyPhase(study, todayInTimezone(study.timezone))
   const studyDays =
@@ -534,7 +582,7 @@ export function useStudyOverview(studyId: string | undefined) {
         params: { path: { study_id: studyId } },
       })
       if (data) {
-        return data
+        return data as StudyOverview
       }
       throw toApiError(error, response)
     },
