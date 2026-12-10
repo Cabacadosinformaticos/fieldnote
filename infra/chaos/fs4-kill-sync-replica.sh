@@ -15,6 +15,7 @@ OLD_SYNC="$(patroni_sync)" || {
   log "precondition failed: cannot read the Patroni sync standby"
   exit 2
 }
+# Take only the first token in case Patroni lists anything unexpected alongside the name.
 OLD_SYNC="${OLD_SYNC%% *}"
 if [ -z "$OLD_SYNC" ]; then
   log "precondition failed: Patroni has no synchronous standby"
@@ -40,6 +41,7 @@ log "state before:"
 patroni_print
 print_cluster_state
 
+# EXIT-trap hook to restart the killed sync replica on abort.
 OLD_STOPPED=0
 restore() {
   if [ "$OLD_STOPPED" -eq 1 ]; then
@@ -54,6 +56,7 @@ kill_ms="$(now_ms)"
 crash_stop "$OLD_SYNC"
 OLD_STOPPED=1
 
+# Poll Patroni until the other standby gets promoted to Sync Standby.
 g1_fail=0
 g2_fail=0
 NEW_SYNC=""
@@ -84,6 +87,7 @@ else
   log "  gateway 1 failed samples during the switch: ${g1_fail}"
   log "  gateway 2 failed samples during the switch: ${g2_fail}"
   log "  old sync standby $OLD_SYNC: down"
+  # Helper used by check below to verify the leader stayed up throughout.
   leader_present() { [ -n "$(patroni_leader pg1 pg2 pg3 2>/dev/null)" ]; }
   check "Patroni assigned a new sync standby" true
   check "the leader is still present" leader_present

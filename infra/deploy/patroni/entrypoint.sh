@@ -9,9 +9,11 @@ chown -R postgres:postgres "$data_dir"
 # replica carries the primary's mode, so set it on every start.
 chmod 700 "$data_dir"
 
+# Explicit variable list prevents envsubst from expanding unrelated $tokens in pg_hba/configs.
 envsubst '${PATRONI_NAME} ${PG_SUPERUSER_PASSWORD} ${PG_REPLICATION_PASSWORD} ${PG_RESTAPI_PASSWORD}' \
     < /etc/patroni/patroni.yml.tmpl > /etc/patroni.yml
 chown postgres:postgres /etc/patroni.yml
 chmod 600 /etc/patroni.yml
 
+# exec replaces the shell so Patroni runs as PID 1 and receives SIGTERM cleanly.
 exec gosu postgres /opt/patroni/bin/patroni /etc/patroni.yml

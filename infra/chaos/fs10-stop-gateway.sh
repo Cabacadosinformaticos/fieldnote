@@ -23,6 +23,7 @@ LOG_FILE="$(mktemp -t fieldnote-fs10-XXXXXX.log)"
 GATEWAY_STOPPED=0
 LOADGEN_PID=""
 
+# EXIT-trap cleanup: stop loadgen, bring traefik1 back up, and drop the temp log.
 restore() {
   if [ -n "$LOADGEN_PID" ] && kill -0 "$LOADGEN_PID" 2>/dev/null; then
     kill "$LOADGEN_PID" 2>/dev/null || true
@@ -37,15 +38,18 @@ restore() {
   rm -f "$LOG_FILE"
 }
 
+# Pull one metric from loadgen's summary block.
 summary_value() {
   sed -n "s/^$1: //p" "$LOG_FILE" | tail -n 1
 }
 
+# Print loadgen's summary lines indented under the scenario output.
 print_loadgen_summary() {
   grep -E '^(study|participants|attempts|sent|confirmed|retried|duplicates|losses|unexpected|media files|gateway switches|first switch|LOADGEN)(:| ) ' \
     "$LOG_FILE" | sed 's/^/  /'
 }
 
+# True once gateway 1 stops accepting connections (http_status returns 0).
 gateway1_down() {
   [ "$(gateway_status "$GATEWAY1")" = "0" ]
 }
@@ -69,6 +73,7 @@ fi
 log "state before:"
 print_cluster_state
 
+# Ensure the admin account exists before loadgen signs in and enrols TOTP.
 printf '%s\n' "$LOADGEN_ADMIN_PASSWORD" |
   compose exec -T api1 python -m app.cli create-admin \
     --email "$LOADGEN_ADMIN_EMAIL" --password-stdin >/dev/null 2>&1 || true
@@ -93,6 +98,7 @@ log "starting the load generator through gateway 1 ($PARTICIPANTS phones, $MINUT
 ) >"$LOG_FILE" 2>&1 &
 LOADGEN_PID=$!
 
+# Predicate for wait_until: wait for loadgen to finish enrolling its simulated phones.
 loadgen_sending() {
   grep -q 'phones joined' "$LOG_FILE"
 }

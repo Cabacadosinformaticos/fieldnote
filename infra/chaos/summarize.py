@@ -36,17 +36,21 @@ COUNTS = [
 
 
 def runs(root):
+    """Return sorted run directories that contain at least one fs*.log file."""
     return sorted(p for p in root.iterdir() if p.is_dir() and any(p.glob("fs*.log")))
 
 
 def read(run, scenario):
+    """Read a scenario log as UTF-8, returning '' if that run skipped it."""
     f = run / f"{scenario}.log"
     return f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
 
 
 def main():
+    """Parse flags, aggregate scenario timings across runs, and print/export the summary."""
     argv = sys.argv[1:]
     if "--csv" in argv:
+        # strip --csv <path> before collecting positional args
         i = argv.index("--csv")
         argv = argv[:i] + argv[i + 2:]
     args = [a for a in argv if not a.startswith("--")]
@@ -58,6 +62,7 @@ def main():
         vals = []
         for r in rs:
             m = re.search(rx, read(r, scenario))
+            # logs report ms; table prints seconds
             vals.append(int(m.group(1)) / 1000 if m else None)
         got = [v for v in vals if v is not None]
         rows.append([label, *vals,
@@ -87,10 +92,12 @@ def main():
             text = log.read_text(encoding="utf-8", errors="replace")
             v = "PASS" if re.search(r"^\[[^]]*\] PASS ", text, re.M) else "FAIL"
             verdicts.setdefault(log.stem, []).append(v)
+    # sort numerically on the fs<N> prefix so fs10 comes after fs9, not fs1
     for s in sorted(verdicts, key=lambda k: int(re.search(r"\d+", k).group())):
         print(f"{s:<26} {verdicts[s].count('PASS')}/{len(verdicts[s])} PASS")
     if "--csv" in sys.argv:
         out = Path(sys.argv[sys.argv.index("--csv") + 1])
+        # newline="" avoids blank lines between CSV rows on Windows
         with out.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(head)

@@ -20,10 +20,11 @@ cd "$SCRIPT_DIR"
 BASE_URL="${FIELDNOTE_BASE_URL:-http://127.0.0.1:8080}"
 ADMIN_PASSWORD="${FIELDNOTE_SMOKE_PASSWORD:-SmokeTest!2026}"
 ADMIN_EMAIL="smoke-admin-$(date +%s)@fieldnote.test"
+# Clean up the temporary JPEG on exit, pass or fail.
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-# A 32x32 red JPEG, generated with ffmpeg, small enough to keep in the script.
+# A 32x32 red JPEG, generated with ffmpeg, small enough to keep in the script (imagem minúscula só para não andar com ficheiros grandes no repo).
 JPEG_BASE64='/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjI4LjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABgEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAIAAgAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AiwEm38AAAAAB/9k='
 
 # api_exec <command...>: run a command inside the API container.
@@ -37,13 +38,16 @@ api_exec() {
     fi
 }
 
+# Print a prominent phase header in the smoke output.
 step() { printf '\n==> %s\n' "$*"; }
 
+# Print an error to stderr and abort immediately.
 fail() {
     printf 'FAILED: %s\n' "$*" >&2
     exit 1
 }
 
+# Send a JSON API request and fail fast if the body contains an `.error` payload.
 request() {
     local method="$1" path="$2" body="${3:-}" authorization="${4:-}"
     local args=(-sS -X "$method" "$BASE_URL$path" -H 'Content-Type: application/json')
@@ -61,6 +65,7 @@ request() {
     printf '%s' "$response"
 }
 
+# True when a jq-extracted value is neither empty nor literal "null".
 non_empty() {
     [ -n "$1" ] && [ "$1" != "null" ]
 }
@@ -80,6 +85,7 @@ enrolment="$(request POST /api/v1/auth/totp/enrolment \
 TOTP_SECRET="$(printf '%s' "$enrolment" | jq -r '.secret')"
 non_empty "$TOTP_SECRET" || fail "TOTP enrolment did not return a secret"
 
+# Strip CR/LF in case `docker exec` allocates a PTY or runs on Windows.
 TOTP_CODE="$(api_exec python -c \
     'import sys; from app.security import totp; print(totp.generate_code(sys.argv[1]))' \
     "$TOTP_SECRET" | tr -d '\r\n')"
@@ -167,6 +173,7 @@ if [ "$TARGET" = nodes ]; then
 fi
 
 step "Uploading the JPEG through the gateway"
+# Keep the original Host header because S3 presigned URLs include `host` in the signature.
 HTTP_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X PUT \
     -H "Host: $UPLOAD_AUTHORITY" \
     -H "Content-Type: image/jpeg" \

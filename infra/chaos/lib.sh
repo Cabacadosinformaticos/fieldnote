@@ -13,8 +13,10 @@
 # The brief for this block asks for health and pg_isready checks only; entry
 # load arrives later with the load generator.
 
+# No `set -e` here: chaos scripts inspect failed commands and tally them in FAILED.
 set -uo pipefail
 
+# Resolve paths relative to this script so scenarios work from any cwd.
 CHAOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$CHAOS_DIR/../.." && pwd)"
 COMPOSE_FILE="$REPO_ROOT/infra/deploy/compose.cluster.yaml"
@@ -32,6 +34,7 @@ TARGET_MEMBER_S=60
 SCENARIO="${SCENARIO:-}"
 FAILED=0
 
+# Prefer python on PATH (Windows/venv), fall back to python3 on Linux.
 PYTHON="$(command -v python || command -v python3 || true)"
 if [ -z "$PYTHON" ]; then
   echo "infra/chaos: python is required on the host for the HTTP, JSON and DB probes" >&2
@@ -40,21 +43,26 @@ fi
 
 # ---------------------------------------------------------------- logging
 
+# Print a timestamped line to stdout.
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
+# Epoch milliseconds used to measure recovery times.
 now_ms() {
   date +%s%3N
 }
 
+# Record a passing assertion in the scenario log.
 ok_check() { log "  ok    $*"; }
 
+# Record a failing assertion and mark the whole scenario as failed.
 fail_check() {
   log "  FAIL  $*"
   FAILED=1
 }
 
+# Run a command and log ok/FAIL depending on its exit status.
 # check <description> <command...>
 check() {
   local desc=$1
@@ -67,6 +75,7 @@ check() {
   fi
 }
 
+# Emit final PASS/FAIL line and return the scenario's exit status.
 finish() {
   if [ "$FAILED" -eq 0 ]; then
     log "PASS $SCENARIO"
@@ -81,8 +90,10 @@ finish() {
 # Scenarios override this. The EXIT trap calls it once.
 restore() { :; }
 
+# Run restore() once even on Ctrl+C or early exit, then close any SSH tunnels.
 on_exit() {
   local rc=$?
+  # Clear the trap first so a failing restore cannot loop recursively.
   trap - EXIT INT TERM
   restore
   if [ "$TARGET_MODE" = nodes ]; then stop_tunnels; fi
@@ -122,6 +133,7 @@ if [ "$TARGET_MODE" = nodes ]; then
     ssh "${flags[@]}" -o BatchMode=yes -o ConnectTimeout=4 "${NODE_SSH[$((node - 1))]}" "$command"
   }
 
+  # Route a docker command to whichever VM owns the first recognised container name.
   docker() {
     local node=1 arg found
     for arg in "$@"; do
@@ -179,24 +191,30 @@ if [ "$TARGET_MODE" = nodes ]; then
   }
   tunnel 1 8090
   tunnel 2 8092
+  # Clean up background SSH tunnel processes on exit.
   stop_tunnels() { [ "${#TUNNEL_PIDS[@]}" -eq 0 ] || kill "${TUNNEL_PIDS[@]}" 2>/dev/null || true; }
+  # Give the tunnels a moment to bind local ports before the precondition checks fire.
   sleep 3
 else
+  # Single-host mode: pass straight through to docker compose.
   compose() {
     docker compose -f "$COMPOSE_FILE" "$@"
   }
 fi
 
+# True when Docker reports the container is currently running.
 container_running() {
   [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]
 }
 
+# True when the container is healthy (if it has a healthcheck) or simply running.
 container_ok() {
   local state
   state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null)"
   [ "$state" = "healthy" ] || [ "$state" = "running" ]
 }
 
+# Echo the first container name from the arguments that is currently running.
 first_running() {
   local name
   for name in "$@"; do
@@ -210,6 +228,7 @@ first_running() {
 
 # Always 127.0.0.1: localhost resolves to IPv6 first on the Windows host and
 # Docker publishes on IPv4 only.
+# Return the HTTP status code of an endpoint, or 0 on connection/timeout failure.
 http_status() {
   "$PYTHON" -c 'import sys, urllib.request, urllib.error
 try:
@@ -221,10 +240,12 @@ except Exception:
     print(0)' "$1" 2>/dev/null
 }
 
+# Query the /api/v1/health status code of a gateway base URL.
 gateway_status() {
   http_status "${1%/}/api/v1/health"
 }
 
+# True when the gateway returns HTTP 200 on its health endpoint.
 api_health() {
   [ "$(gateway_status "$1")" = "200" ]
 }
@@ -248,6 +269,8 @@ stable_gateway() {
   done
 }
 
+# Poll a predicate every <interval> seconds until it succeeds or <timeout> expires.
+# Yes, calling Python inside some predicates runs every poll; still fast enough for 0.5-2s intervals.
 wait_until() {
   local timeout=$1
   local interval=$2
@@ -264,10 +287,12 @@ wait_until() {
 
 # ---------------------------------------------------------------- PostgreSQL
 
+# Check whether a Postgres container accepts TCP connections locally.
 pg_isready_ok() {
   compose exec -T "$1" pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1
 }
 
+# Fetch Patroni cluster state as JSON from whichever pg container is still up.
 patroni_json() {
   [ "$#" -eq 0 ] && set -- pg1 pg2 pg3
   local host
@@ -275,6 +300,7 @@ patroni_json() {
   compose exec -T "$host" patronictl list -f json 2>/dev/null
 }
 
+# Print Patroni's human-readable table; tr strips CRLF from Docker's PTY output.
 patroni_print() {
   [ "$#" -eq 0 ] && set -- pg1 pg2 pg3
   local host
@@ -282,6 +308,7 @@ patroni_print() {
   compose exec -T "$host" patronictl list 2>/dev/null | tr -d '\r'
 }
 
+# Echo member names currently holding a given Patroni role (e.g. Leader, Sync Standby).
 patroni_roles() {
   local role=$1
   shift
@@ -293,10 +320,13 @@ members = json.load(sys.stdin)
 print(" ".join(m.get("Member", "") for m in members if m.get("Role") == role))' "$role"
 }
 
+# Shorthand for the current Patroni Leader member name.
 patroni_leader() { patroni_roles Leader "$@"; }
 
+# Shorthand for the current Patroni Sync Standby member name.
 patroni_sync() { patroni_roles "Sync Standby" "$@"; }
 
+# Verify Patroni has <want> healthy/streaming members, 1 Leader, and 1 Sync Standby.
 # patroni_ok <expected member count> [candidate members]
 patroni_ok() {
   local want=$1
@@ -315,6 +345,7 @@ ok = (len(members) == want
 sys.exit(0 if ok else 1)' "$want"
 }
 
+# Count how many members Patroni currently sees in the cluster.
 patroni_member_count() {
   local json
   json="$(patroni_json "$@")" || { echo 0; return 0; }
@@ -336,6 +367,7 @@ with psycopg.connect(url, connect_timeout=3) as connection:
 
 # ---------------------------------------------------------------- RabbitMQ
 
+# Fetch RabbitMQ cluster_status JSON from any running broker container.
 rabbit_json() {
   [ "$#" -eq 0 ] && set -- rabbitmq1 rabbitmq2 rabbitmq3
   local host
@@ -343,6 +375,7 @@ rabbit_json() {
   compose exec -T "$host" rabbitmqctl cluster_status --formatter json 2>/dev/null
 }
 
+# Number of broker nodes currently reported in running_nodes.
 rabbit_count() {
   local json
   json="$(rabbit_json "$@")" || return 1
@@ -350,6 +383,7 @@ rabbit_count() {
 print(len(json.load(sys.stdin).get("running_nodes", [])))'
 }
 
+# Number of network partitions currently reported by RabbitMQ.
 rabbit_partitions() {
   local json
   json="$(rabbit_json "$@")" || return 1
@@ -373,6 +407,7 @@ sys.exit(0 if ok else 1)' "$want"
 
 # ---------------------------------------------------------------- Garage
 
+# Run `garage status` on the first running Garage container.
 garage_status() {
   [ "$#" -eq 0 ] && set -- garage1 garage2 garage3
   local host
@@ -382,6 +417,7 @@ garage_status() {
   compose exec -T "$host" garage status 2>/dev/null
 }
 
+# Parse the 16-hex node IDs under HEALTHY NODES and return their hostnames.
 garage_hosts() {
   garage_status "$@" | awk '
     /HEALTHY NODES/ { healthy = 1; next }
@@ -390,6 +426,7 @@ garage_hosts() {
   '
 }
 
+# Count healthy Garage nodes; grep -c exits 1 on 0 matches so `|| true` keeps -u/-e callers happy.
 garage_count() {
   garage_hosts "$@" | grep -c . || true
 }
@@ -414,6 +451,7 @@ node_services() {
   esac
 }
 
+# True if the named container exists in Docker (even if stopped).
 service_exists() {
   docker inspect "$1" >/dev/null 2>&1
 }
@@ -433,6 +471,7 @@ node_containers() {
   printf '%s\n' "${existing[*]}"
 }
 
+# True when every existing container belonging to the given node is healthy/running.
 node_ok() {
   local -a services
   local service
@@ -442,6 +481,7 @@ node_ok() {
   done
 }
 
+# True when none of the node's containers are running.
 node_down() {
   local -a services
   local service
@@ -482,11 +522,13 @@ pick_spare_node() {
 # SIGKILL and keep the container down until crash_start. A manual docker kill is
 # a manual stop, so Docker's restart policy already leaves it down; setting the
 # policy to no makes that explicit and survives a daemon restart mid-scenario.
+# (calma, o crash_start volta a pôr isto a correr no restore)
 crash_stop() {
   docker update --restart=no "$1" >/dev/null 2>&1 || return 1
   docker kill "$1" >/dev/null 2>&1
 }
 
+# Restore the restart policy and start a container stopped via crash_stop.
 crash_start() {
   docker update --restart=unless-stopped "$1" >/dev/null 2>&1 || return 1
   docker start "$1" >/dev/null 2>&1
@@ -494,6 +536,7 @@ crash_start() {
 
 # ---------------------------------------------------------------- reports
 
+# Log a one-block snapshot of Patroni, RabbitMQ, Garage, and both gateways.
 print_cluster_state() {
   local leader sync members rabbit garage h1 h2
   leader="$(patroni_leader 2>/dev/null)" || leader="?"

@@ -55,6 +55,7 @@ x-garage-environment: &garage-environment
   # inside the container works without repeating -c.
   GARAGE_CONFIG_FILE: /tmp/garage.toml
 
+# Attachable networks: `edge` carries gateway traffic and S3; `cluster` uses a fixed /16 matching Patroni's pg_hba.
 networks:
   edge:
   cluster:
@@ -90,6 +91,7 @@ secrets:
 
 services:
   # ---------------------------------------------------------------- node 1
+  # 3-member etcd Raft cluster backing Patroni leader election and DCS state.
   etcd1:
     profiles: ["cluster", "node1"]
     image: quay.io/coreos/etcd:v3.5.17
@@ -108,6 +110,7 @@ services:
       - --initial-cluster-token=fieldnote-cluster
     environment:
       ETCDCTL_ENDPOINTS: http://127.0.0.1:2379
+    # Não apagar este volume em produção, senão lá se vai o estado do etcd.
     volumes:
       - etcd1-data:/etcd-data
     healthcheck:
@@ -120,6 +123,7 @@ services:
     networks:
       - cluster
 
+  # Patroni-managed PostgreSQL member 1; healthcheck requires a Sync Standby so cluster startup waits for replication.
   pg1:
     profiles: ["cluster", "node1"]
     build:
@@ -151,11 +155,13 @@ services:
       timeout: 20s
       retries: 30
       start_period: 30s
+    # Allow 60s for PostgreSQL to checkpoint and flush WAL on graceful stop before SIGKILL.
     stop_grace_period: 60s
     restart: unless-stopped
     networks:
       - cluster
 
+  # RabbitMQ broker 1; shares the `rabbitmq` DNS alias with peers for client round-robin.
   rabbitmq1:
     profiles: ["cluster", "node1"]
     image: rabbitmq:4.2-management
@@ -184,6 +190,7 @@ services:
         aliases:
           - rabbitmq
 
+  # Garage object-storage node 1; custom entrypoint keeps peers reconnected after restarts.
   garage1:
     profiles: ["cluster", "node1"]
     build: *garage-build
@@ -236,6 +243,7 @@ services:
     networks:
       - cluster
 
+  # API replica 1; sits on edge (for Traefik) and cluster (for Postgres/RabbitMQ/Garage).
   api1:
     profiles: ["cluster", "node1"]
     build:
@@ -287,6 +295,7 @@ services:
       - edge
       - cluster
 
+  # Node 1 outbox publisher forwarding committed DB events to the RabbitMQ cluster.
   outbox-relay1:
     profiles: ["cluster", "node1"]
     build:
@@ -318,6 +327,7 @@ services:
     networks:
       - cluster
 
+  # Periodic GDPR/erasure cleanup worker; only one replica is needed for the cluster.
   erasure-job1:
     profiles: ["cluster", "node1"]
     build:
@@ -351,6 +361,7 @@ services:
     networks:
       - cluster
 
+  # Primary scheduler replica; competes with scheduler2 on the Postgres leader_lease table.
   scheduler1:
     profiles: ["cluster", "node1"]
     build:
@@ -421,6 +432,7 @@ services:
     networks:
       - cluster
 
+  # Node 1 edge gateway bound to loopback :8090 (distinct from dev's :8080).
   traefik1:
     profiles: ["cluster", "node1"]
     image: traefik:v3.7.0
@@ -480,6 +492,7 @@ services:
       - cluster
 
   # ---------------------------------------------------------------- node 2
+  # Node 2 etcd peer in the 3-node Raft quorum.
   etcd2:
     profiles: ["cluster", "node2"]
     image: quay.io/coreos/etcd:v3.5.17
@@ -510,6 +523,7 @@ services:
     networks:
       - cluster
 
+  # Patroni-managed PostgreSQL member 2; loopback :5442 exposes it for inspection/seeding.
   pg2:
     profiles: ["cluster", "node2"]
     build:
@@ -546,6 +560,8 @@ services:
     networks:
       - cluster
 
+  # RabbitMQ broker 2; RABBITMQ_REQUIRE_FULL_CLUSTER=1 makes healthcheck wait for all 3 brokers.
+  # Yes, 30 retries * 10s looks huge, RabbitMQ takes its time forming a 3-node cluster on cold boot.
   rabbitmq2:
     profiles: ["cluster", "node2"]
     image: rabbitmq:4.2-management
@@ -576,6 +592,7 @@ services:
         aliases:
           - rabbitmq
 
+  # Garage object-storage node 2 in zone node2.
   garage2:
     profiles: ["cluster", "node2"]
     build: *garage-build
@@ -599,6 +616,7 @@ services:
       - edge
       - cluster
 
+  # Media processing worker on node 2; needs edge to reach Garage via s3-gateway.
   media-worker2:
     profiles: ["cluster", "node2"]
     build:
@@ -633,6 +651,7 @@ services:
       - edge
       - cluster
 
+  # API replica 2 behind both Traefik gateways.
   api2:
     profiles: ["cluster", "node2"]
     build:
@@ -686,6 +705,7 @@ services:
       - edge
       - cluster
 
+  # Redundant outbox relay on node 2 (uses row locks so two relays will not double-publish).
   outbox-relay2:
     profiles: ["cluster", "node2"]
     build:
@@ -740,6 +760,7 @@ services:
     networks:
       - cluster
 
+  # Node 2 edge gateway bound to loopback :8092; clients fall back here if traefik1 drops.
   traefik2:
     profiles: ["cluster", "node2"]
     image: traefik:v3.7.0
@@ -785,6 +806,7 @@ services:
       - edge
 
   # ---------------------------------------------------------------- node 3
+  # Node 3 etcd peer; provides the 3rd vote so losing either node 1 or 2 keeps Raft quorum.
   etcd3:
     profiles: ["cluster", "node3"]
     image: quay.io/coreos/etcd:v3.5.17
@@ -815,6 +837,7 @@ services:
     networks:
       - cluster
 
+  # Patroni-managed PostgreSQL member 3; loopback :5443 exposes it for inspection/seeding.
   pg3:
     profiles: ["cluster", "node3"]
     build:
@@ -851,6 +874,7 @@ services:
     networks:
       - cluster
 
+  # RabbitMQ broker 3; waits for all 3 brokers in its healthcheck like rabbitmq2.
   rabbitmq3:
     profiles: ["cluster", "node3"]
     image: rabbitmq:4.2-management
@@ -881,6 +905,7 @@ services:
         aliases:
           - rabbitmq
 
+  # Garage object-storage node 3 in zone node3.
   garage3:
     profiles: ["cluster", "node3"]
     build: *garage-build
@@ -904,6 +929,7 @@ services:
       - edge
       - cluster
 
+  # Second media processing worker on node 3 for consumer failover and throughput.
   media-worker3:
     profiles: ["cluster", "node3"]
     build:
@@ -938,6 +964,7 @@ services:
       - edge
       - cluster
 
+  # API replica 3 on node 3; keeps serving even if node 1 or 2 is powered off.
   api3:
     profiles: ["cluster", "node3"]
     build:
@@ -1025,6 +1052,7 @@ services:
       - edge
       - cluster
 
+  # Dashboards on node 3 (loopback :3001) reading from the node-3 Prometheus instance.
   grafana:
     profiles: ["cluster", "node3"]
     image: grafana/grafana:12.1.0
@@ -1049,6 +1077,7 @@ services:
       - cluster
 
   # --------------------------------------------------------------- one-off
+  # One-shot cluster bootstrap: connects garage1/2/3, assigns 3 zones, creates bucket and S3 key.
   garage-cluster-init:
     profiles: ["cluster", "node1"]
     build: *garage-build

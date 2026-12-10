@@ -39,10 +39,12 @@ RPC_SECRET = os.environ.get("GARAGE_RPC_SECRET", "")
 
 
 def log(message: str) -> None:
+    """Write a prefixed line to stderr (unbuffered so container logs show immediately)."""
     print(f"garage-bootstrap: {message}", file=sys.stderr, flush=True)
 
 
 def status(host: str) -> dict:
+    """Query Garage's HTTP admin API for the cluster view seen by `host`."""
     request = urllib.request.Request(
         f"http://{host}:{ADMIN_PORT}/v2/GetClusterStatus",
         headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
@@ -52,12 +54,14 @@ def status(host: str) -> dict:
 
 
 def local_id() -> str:
+    """Block until the local Garage daemon responds and return its full node ID."""
     while True:
         result = subprocess.run(
             [GARAGE, "-c", CONFIG, "node", "id", "-q"],
             capture_output=True,
             text=True,
         )
+        # output looks like "<hex_node_id>@<addr>"; strip the address suffix
         if result.returncode == 0 and "@" in result.stdout:
             return result.stdout.strip().split("@", 1)[0]
         time.sleep(INTERVAL_SECONDS)
@@ -76,6 +80,7 @@ def peer_id(host: str) -> str | None:
     except OSError:
         address = None
 
+    # Prefer matching by hostname or resolved container IP before falling back.
     for node in nodes:
         if node.get("hostname") == host:
             return node["id"]
@@ -89,6 +94,7 @@ def peer_id(host: str) -> str | None:
 
 
 def connected(host: str) -> set[str]:
+    """Return the set of node IDs currently marked up according to `host`."""
     try:
         return {node["id"] for node in status(host).get("nodes", []) if node.get("isUp")}
     except (OSError, urllib.error.URLError, ValueError):
@@ -96,6 +102,7 @@ def connected(host: str) -> set[str]:
 
 
 def connect(self_id: str, peer: str, peer_id: str) -> None:
+    """Tell the local daemon to connect to `peer_id@peer:RPC_PORT` (best-effort)."""
     subprocess.run(
         [
             GARAGE,
@@ -114,6 +121,7 @@ def connect(self_id: str, peer: str, peer_id: str) -> None:
 
 
 def main() -> None:
+    """Poll peers every INTERVAL_SECONDS and reconnect any node missing from up."""
     if not PEERS:
         log("no peers configured, nothing to do")
         return

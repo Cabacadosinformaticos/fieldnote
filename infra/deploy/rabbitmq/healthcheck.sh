@@ -5,8 +5,10 @@
 # cluster instead of for three isolated brokers.
 set -eu
 
+# Local broker ping must pass on every node first.
 rabbitmq-diagnostics -q ping
 
+# Followers set RABBITMQ_REQUIRE_FULL_CLUSTER=1 in single-host cluster mode so dependents wait for 3/3.
 if [ "${RABBITMQ_REQUIRE_FULL_CLUSTER:-0}" = "1" ]; then
     running=$(rabbitmqctl cluster_status --formatter json \
         | grep -o '"running_nodes":\[[^]]*\]' \

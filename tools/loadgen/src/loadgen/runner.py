@@ -52,6 +52,7 @@ LOCAL_MAIL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def log(message: str) -> None:
+    """Write a flushed progress line to stderr so stdout stays reserved for the summary."""
     print(f"loadgen: {message}", file=sys.stderr, flush=True)
 
 
@@ -61,6 +62,8 @@ class LoadgenError(RuntimeError):
 
 @dataclass(frozen=True)
 class RunConfig:
+    """Immutable settings parsed from CLI flags and environment variables."""
+
     base: str
     second_base: str | None
     participants: int
@@ -79,6 +82,8 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Participant:
+    """Joined simulated phone holding its own device bearer token."""
+
     index: int
     alias: str
     token: str
@@ -86,6 +91,8 @@ class Participant:
 
 @dataclass(frozen=True)
 class SendResult:
+    """Outcome and end-to-end latency of one logical entry attempt (including retries)."""
+
     entry_id: str
     success: bool
     latency_ms: float
@@ -96,6 +103,8 @@ class SendResult:
 
 @dataclass(frozen=True)
 class Summary:
+    """Aggregated run metrics printed at the end and checked by chaos scripts."""
+
     study_id: str
     researcher_email: str
     participants: int
@@ -113,10 +122,12 @@ class Summary:
 
     @property
     def ok(self) -> bool:
+        """True only when zero entries were lost, duplicated, or unreadable."""
         return self.comparison.ok and self.media_readable == self.media_total
 
 
 def _sha256(payload: bytes) -> str:
+    """Hex SHA-256 checksum used by media upload tickets and entry verification."""
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -180,6 +191,7 @@ def _login(
     password: str,
     totp_secret: str | None = None,
 ) -> str:
+    """Sign in as admin or researcher, completing first-run TOTP enrolment if prompted."""
     payload = {"email": email, "password": password}
     url = client.api("/auth/login")
     response = client.request("POST", url, json=payload)
@@ -250,10 +262,13 @@ def _login(
 
 
 def _retryable_api_error(exc: ApiError) -> bool:
+    """True when an API error reflects transient media upload/visibility lag rather than bad input."""
     return exc.status in (409, 503) and exc.code in RETRYABLE_ENTRY_CODES
 
 
 class LoadGenerator:
+    """Orchestrates study setup, concurrent phone traffic, and end-of-run verification."""
+
     def __init__(self, config: RunConfig) -> None:
         self.config = config
         self.client = GatewayClient(config.base, config.second_base, config.timeout)
@@ -262,6 +277,7 @@ class LoadGenerator:
         self.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:6]
 
     def execute(self) -> int:
+        """Run the full load test and return exit code 0 (pass), 1 (loss/dup), or 2 (setup error)."""
         try:
             summary = self._run()
         except (ApiError, RetryableError, LoadgenError) as exc:
@@ -273,6 +289,7 @@ class LoadGenerator:
         return 0 if summary.ok else 1
 
     def _run(self) -> Summary:
+        """Create researcher and study, run traffic for the configured window, and verify results."""
         log(f"signing in to {self.client.base_url} as {self.config.admin_email}")
         admin_token = _login(
             self.client,
@@ -322,6 +339,7 @@ class LoadGenerator:
         entries = self._list_entries(researcher_token)
         expected_ids = [result.entry_id for result in results]
         expected = set(expected_ids)
+        # Esperar que o worker processe tudo antes de tentar validar os ficheiros.
         entries = self._wait_for_media(researcher_token, entries, expected)
         comparison = compare_entries(expected_ids, [entry["id"] for entry in entries])
         media_total, media_readable, media_failures = self._verify_media(
@@ -349,6 +367,7 @@ class LoadGenerator:
     # Setup -----------------------------------------------------------------------------------
 
     def _create_study(self, token: str) -> str:
+        """Create a one-day study matching today's UTC date."""
         today = datetime.now(UTC).date().isoformat()
         study = _call(
             self.client,
@@ -370,6 +389,7 @@ class LoadGenerator:
         return study["id"]
 
     def _create_activity(self, token: str) -> str:
+        """Create an unrestricted free-entry text/photo activity so load rate is never capped."""
         activity = _call(
             self.client,
             "POST",
@@ -393,6 +413,7 @@ class LoadGenerator:
         return activity["id"]
 
     def _join_participants(self, researcher_token: str) -> list[Participant]:
+        """Issue personal invite codes and onboard `config.participants` simulated phones."""
         participants: list[Participant] = []
         for index in range(self.config.participants):
             alias = f"load-{index:03d}"
@@ -439,6 +460,7 @@ class LoadGenerator:
     # Sending ---------------------------------------------------------------------------------
 
     def _send_entries(self, participants: list[Participant]) -> list[SendResult]:
+        """Run one thread per phone, pacing each phone at `config.rate` entries per minute."""
         interval = 60.0 / self.config.rate
         duration = self.config.minutes * 60.0
         start = time.monotonic() + 0.1
@@ -448,6 +470,7 @@ class LoadGenerator:
         def worker(participant: Participant) -> None:
             rng = random.Random(f"{self.config.seed}:{participant.index}")
             sequence = 0
+            # jitter initial send within the first interval so phones don't all hit at t=0
             scheduled = start + rng.uniform(0.0, min(interval, 5.0))
             local: list[SendResult] = []
             while scheduled < start + duration:
@@ -456,6 +479,7 @@ class LoadGenerator:
                     time.sleep(delay)
                 sequence += 1
                 local.append(self._send_one(participant, sequence))
+                # advance by interval, or catch up to now if retries took longer
                 scheduled = max(scheduled + interval, time.monotonic())
             with lock:
                 results.extend(local)
@@ -465,6 +489,7 @@ class LoadGenerator:
         return results
 
     def _send_one(self, participant: Participant, sequence: int) -> SendResult:
+        """Send one entry (with optional PNG upload) and retry with the same UUID on failure."""
         rng = random.Random(f"{self.config.seed}:{participant.index}:{sequence}")
         entry_id = str(uuid.uuid4())
         with_media = rng.random() < self.config.media_ratio
@@ -527,10 +552,12 @@ class LoadGenerator:
                         with_media=with_media,
                         error=str(exc),
                     )
+                # drop the old media_id so a retry gets a fresh presigned URL on the active gateway
                 media_id = None
                 time.sleep(min(0.5 * (2 ** (retries - 1)), 5.0))
 
     def _upload(self, participant: Participant, entry_id: str, payload: bytes) -> str:
+        """Request a signed upload URL and PUT the PNG directly through the gateway."""
         ticket = _call(
             self.client,
             "POST",
@@ -563,6 +590,7 @@ class LoadGenerator:
     # Verification ----------------------------------------------------------------------------
 
     def _list_entries(self, token: str) -> list[dict[str, Any]]:
+        """Read back all entries in the study across cursor pages."""
         items: list[dict[str, Any]] = []
         cursor: str | None = None
         while True:
@@ -613,6 +641,7 @@ class LoadGenerator:
     def _verify_media(
         self, token: str, entries: list[dict[str, Any]], expected_ids: set[str]
     ) -> tuple[int, int, list[str]]:
+        """Download every uploaded photo via its signed URL to confirm storage durability."""
         total = 0
         readable = 0
         failures: list[str] = []
@@ -646,6 +675,7 @@ class LoadGenerator:
         return total, readable, failures
 
     def _download(self, signed_url: str) -> bool:
+        """Fetch a signed media URL up to 3 times and check it returns non-empty bytes."""
         for attempt in range(3):
             target, host = self.client.media_target(signed_url)
             try:
@@ -661,6 +691,7 @@ class LoadGenerator:
     # Report ----------------------------------------------------------------------------------
 
     def _print_summary(self, summary: Summary) -> None:
+        """Print key-value metrics parsed by chaos scripts (fs5, fs10) and final PASS/FAIL."""
         percentiles = latency_percentiles(summary.latencies)
         print(f"study: {summary.study_id}")
         print(f"researcher: {summary.researcher_email}")

@@ -1,3 +1,5 @@
+"""Tests for loadgen's RFC 6238 TOTP generator against known test vectors."""
+
 from datetime import UTC, datetime
 
 from loadgen.totp import generate_code

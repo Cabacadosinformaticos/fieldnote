@@ -1,3 +1,5 @@
+# Dynamic Traefik routing for the single-node dev stack.
+# Dashboard routes go straight to the dev Vite server or built API static bundle depending on setup.
 http:
   routers:
     # Prometheus metrics stay internal: a more specific router sends the path to Traefik's
@@ -8,6 +10,7 @@ http:
         - web
       priority: 1000
       service: noop@internal
+    # Route /api/* to the single dev API container.
     api:
       rule: "PathPrefix(`/api`)"
       entryPoints:
@@ -22,6 +25,7 @@ http:
       service: garage
 
   services:
+    # Poll readiness endpoint so Traefik only forwards once DB/migrations are ready.
     api:
       loadBalancer:
         healthCheck:
@@ -31,6 +35,7 @@ http:
         servers:
           - url: "http://api:8000"
 
+    # Single-node dev Garage S3 backend.
     garage:
       loadBalancer:
         servers:

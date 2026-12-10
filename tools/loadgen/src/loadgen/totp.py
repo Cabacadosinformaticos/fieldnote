@@ -18,7 +18,9 @@ DIGITS = 6
 
 
 def _key(secret: str) -> bytes:
+    """Normalise and Base32-decode a TOTP secret, adding '=' padding if omitted."""
     padded = secret.strip().replace(" ", "").upper()
+    # Base32 blocks are 8 chars (40 bits); pad to the next multiple of 8
     padded += "=" * (-len(padded) % 8)
     return base64.b32decode(padded)
 
@@ -27,6 +29,7 @@ def generate_code(secret: str, at: datetime | None = None) -> str:
     """Return the six-digit code for ``secret`` at ``at`` (default: now, UTC)."""
     counter = int((at or datetime.now(UTC)).timestamp()) // PERIOD_SECONDS
     digest = hmac.new(_key(secret), struct.pack(">Q", counter), hashlib.sha1).digest()
+    # RFC 6238 dynamic truncation: low nibble picks start byte, mask clears sign bit
     offset = digest[-1] & 0x0F
     value = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
     return str(value % 10**DIGITS).zfill(DIGITS)

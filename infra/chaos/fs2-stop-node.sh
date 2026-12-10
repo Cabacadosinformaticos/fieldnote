@@ -14,6 +14,7 @@
 SCENARIO="FS2 stop one logical node"
 TARGET_NODE="${1:-}"
 
+# Pick a spare node automatically unless the caller pinned one on the CLI.
 if [ -z "$TARGET_NODE" ]; then
   TARGET_NODE="$(pick_spare_node)" || {
     log "could not find a node that holds neither the leader nor the sync standby"
@@ -25,6 +26,7 @@ case "$TARGET_NODE" in
   *) log "unknown node: $TARGET_NODE"; exit 2 ;;
 esac
 
+# Filter to containers that actually exist (some optional services may be absent).
 NODE_SERVICES="$(node_containers "$TARGET_NODE")" || {
   log "precondition failed: $TARGET_NODE has no existing containers"
   exit 2
@@ -49,6 +51,7 @@ fi
 log "state before:"
 print_cluster_state
 
+# EXIT-trap callback to bring the node's containers back if we abort mid-run.
 NODE_STOPPED=0
 restore() {
   if [ "$NODE_STOPPED" -eq 1 ]; then
@@ -115,6 +118,7 @@ log "  surviving gateways (${SURVIVING_GATEWAYS[*]}): $([ "$gateway_ok" -eq 1 ] 
 restore_ms="$(now_ms)"
 restore
 NODE_STOPPED=0
+# Poll until the stopped node has rejoined all three stateful clusters.
 recovered() {
   node_ok "$TARGET_NODE" && patroni_ok 3 && rabbit_ok 3 && garage_ok 3
 }
@@ -124,6 +128,7 @@ else
   recover_ms=-1
 fi
 
+# Confirm an API on a surviving node can actually query Postgres (not just stub /health).
 for gateway in "$GATEWAY1" "$GATEWAY2"; do
   stable_gateway "$gateway" 3 20 || true
 done

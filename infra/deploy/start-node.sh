@@ -30,6 +30,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 FILE="compose.node${NODE}.yaml"
 WAIT_SECONDS="${FIELDNOTE_WAIT_SECONDS:-300}"
 
+# Compose wrapper and node-prefixed logger for this VM.
 compose() { docker compose -f "$FILE" "$@"; }
 log() { printf '[node %s] %s\n' "$NODE" "$*"; }
 
@@ -40,6 +41,7 @@ done
 
 [ -f api.env ] || log "warning: api.env is missing, the services start with their development secrets"
 
+# Partition the node's services into stateful data layer vs application/gateway services.
 mapfile -t ALL_SERVICES < <(compose config --services)
 INFRA=()
 APPS=()
@@ -54,6 +56,7 @@ done
 # Run a python snippet in this node's PostgreSQL image (it has Python and sits on the cluster network).
 probe() { docker exec -i "pg${NODE}" /opt/patroni/bin/python -c "$1"; }
 
+# True once Patroni reports exactly one leader and at least one synchronous standby.
 patroni_ready() {
     probe '
 import json, sys, urllib.request
@@ -62,11 +65,13 @@ roles = [m.get("role") for m in data["members"]]
 sys.exit(0 if roles.count("leader") == 1 and "sync_standby" in roles else 1)'
 }
 
+# True once RabbitMQ sees all 3 running brokers in the cluster.
 rabbit_ready() {
     [ "$(docker exec "rabbitmq${NODE}" rabbitmqctl cluster_status --formatter json 2>/dev/null |
         grep -o '"running_nodes":\[[^]]*\]' | grep -o 'rabbit@' | wc -l)" -ge 3 ]
 }
 
+# True once Garage reports 3 healthy storage nodes.
 garage_ready() {
     [ "$(docker exec "garage${NODE}" garage status 2>/dev/null |
         awk '/HEALTHY NODES/ {h=1; next} /^====/ {h=0} h && $1 ~ /^[0-9a-f]{16}$/ {n++} END {print n+0}')" -ge 3 ]
@@ -79,6 +84,7 @@ import sys, urllib.request
 urllib.request.urlopen("http://api1:8000/api/v1/health/ready", timeout=4)' >/dev/null 2>&1
 }
 
+# Poll a readiness predicate using Bash's $SECONDS counter until WAIT_SECONDS elapses.
 wait_for() {
     local description="$1"
     shift
@@ -102,6 +108,7 @@ if [ "$PHASE" = apps ] || [ "$PHASE" = all ]; then
     wait_for "PostgreSQL has a Patroni leader and a synchronous standby" patroni_ready
     wait_for "RabbitMQ has three running members" rabbit_ready
     wait_for "Garage sees three healthy nodes" garage_ready
+    # Only node 1 runs `migrate`; nodes 2 and 3 hold off starting apps until api1 is ready.
     if [ "$NODE" != 1 ]; then
         wait_for "node 1 has migrated the schema (api1 ready)" schema_ready
     fi

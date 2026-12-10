@@ -1,10 +1,13 @@
+# Grafana Prometheus datasource provisioning (uid matches the dashboard JSON panels).
 apiVersion: 1
 
 datasources:
   - name: Prometheus
     uid: prometheus
     type: prometheus
+    # Proxy queries through the Grafana backend so browsers never need direct Prometheus access.
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    # Lock UI edits so provisioning stays reproducible across rebuilds.
     editable: false

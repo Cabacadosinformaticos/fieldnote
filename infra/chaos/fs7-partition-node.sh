@@ -26,6 +26,7 @@ case "$TARGET_NODE" in
   *) log "unknown node: $TARGET_NODE"; exit 2 ;;
 esac
 
+# Build candidate lists excluding the isolated node so probes never hit the partitioned one.
 NODE_NUMBER="${TARGET_NODE#node}"
 SURVIVING_PG=()
 SURVIVING_RABBIT=()
@@ -69,6 +70,7 @@ fi
 log "state before:"
 print_cluster_state
 
+# EXIT-trap cleanup: reconnect every container we pulled off the cluster network.
 PARTITIONED=0
 restore() {
   local service
@@ -95,6 +97,7 @@ else
   patroni_ms=-1
 fi
 
+# Predicate for wait_until: two surviving brokers up and no split-brain.
 rabbit_two() {
   [ "$(rabbit_count "${SURVIVING_RABBIT[@]}" 2>/dev/null)" = "2" ]
 }
@@ -137,9 +140,11 @@ log "  gateways: $([ "$gateway_ok" -eq 1 ] && echo 'both answer HTTP 200' || ech
 [ "$gateway_ok" -eq 1 ] && ok_check "both gateways kept answering through the edge network" || fail_check "a gateway stopped answering"
 log "  note: /api/v1/health does not touch PostgreSQL yet, so the isolated replica still answered it"
 
+# Reattach the node and wait for Patroni, RabbitMQ, and Garage to converge again.
 restore_ms="$(now_ms)"
 restore
 PARTITIONED=0
+# Wait until the reconnected node's containers and all three quorums are healthy again.
 recovered() {
   node_ok "$TARGET_NODE" && patroni_ok 3 && rabbit_ok 3 && garage_ok 3
 }

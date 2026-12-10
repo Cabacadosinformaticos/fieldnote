@@ -11,7 +11,8 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def _chunk(kind: bytes, payload: bytes) -> bytes:
-    crc = binascii.crc32(kind + payload) & 0xFFFFFFFF
+    """Pack a PNG chunk as big-endian length + 4-byte type + payload + CRC32."""
+    crc = binascii.crc32(kind + payload) & 0xFFFFFFFF  # unsigned 32-bit CRC
     return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
 
 
@@ -30,6 +31,7 @@ def make_png(seed: int, width: int = 24, height: int = 24) -> bytes:
                     (base[2] + (x + y) * 3) % 256,
                 )
             )
+    # IHDR: width, height, 8-bit depth, color type 2 (RGB), deflate, standard filter, no interlace
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
         PNG_SIGNATURE

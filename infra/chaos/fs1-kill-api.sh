@@ -13,6 +13,7 @@
 SCENARIO="FS1 kill an API container"
 TARGET="${1:-api2}"
 
+# Exit 2 signals a failed precondition (bad cluster state before injection), not a fault failure.
 case "$TARGET" in
   api1|api2|api3) ;;
   *) log "unknown API container: $TARGET"; exit 2 ;;
@@ -36,6 +37,7 @@ fi
 log "state before:"
 print_cluster_state
 
+# Called by lib.sh's EXIT trap if the script aborts while the replica is down.
 TARGET_DOWN=0
 restore() {
   if [ "$TARGET_DOWN" -eq 1 ]; then
@@ -76,6 +78,7 @@ else
   container_ms=-1
 fi
 
+# Wait until every API replica is healthy so the cluster is clean for the next test.
 all_apis_ok() {
   local api
   for api in api1 api2 api3; do

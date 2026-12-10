@@ -91,10 +91,12 @@ HEADER = """\
 
 
 def in_node(service: dict, node: int) -> bool:
+    """Return True if the service definition belongs to the given node profile."""
     return f"node{node}" in service.get("profiles", [])
 
 
 def convert(source: dict, node: int) -> dict:
+    """Slice compose.cluster.yaml down to a single VM's services, networks, volumes, and secrets."""
     services = {
         name: dict(definition)
         for name, definition in source["services"].items()
@@ -102,10 +104,12 @@ def convert(source: dict, node: int) -> dict:
     }
 
     for name, service in services.items():
+        # Per-node files are deployed directly, so profile filters are no longer needed.
         service.pop("profiles", None)
 
         depends = service.get("depends_on")
         if isinstance(depends, dict):
+            # Drop cross-VM dependencies and strip `required: false` (valid only when peers share a file).
             kept = {
                 target: {key: value for key, value in condition.items() if key != "required"}
                 for target, condition in depends.items()
@@ -128,9 +132,11 @@ def convert(source: dict, node: int) -> dict:
             service.pop("depends_on", None)
 
         if name.startswith("pg") and "healthcheck" in service:
+            # Override the single-host Sync Standby check so node 1 can come up solo first.
             service["healthcheck"] = {**service["healthcheck"], "test": ["CMD-SHELL", PATRONI_HEALTH]}
 
         if name.startswith("rabbitmq"):
+            # On separate VMs, start-node.sh waits for 3 brokers instead of blocking each container's healthcheck.
             service["environment"] = {
                 key: value
                 for key, value in service["environment"].items()
@@ -146,6 +152,7 @@ def convert(source: dict, node: int) -> dict:
             else service.get("networks", [])
         )
     }
+    # Keep only volumes and secrets referenced by this node's subset of services.
     volumes = {
         name: None
         for name in source["volumes"]
@@ -162,6 +169,7 @@ def convert(source: dict, node: int) -> dict:
         for item in service.get("secrets", [])
     }
 
+    # Identical project name across VMs keeps volume and overlay names consistent.
     document: dict = {"name": "fieldnote"}
     document["networks"] = {
         network: {"external": True, "name": f"fieldnote_{network}"}
@@ -177,11 +185,15 @@ def convert(source: dict, node: int) -> dict:
 
 
 class Dumper(yaml.SafeDumper):
+    """YAML dumper with anchors disabled so split node files expand cleanly."""
+
     def ignore_aliases(self, data):  # noqa: ANN001
+        """Disable YAML &id/* aliases across repeated env/build blocks."""
         return True
 
 
 def render(source: dict, node: int) -> str:
+    """Serialize one node's Compose dict with the generated-file warning banner."""
     body = yaml.dump(
         convert(source, node),
         Dumper=Dumper,
@@ -193,6 +205,7 @@ def render(source: dict, node: int) -> str:
 
 
 def main() -> int:
+    """Regenerate compose.node1/2/3.yaml or verify they match compose.cluster.yaml."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="only report stale files")
     arguments = parser.parse_args()

@@ -1,3 +1,4 @@
+# Dynamic Traefik routing and active health checks for the 3-node cluster profile.
 http:
   routers:
     # Prometheus metrics stay internal: a more specific router sends the path to Traefik's
@@ -8,6 +9,7 @@ http:
         - web
       priority: 1000
       service: noop@internal
+    # Forward API calls across healthy api1..api3 replicas.
     api:
       rule: "PathPrefix(`/api`)"
       entryPoints:
@@ -46,6 +48,7 @@ http:
           - "172.18.0.0/16"
 
   services:
+    # Active health check drops a dead or DB-disconnected replica within ~2s (no retry needed for reads).
     api:
       loadBalancer:
         healthCheck:

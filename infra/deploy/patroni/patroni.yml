@@ -1,7 +1,9 @@
+# Patroni configuration template rendered per node by entrypoint.sh.
 scope: fieldnote
 namespace: /fieldnote/
 name: ${PATRONI_NAME}
 
+# Patroni REST API used by `patronictl` and member health checks.
 restapi:
   listen: 0.0.0.0:8008
   connect_address: ${PATRONI_NAME}:8008
@@ -9,28 +11,35 @@ restapi:
     username: patroni
     password: ${PG_RESTAPI_PASSWORD}
 
+# 3-node etcd Raft quorum storing the leader key and cluster config.
 etcd3:
   hosts: etcd1:2379,etcd2:2379,etcd3:2379
   protocol: http
 
 bootstrap:
   dcs:
+    # Leader lease lasts 30s; standby promotes after lease expiry if primary dies.
     ttl: 30
     loop_wait: 10
     retry_timeout: 10
+    # Cap acceptable lag on failover at 1 MiB (strict sync keeps actual lag near 0).
     maximum_lag_on_failover: 1048576
+    # Require one synchronous standby so committed writes survive primary power-off.
     synchronous_mode: true
     synchronous_mode_strict: true
     postgresql:
+      # pg_rewind resyncs a crashed old primary without a full pg_basebackup.
       use_pg_rewind: true
       use_slots: true
       parameters:
         wal_level: replica
         max_wal_senders: 10
         max_replication_slots: 10
+        # Keep 256 MB of WAL segments so short outages rewind without re-cloning.
         wal_keep_size: 256MB
   initdb:
     - encoding: UTF8
+    # Data checksums are required by pg_rewind when a former primary rejoins.
     - data-checksums
   pg_hba:
     - local all all trust
@@ -57,6 +66,7 @@ postgresql:
     replication:
       username: replicator
       password: ${PG_REPLICATION_PASSWORD}
+  # Use scram-sha-256 to match pg_hba rules above.
   parameters:
     unix_socket_directories: /var/run/postgresql
     password_encryption: scram-sha-256

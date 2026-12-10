@@ -25,6 +25,7 @@ SECRET_KEY = os.environ["GARAGE_SECRET_KEY"]
 
 
 def status(host: str) -> dict:
+    """Fetch GetClusterStatus JSON from `host`'s Garage admin endpoint."""
     request = urllib.request.Request(
         f"http://{host}:{ADMIN_PORT}/v2/GetClusterStatus",
         headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
@@ -34,6 +35,7 @@ def status(host: str) -> dict:
 
 
 def wait_for_nodes() -> list[dict]:
+    """Wait up to 240s for all three Garage admin APIs to answer."""
     deadline = time.time() + 240
     while time.time() < deadline:
         try:
@@ -44,6 +46,7 @@ def wait_for_nodes() -> list[dict]:
 
 
 def node_id(cluster_status: dict, host: str) -> str:
+    """Extract `host`'s Garage node ID from its own status response."""
     for node in cluster_status["nodes"]:
         address = (node.get("addr") or "").rsplit(":", 1)[0]
         if address == host or node.get("hostname") == host:
@@ -52,11 +55,13 @@ def node_id(cluster_status: dict, host: str) -> str:
 
 
 def garage(host: str, node: str, *arguments: str, check: bool = True) -> subprocess.CompletedProcess:
+    """Run a `garage` CLI subcommand targeting a specific cluster member over RPC."""
     command = [GARAGE, "-s", RPC_SECRET, "-h", f"{node}@{host}:{RPC_PORT}", *arguments]
     return subprocess.run(command, check=check, capture_output=True, text=True)
 
 
 def connect_members(ids: dict[str, str]) -> None:
+    """Connect every pair of Garage nodes and wait until garage1 sees all three up."""
     pending = [(host, other) for host in ids for other in ids if host != other]
     deadline = time.time() + 180
     while pending and time.time() < deadline:
@@ -89,6 +94,7 @@ def connect_members(ids: dict[str, str]) -> None:
 
 
 def ensure_layout(ids: dict[str, str]) -> None:
+    """Assign each node to its own zone (node1..node3) and apply the next layout version."""
     cluster_status = status("garage1")
     assigned = {node["id"] for node in cluster_status["nodes"] if node.get("role")}
     missing = [(zone, host) for zone, host in NODES if ids[host] not in assigned]
@@ -107,6 +113,7 @@ def ensure_layout(ids: dict[str, str]) -> None:
             "1G",
             ids[host],
         )
+    # Garage requires monotonically incrementing layout versions when committing changes
     garage(
         "garage1",
         ids["garage1"],
@@ -118,6 +125,7 @@ def ensure_layout(ids: dict[str, str]) -> None:
 
 
 def ensure_bucket(ids: dict[str, str]) -> None:
+    """Create the media bucket if missing, retrying while the layout settles."""
     node = ids["garage1"]
     deadline = time.time() + 120
     while time.time() < deadline:
@@ -130,6 +138,7 @@ def ensure_bucket(ids: dict[str, str]) -> None:
 
 
 def ensure_key(ids: dict[str, str]) -> None:
+    """Import the configured S3 access/secret key pair if it is not registered yet."""
     node = ids["garage1"]
     deadline = time.time() + 120
     while time.time() < deadline:
@@ -153,6 +162,7 @@ def ensure_key(ids: dict[str, str]) -> None:
 
 
 def main() -> None:
+    """Run the full idempotent cluster bootstrap and grant read/write access on BUCKET."""
     statuses = wait_for_nodes()
     ids = {
         host: node_id(cluster_status, host)
@@ -160,6 +170,7 @@ def main() -> None:
     }
     print(f"Garage node IDs: {ids}")
 
+    # Ordem importa: ligar os nós primeiro antes de aplicar o layout.
     connect_members(ids)
     ensure_layout(ids)
     ensure_bucket(ids)

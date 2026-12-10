@@ -10,6 +10,7 @@ from loadgen.runner import LoadGenerator, RunConfig
 
 
 def _positive_int(value: str) -> int:
+    """Argparse type validator requiring an integer >= 1."""
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
@@ -17,6 +18,7 @@ def _positive_int(value: str) -> int:
 
 
 def _positive_float(value: str) -> float:
+    """Argparse type validator requiring a strictly positive float."""
     number = float(value)
     if number <= 0:
         raise argparse.ArgumentTypeError("must be greater than 0")
@@ -24,6 +26,7 @@ def _positive_float(value: str) -> float:
 
 
 def _ratio(value: str) -> float:
+    """Argparse type validator for probabilities/fractions in [0, 1]."""
     number = float(value)
     if not 0.0 <= number <= 1.0:
         raise argparse.ArgumentTypeError("must be between 0 and 1")
@@ -31,6 +34,7 @@ def _ratio(value: str) -> float:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI argument parser with environment-variable fallbacks."""
     parser = argparse.ArgumentParser(
         prog="loadgen",
         description="Create a study, join simulated phones and send entries for a fixed time.",
@@ -99,11 +103,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Parse CLI options, build RunConfig, and run the load generator."""
     parser = build_parser()
     arguments = parser.parse_args(argv)
 
     password = arguments.admin_password
     if arguments.admin_password_stdin:
+        # avoids leaking the admin password in `ps` output when scripted
         password = sys.stdin.readline().rstrip("\r\n")
     if not arguments.admin_email or not password:
         parser.error(

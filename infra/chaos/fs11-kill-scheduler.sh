@@ -16,6 +16,7 @@ ACTIVE=""
 STANDBY=""
 ACTIVE_DOWN=0
 
+# EXIT-trap cleanup: restart the killed scheduler replica on abort.
 restore() {
   if [ "$ACTIVE_DOWN" -eq 1 ] && [ -n "$ACTIVE" ]; then
     log "restoring $ACTIVE"
@@ -24,6 +25,7 @@ restore() {
   fi
 }
 
+# Query the leader_lease row directly via psycopg inside api1 (no guessing from logs).
 # Prints "<holder>|<expires_at > now()>" or "none|false".
 lease_state() {
   compose exec -T api1 python -c '
@@ -70,6 +72,7 @@ if [ "$held" != "true" ] || [ "$holder" = "none" ]; then
   exit 2
 fi
 
+# Map the holder prefix (<container>:<pid/host>) to active vs standby container names.
 case "$holder" in
   scheduler1:*) ACTIVE=scheduler1; STANDBY=scheduler2 ;;
   scheduler2:*) ACTIVE=scheduler2; STANDBY=scheduler1 ;;
@@ -132,6 +135,7 @@ else
   fail_check "the lease is not held by $STANDBY (got ${new_holder:-none})"
 fi
 [ "$active_back" -eq 0 ] && ok_check "$ACTIVE is running again" || fail_check "$ACTIVE did not start"
+# Helper for check below: confirm both scheduler replicas stay up after recovery.
 schedulers_running() {
   container_running scheduler1 && container_running scheduler2
 }

@@ -34,10 +34,12 @@ WORK_DIR=""
 ADB_BIN="${ADB:-adb}"
 ADB=()
 
+# Print CLI usage when arguments are missing or invalid.
 usage() {
   printf 'usage: bash %s <study_id> [--auto] [--delay <seconds>]\n' "$0" >&2
 }
 
+# EXIT-trap cleanup: re-enable emulator radios and drop the temp dir.
 restore() {
   if [ "$NETWORK_OFF" -eq 1 ]; then
     log "restoring the phone network"
@@ -115,6 +117,7 @@ if [ -z "$TOKEN" ]; then
   exit 2
 fi
 
+# Pick the single attached emulator/device unless ANDROID_SERIAL already specifies one.
 SERIAL="${ANDROID_SERIAL:-}"
 if [ -z "$SERIAL" ]; then
   devices="$("$ADB_BIN" devices | awk 'NR > 1 && $2 == "device" { print $1 }')"
@@ -138,6 +141,7 @@ if [ "$("${ADB[@]}" get-state 2>/dev/null | tr -d '\r')" != "device" ]; then
   exit 2
 fi
 
+# Snapshot existing entry IDs so we can diff out the 3 newly synced ones later.
 WORK_DIR="$(mktemp -d -t fieldnote-fs8-XXXXXX)"
 before_ids="$(entry_ids)" || {
   log "precondition failed: could not read the study's entries through $BASE"
@@ -182,6 +186,7 @@ NETWORK_OFF=0
 sleep 2
 
 # Wait for the app to flush its queue, then count the entries that arrived.
+# comm -13 prints lines unique to the second sorted file (new entry IDs only).
 deadline=$(( $(now_ms) + FLUSH_TIMEOUT * 1000 ))
 after_ids=""
 new_count=0

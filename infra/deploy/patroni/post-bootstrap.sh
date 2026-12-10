@@ -4,6 +4,7 @@
 # replication role itself after this script returns.
 set -eu
 
+# Stop immediately on SQL error; \gexec runs the generated DDL only when absent (não mexer nisto sem testar).
 psql "$1" -v ON_ERROR_STOP=1 \
     -v owner="$FIELDNOTE_DB_USER" \
     -v owner_password="$FIELDNOTE_DB_PASSWORD" \

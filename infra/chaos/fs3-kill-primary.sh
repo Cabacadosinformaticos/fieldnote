@@ -11,6 +11,7 @@
 
 SCENARIO="FS3 kill the database primary"
 
+# Identify whichever pg container currently holds the Patroni leader lock.
 OLD_LEADER="$(patroni_leader)" || {
   log "precondition failed: cannot read the Patroni leader"
   exit 2
@@ -39,6 +40,7 @@ log "state before:"
 patroni_print
 print_cluster_state
 
+# EXIT-trap callback so the killed primary gets its restart policy and process restored.
 OLD_STOPPED=0
 restore() {
   if [ "$OLD_STOPPED" -eq 1 ]; then
@@ -48,6 +50,7 @@ restore() {
   fi
 }
 
+# Crash-stop prevents Docker from restarting the primary before Patroni promotes the sync standby.
 log "injecting: SIGKILL $OLD_LEADER and keep it down until promotion"
 kill_ms="$(now_ms)"
 crash_stop "$OLD_LEADER"
@@ -56,6 +59,7 @@ OLD_STOPPED=1
 # Sample the gateways while waiting for the new leader. The /health route is
 # still a stub (it does not touch PostgreSQL), so these samples report what the
 # current implementation actually does, not the fault model's expected pause.
+# Poll Patroni until a replica takes over (espera um bocado, o Patroni precisa do TTL para promover).
 g1_fail=0
 g2_fail=0
 NEW_LEADER=""
@@ -98,6 +102,7 @@ log "restoring $OLD_LEADER"
 crash_start "$OLD_LEADER"
 OLD_STOPPED=0
 
+# Rejoin takes longer than promotion because Patroni may run pg_rewind on the old primary.
 if wait_until 180 2 patroni_ok 3; then
   rejoin_ms=$(( $(now_ms) - kill_ms ))
 else

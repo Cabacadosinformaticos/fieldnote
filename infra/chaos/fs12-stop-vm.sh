@@ -12,6 +12,7 @@
 # Usage: FIELDNOTE_TARGET=nodes bash infra/chaos/fs12-stop-vm.sh [node1|node2|node3]
 # Default: node1, the worst case (PostgreSQL leader, gateway 1, scheduler lease, backups).
 
+# Force nodes mode because this scenario powers off an entire Proxmox VM.
 export FIELDNOTE_TARGET=nodes
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
@@ -26,6 +27,7 @@ esac
 N="${TARGET_NODE#node}"
 VMID=$(( VMID_BASE + N ))
 
+# Wrapper to run Proxmox qm commands over SSH with passwordless sudo (hard power-off, no polite ACPI wait).
 qm() { ssh -o BatchMode=yes "$PROXMOX_SSH" sudo qm "$@"; }
 
 # Members that stay up.
@@ -50,6 +52,7 @@ OLD_SYNC="$(patroni_sync)"
 log "state before: leader ${OLD_LEADER}, sync standby ${OLD_SYNC}"
 print_cluster_state
 
+# EXIT-trap hook to power the VM back on if the script fails or is interrupted.
 VM_STOPPED=0
 restore() {
   if [ "$VM_STOPPED" -eq 1 ]; then
@@ -66,6 +69,7 @@ if [ "$N" != 3 ] && docker logs "scheduler$N" 2>&1 | grep "scheduler.lease" | ta
   log "scheduler$N holds the lease: it has to move to the other replica"
 fi
 
+# Check whether the surviving scheduler logged a fresh lease acquisition since t0.
 lease_acquired() {
   local s
   for s in scheduler1 scheduler2; do
@@ -75,6 +79,7 @@ lease_acquired() {
   return 1
 }
 
+# Backdate --since by 10 s for minor clock skew between laptop and VM.
 LEASE_SINCE="$(date -u -d '-10 seconds' +%Y-%m-%dT%H:%M:%SZ)"
 log "injecting: qm stop $VMID (power off)"
 t0="$(now_ms)"
@@ -137,6 +142,7 @@ for s in scheduler1 scheduler2; do
   log "  $s: $(docker logs --tail 2 "$s" 2>&1 | tr '\n' '|' | cut -c1-230)"
 done
 
+# Power the VM back on and time how long each cluster needs to converge back to 3/3.
 log "starting the VM again: qm start $VMID"
 t1="$(now_ms)"
 qm start "$VMID" >/dev/null

@@ -25,12 +25,14 @@ MINUTES="${FS5_MINUTES:-1}"
 RATE="${FS5_RATE:-12}"
 SEED="${FS5_SEED:-5}"
 
+# Unique per-run admin email and temp log so parallel or repeated runs do not collide.
 LOADGEN_ADMIN_EMAIL="${FIELDNOTE_LOADGEN_ADMIN_EMAIL:-loadgen-fs5-$(date +%s)-$$@fieldnote.test}"
 LOADGEN_ADMIN_PASSWORD="${FIELDNOTE_LOADGEN_ADMIN_PASSWORD:-LoadgenCluster!2026}"
 LOG_FILE="$(mktemp -t fieldnote-fs5-XXXXXX.log)"
 TARGET_DOWN=0
 LOADGEN_PID=""
 
+# EXIT-trap cleanup: stop the background loadgen, restart the killed node, remove temp log.
 restore() {
   if [ -n "$LOADGEN_PID" ] && kill -0 "$LOADGEN_PID" 2>/dev/null; then
     kill "$LOADGEN_PID" 2>/dev/null || true
@@ -45,10 +47,12 @@ restore() {
   rm -f "$LOG_FILE"
 }
 
+# Extract a single "key: value" metric from loadgen's summary output.
 summary_value() {
   sed -n "s/^$1: //p" "$LOG_FILE" | tail -n 1
 }
 
+# Re-emit loadgen's summary block indented under the scenario log.
 print_loadgen_summary() {
   grep -E '^(study|participants|attempts|sent|confirmed|retried|duplicates|losses|unexpected|media files|gateway switches|first switch|LOADGEN)(:| ) ' \
     "$LOG_FILE" | sed 's/^/  /'
@@ -101,6 +105,7 @@ log "starting the load generator ($PARTICIPANTS phones, $MINUTES min, rate $RATE
 ) >"$LOG_FILE" 2>&1 &
 LOADGEN_PID=$!
 
+# Wait until phones have finished onboarding before injecting the storage outage.
 loadgen_sending() {
   grep -q 'phones joined' "$LOG_FILE"
 }
@@ -109,6 +114,7 @@ if ! wait_until 180 1 loadgen_sending; then
   sed 's/^/    /' "$LOG_FILE"
   exit 1
 fi
+# Let a few uploads start hitting Garage before pulling the plug on one node.
 sleep 4
 
 log "injecting: docker kill $TARGET"
@@ -172,6 +178,7 @@ log "  losses: ${LOSSES:-?}, duplicates: ${DUPLICATES:-?}, unexpected: ${UNEXPEC
 log "  readable files: ${READABLE:-?}/${MEDIA_TOTAL:-?}"
 log "  gateway switches: ${SWITCHES:-?} (both gateways stayed up in this scenario)"
 
+# Used by check below: every uploaded photo must be downloadable at the end.
 media_ok() {
   [ -n "$MEDIA_TOTAL" ] && [ "${READABLE:-x}" = "$MEDIA_TOTAL" ]
 }

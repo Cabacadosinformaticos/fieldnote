@@ -35,6 +35,7 @@ fi
 log "state before:"
 print_cluster_state
 
+# EXIT-trap callback so the killed broker is always brought back.
 TARGET_STOPPED=0
 restore() {
   if [ "$TARGET_STOPPED" -eq 1 ]; then
@@ -49,6 +50,7 @@ kill_ms="$(now_ms)"
 crash_stop "$TARGET"
 TARGET_STOPPED=1
 
+# Wait for the remaining two brokers to drop the dead node without splitting.
 if wait_until 60 1 rabbit_ok 2 rabbitmq1 rabbitmq2 rabbitmq3; then
   quorum_ms=$(( $(now_ms) - kill_ms ))
 else
@@ -71,6 +73,7 @@ log "  events lost: not measured (no load generator and no event flow in this bl
 check "both gateways still answer HTTP 200" api_health "$GATEWAY1"
 check "gateway 2 still answers HTTP 200" api_health "$GATEWAY2"
 
+# Check that restarting the killed node heals the 3-node Erlang/RabbitMQ cluster.
 log "restoring $TARGET"
 crash_start "$TARGET"
 TARGET_STOPPED=0

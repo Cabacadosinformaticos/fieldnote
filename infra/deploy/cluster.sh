@@ -27,8 +27,10 @@ SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
 # LAN addresses of the three VMs, used to advertise the Swarm control plane.
 read -ra ADVERTISE <<<"${NODE_IPS:-192.168.1.26 192.168.1.27 192.168.1.28}"
 
+# Short timestamped section banner and node-lookup helpers.
 log() { printf '== %s\n' "$*"; }
 node_host() { printf '%s' "${HOSTS[$(($1 - 1))]}"; }
+# Run a shell command on node <1|2|3> in batch mode.
 run() { local n=$1; shift; ssh "${SSH_OPTS[@]}" "$(node_host "$n")" "$@"; }
 
 # Run the same remote command on the three nodes at once; fail if any of them fails.
@@ -44,8 +46,10 @@ parallel() {
     return "$failed"
 }
 
+# Fail early with exit 2 when a subcommand receives a bad node number.
 valid_node() { case "${1:-}" in 1 | 2 | 3) ;; *) echo "node must be 1, 2 or 3" >&2; exit 2 ;; esac; }
 
+# Push committed main via git bundle plus any uncommitted infra/tools edits via tar.
 cmd_sync() {
     log "shipping the repository (committed state plus uncommitted files under infra/ and tools/)"
     local bundle overlay
@@ -64,6 +68,7 @@ cmd_sync() {
             git fetch -q /tmp/fieldnote.bundle main:refs/remotes/laptop/main;
             git checkout -q -f -B main refs/remotes/laptop/main; rm -f /tmp/fieldnote.bundle"
         if [ -s "$overlay" ]; then
+            # Pipe tar directly over SSH so uncommitted edits land without rsync on the VMs.
             tar -C "$REPO_ROOT" -cf - -T "$overlay" | run "$n" "tar -C $REMOTE_REPO -xf -"
         fi
         run "$n" "chmod +x $REMOTE_DEPLOY/*.sh $REMOTE_REPO/infra/chaos/*.sh 2>/dev/null || true"
@@ -72,6 +77,7 @@ cmd_sync() {
     rm -f "$bundle" "$overlay"
 }
 
+# One-time VM setup: sync code, form Swarm overlay networks, generate/distribute .env and secrets.
 cmd_init() {
     local secrets_from="" public_url=""
     while [ "$#" -gt 0 ]; do
@@ -110,6 +116,7 @@ cmd_init() {
         docker network create -d overlay --attachable --subnet 172.31.0.0/16 fieldnote_edge >/dev/null"
     run 1 'docker node ls'
 
+    # umask 077 ensures generated secrets and copied .env are never world-readable.
     log "secrets: .env (generated once on node 1, then copied), api.env and backup_public.pem"
     run 1 "cd $REMOTE_DEPLOY && [ -f .env ] || {
         umask 077
@@ -130,6 +137,7 @@ cmd_init() {
         [ -z '$public_url' ] || echo 'FIELDNOTE_MEDIA_PUBLIC_ENDPOINT=$public_url' >> .env
         echo generated .env on node 1
     }"
+    # Stream .env via tar so file permissions survive without touching disk on the laptop.
     for n in 2 3; do
         run 1 "cd $REMOTE_DEPLOY && tar -cf - .env" | run "$n" "cd $REMOTE_DEPLOY && umask 077 && tar -xf -"
     done
@@ -154,6 +162,7 @@ cmd_init() {
     log "init done: run 'cluster.sh up'"
 }
 
+# Build images and bring up data services first, then apps (node 1 first to migrate DB).
 cmd_up() {
     log "building the images on the three VMs (parallel)"
     parallel 'n=${HOSTNAME##*n}; cd '"$REMOTE_DEPLOY"' && docker compose -f compose.node$n.yaml build -q' >/dev/null
@@ -169,6 +178,7 @@ cmd_up() {
     cmd_status
 }
 
+# Stop containers in reverse node order (3 -> 2 -> 1) so node 1's primary steps down last.
 cmd_stop() {
     log "stopping the containers of every node, in the reverse order (volumes stay)"
     local n
@@ -177,16 +187,19 @@ cmd_stop() {
     done
 }
 
+# Bring a single VM's Compose stack back up (infra + apps).
 cmd_start_node() {
     valid_node "${1:-}"
     run "$1" "cd $REMOTE_DEPLOY && ./start-node.sh $1 all"
 }
 
+# Gracefully stop all containers on one VM without touching its volumes.
 cmd_stop_node() {
     valid_node "${1:-}"
     run "$1" "cd $REMOTE_DEPLOY && docker compose -f compose.node$1.yaml stop -t 20"
 }
 
+# Print container health plus Patroni, RabbitMQ, and Garage cluster status.
 cmd_status() {
     local n
     for n in 1 2 3; do
@@ -212,6 +225,7 @@ cmd_status() {
 # Background tunnels: gateway 1 and 2, Mailpit, Patroni ports 5441-5443 (for seed.py) and Grafana.
 # Every local port is the node port plus 10000, so a stack running on the laptop (8090, 8026,
 # 5441...) never gets in the way. The loop reconnects, so a VM that restarts gets its tunnel back.
+# Keep one SSH port-forward alive per node, reconnecting automatically if a VM reboots.
 tunnel_loop() {
     local node=$1; shift
     while :; do
@@ -220,6 +234,8 @@ tunnel_loop() {
     done
 }
 
+# Spawn background tunnel loops for gateways, Mailpit, Postgres, and Grafana.
+# Cuidado com as portas: +10000 para não bater com o stack local.
 start_tunnels() {
     tunnel_loop 1 -L 18090:127.0.0.1:8090 -L 18026:127.0.0.1:8026 -L 15441:127.0.0.1:5441 &
     TUNNEL_PIDS+=($!)
@@ -230,9 +246,11 @@ start_tunnels() {
     sleep 3
 }
 
+# Kill all background SSH forwarders on exit.
 TUNNEL_PIDS=()
 stop_tunnels() { [ "${#TUNNEL_PIDS[@]}" -eq 0 ] || kill "${TUNNEL_PIDS[@]}" 2>/dev/null || true; }
 
+# Open tunnels and block until Ctrl+C so local tools (seed.py, chaos) can reach the cluster.
 cmd_tunnels() {
     trap stop_tunnels EXIT INT TERM
     start_tunnels
@@ -244,6 +262,7 @@ MSG
     wait
 }
 
+# Open temporary tunnels, probe both gateways, and run smoke.sh against node 1.
 cmd_smoke() {
     trap stop_tunnels EXIT INT TERM
     start_tunnels
@@ -257,6 +276,7 @@ cmd_smoke() {
     exit "$rc"
 }
 
+# Open an interactive shell or run a one-off command on node <1|2|3>.
 cmd_ssh() {
     valid_node "${1:-}"
     local n=$1
@@ -275,5 +295,6 @@ case "${1:-}" in
     smoke) cmd_smoke ;;
     tunnels) cmd_tunnels ;;
     ssh) shift; cmd_ssh "$@" ;;
+    # Reuse the header comment block as usage help when no valid subcommand matches.
     *) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

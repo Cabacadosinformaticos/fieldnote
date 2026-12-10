@@ -1,3 +1,4 @@
+# Grafana dashboard file provisioning for Fieldnote (dev and cluster).
 apiVersion: 1
 
 providers:
@@ -6,7 +7,9 @@ providers:
     folder: Fieldnote
     type: file
     disableDeletion: false
+    # Poll the mounted dashboards directory every 15s for edits without restarting Grafana.
     updateIntervalSeconds: 15
+    # Keep dashboards read-only in the UI so JSON files in git stay the source of truth.
     allowUiUpdates: false
     options:
       path: /var/lib/grafana/dashboards

@@ -11,6 +11,7 @@
 # backup does too (NFR-13): their rows and their objects under entries/<participant id>/ are
 # skipped.
 
+# Keep -e off so failed assertions still reach finish() and print the final verdict.
 set -uo pipefail
 
 CHAOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -33,19 +34,23 @@ PYTHON="$(command -v python || command -v python3 || true)"
 FAILED=0
 EXIT_CODE=0
 
+# Timestamped log helper matching lib.sh.
 log() {
   printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"
 }
 
+# Record a passing check.
 ok_check() {
   log "  ok    $*"
 }
 
+# Record a failing check and flag the overall run as failed.
 fail_check() {
   log "  FAIL  $*"
   FAILED=1
 }
 
+# Assert exact string equality between expected and actual counts.
 check_eq() {
   local description=$1 expected=$2 actual=$3
   if [ "$expected" = "$actual" ]; then
@@ -55,6 +60,7 @@ check_eq() {
   fi
 }
 
+# Print the final FS9 PASS/FAIL line and return exit status.
 finish() {
   if [ "$FAILED" -eq 0 ]; then
     printf 'FS9 PASS\n'
@@ -64,14 +70,17 @@ finish() {
   return 1
 }
 
+# Fatal setup/runtime error: mark failed, emit FS9 FAIL, and exit immediately.
 abort() {
   fail_check "$*"
   finish
   exit 1
 }
 
+# EXIT-trap cleanup: tear down the throwaway stack, drop the copied archive from the dev backup container, and wipe WORK_DIR (limpar a tralha toda no fim).
 cleanup() {
   local rc=$?
+  # Clear traps first so an error inside down/rm cannot re-enter cleanup.
   trap - EXIT INT TERM
   if [ -f "$WORK_DIR/compose.yaml" ]; then
     ( cd "$WORK_DIR" && docker compose -p "$PROJECT" -f compose.yaml down -v --remove-orphans ) \
@@ -83,14 +92,17 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# Run docker compose against the live dev stack.
 compose_dev() {
   docker compose -f "$COMPOSE_FILE" "$@"
 }
 
+# Run docker compose inside WORK_DIR for the isolated throwaway restore stack.
 compose_fs9() {
   ( cd "$WORK_DIR" && docker compose -p "$PROJECT" -f compose.yaml "$@" )
 }
 
+# Turn JSON output from `python -m backup stats` into shell assignments for eval.
 parse_source_stats() {
   printf '%s' "$1" | "$PYTHON" -c 'import json, sys
 stats = json.load(sys.stdin)
@@ -115,6 +127,7 @@ if ! docker compose -f "$COMPOSE_FILE" ps --status running >/dev/null 2>&1; then
   abort "the dev Compose project is not running"
 fi
 
+# Generate a dev key if missing; saves us when someone forgets to create one before running fs9.
 if [ ! -s "$KEY_FILE" ]; then
   mkdir -p "$(dirname "$KEY_FILE")"
   head -c 32 /dev/urandom > "$KEY_FILE"
@@ -187,6 +200,7 @@ cp "$KEY_FILE" "$WORK_DIR/backup.key"
 cp "$GARAGE_CONFIG" "$WORK_DIR/garage.toml"
 cp "$REPO_ROOT/infra/deploy/garage/init.sh" "$WORK_DIR/init.sh"
 
+# Reuse the dev stack's Garage credentials and S3 keys so the throwaway Garage matches.
 garage_container="$(compose_dev ps -q garage 2>/dev/null)"
 if [ -z "$garage_container" ]; then
   abort "cannot find the running dev Garage container"
@@ -203,6 +217,7 @@ for value in RPC_SECRET ADMIN_TOKEN S3_ACCESS_KEY S3_SECRET_KEY; do
   fi
 done
 
+# Write a self-contained Compose file on separate host ports so it never clashes with dev.
 cat > "$WORK_DIR/compose.yaml" <<EOF
 name: $PROJECT
 
@@ -340,6 +355,7 @@ check_eq "restored stats entries match the restore output" "$restored_entries" "
 check_eq "restored stats media records match the restore output" "$restored_media" "$restored_stats_media"
 check_eq "restored stats bucket objects match the restore output" "$restored_bucket" "$restored_stats_bucket"
 
+# Verify in SQL that pending-erasure participants were excluded from the archive.
 if [ -n "$SOURCE_PENDING" ]; then
   pending_array="$(printf '%s' "$SOURCE_PENDING" | sed "s/,/','/g")"
   query="SELECT count(*) FROM participant WHERE id = ANY(ARRAY['$pending_array']::uuid[])"

@@ -32,6 +32,7 @@ class RetryableError(RuntimeError):
 
 
 def normalise_base(value: str) -> str:
+    """Strip trailing slashes and force IPv4 loopback on localhost URLs."""
     cleaned = value.strip().rstrip("/")
     # IPv6 first on the Windows host reaches nothing because Docker publishes IPv4 only.
     if "//localhost" in cleaned:
@@ -40,6 +41,7 @@ def normalise_base(value: str) -> str:
 
 
 def body_json(response: httpx.Response) -> Any:
+    """Safely parse response JSON, returning None for non-JSON error pages (e.g. Traefik 502)."""
     try:
         return response.json()
     except ValueError:
@@ -47,6 +49,7 @@ def body_json(response: httpx.Response) -> Any:
 
 
 def error_code(response: httpx.Response) -> str | None:
+    """Extract the API's `error.code` string when present."""
     payload = body_json(response)
     error = payload.get("error") if isinstance(payload, dict) else None
     return error.get("code") if isinstance(error, dict) else None
@@ -63,6 +66,8 @@ def checked(response: httpx.Response, expected: tuple[int, ...], method: str, ur
 
 
 class GatewayClient:
+    """Thread-safe HTTP client with sticky failover from primary to secondary gateway."""
+
     def __init__(self, base: str, second_base: str | None, timeout: float) -> None:
         self._bases = [normalise_base(base)]
         if second_base:
@@ -73,20 +78,24 @@ class GatewayClient:
         self._lock = threading.Lock()
         self._client = httpx.Client(
             timeout=httpx.Timeout(timeout, connect=min(timeout, 10.0)),
+            # never follow redirects silently (e.g. a broken auth redirect)
             follow_redirects=False,
         )
         self.switches = 0
         self.first_switch_ms: float | None = None
 
     def close(self) -> None:
+        """Close the shared httpx connection pool."""
         self._client.close()
 
     @property
     def base_url(self) -> str:
+        """Currently active gateway base URL."""
         with self._lock:
             return self._bases[self._active]
 
     def api(self, path: str) -> str:
+        """Build a full `/api/v1/...` URL against the active gateway."""
         return f"{self.base_url}{API_ROOT}{path}"
 
     def media_target(self, signed_url: str) -> tuple[str, str]:
@@ -115,6 +124,7 @@ class GatewayClient:
         content: bytes | None = None,
         headers: dict[str, str] | None = None,
     ) -> httpx.Response:
+        """Send one request and promote the fallback gateway on transport error or 5xx."""
         request_headers = dict(headers or {})
         if token is not None:
             request_headers["Authorization"] = f"{scheme} {token}"
@@ -134,7 +144,9 @@ class GatewayClient:
         return response
 
     def _failover(self, started: float) -> None:
+        """Advance to the fallback gateway once (sticky: all worker threads switch together)."""
         with self._lock:
+            # não voltar para trás mesmo que o gateway primário recupere a meio
             if self._active + 1 >= len(self._bases):
                 return
             self._active += 1

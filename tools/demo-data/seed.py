@@ -110,26 +110,33 @@ except ZoneInfoNotFoundError:
 
 
 def _last_sunday(year: int, month: int) -> date:
+    """Return the last Sunday of ``month`` in ``year`` (EU DST boundary)."""
     last = date(year, month, calendar.monthrange(year, month)[1])
+    # isoweekday() is 7 for Sunday -> % 7 == 0, Mon..Sat subtract 1..6 days
     return last - timedelta(days=last.isoweekday() % 7)
 
 
 def _is_dst(local_date: date) -> bool:
+    """True during Portuguese summer time (WEST, UTC+1)."""
+    # careful: Lisbon changes offset on the last Sunday of March and October
     return _last_sunday(local_date.year, 3) <= local_date < _last_sunday(local_date.year, 10)
 
 
 def _lisbon_tz(local_date: date) -> timezone | ZoneInfo:
+    """Return Europe/Lisbon ZoneInfo or a fixed-offset fallback if tzdata is missing."""
     if _LISBON is not None:
         return _LISBON
     return timezone(timedelta(hours=1 if _is_dst(local_date) else 0))
 
 
 def _now_lisbon() -> datetime:
+    """Current wall-clock time in Europe/Lisbon (handles DST transition days without tzdata)."""
     if _LISBON is not None:
         return datetime.now(_LISBON)
     now_utc = datetime.now(UTC)
     offset = 1 if _is_dst(now_utc.date()) else 0
     local_date = (now_utc + timedelta(hours=offset)).date()
+    # re-check once in case adding the offset crossed midnight into/out of DST
     if _is_dst(local_date) != bool(offset):
         offset = 1 - offset
     return now_utc.astimezone(timezone(timedelta(hours=offset)))
@@ -490,6 +497,8 @@ class SeedError(RuntimeError):
 
 
 class ApiError(SeedError):
+    """HTTP 4xx/5xx or malformed JSON returned by the Fieldnote API."""
+
     def __init__(self, method: str, path: str, status: int, body: str) -> None:
         super().__init__(f"{method} {path} answered HTTP {status}: {body}")
         self.status = status
@@ -497,6 +506,7 @@ class ApiError(SeedError):
 
 
 def _normalise_base_url(value: str) -> str:
+    """Force IPv4 loopback so Windows doesn't stall trying IPv6 ::1 against Docker."""
     cleaned = value.strip().rstrip("/")
     if "//localhost" in cleaned:
         cleaned = cleaned.replace("//localhost", "//127.0.0.1")
@@ -504,6 +514,7 @@ def _normalise_base_url(value: str) -> str:
 
 
 def _repo_root() -> Path:
+    """Resolve the repository root (two levels above tools/demo-data/seed.py)."""
     return Path(__file__).resolve().parents[2]
 
 
@@ -558,6 +569,7 @@ class Api:
         self.totp_secret: str | None = None
 
     def close(self) -> None:
+        """Close the underlying httpx connection pool."""
         self.client.close()
 
     # Raw helpers -----------------------------------------------------------------------------
@@ -571,12 +583,14 @@ class Api:
         scheme: str = "Bearer",
         **kwargs: Any,
     ) -> httpx.Response:
+        """Issue one HTTP request under API_ROOT with an optional Authorization header."""
         headers = dict(kwargs.pop("headers", {}))
         if token is not None:
             headers["Authorization"] = f"{scheme} {token}"
         return self.client.request(method, f"{API_ROOT}{path}", headers=headers, **kwargs)
 
     def _checked(self, method: str, path: str, response: httpx.Response) -> Any:
+        """Decode JSON or raise ApiError on non-2xx responses (204 returns None)."""
         if response.status_code == 204:
             return None
         try:
@@ -590,6 +604,7 @@ class Api:
     # Administrator ---------------------------------------------------------------------------
 
     def login_admin(self) -> str:
+        """Authenticate the administrator, enrolling and confirming TOTP on first login."""
         if not self.admin_email or not self.admin_password:
             raise SeedError("The administrator credentials are not set.")
         response = self._raw(
@@ -639,6 +654,7 @@ class Api:
         elif code != "totp_required":
             raise ApiError("POST", "/auth/login", response.status_code, response.text)
 
+        # Retry across a TOTP step boundary in case the 30s window rolled mid-request
         last: httpx.Response | None = None
         for attempt in range(4):
             totp_code = self._totp_code()
@@ -661,6 +677,7 @@ class Api:
         raise ApiError("POST", "/auth/login", last.status_code, last.text)
 
     def _totp_code(self) -> str:
+        """Generate a 6-digit TOTP code using the container's own security helper."""
         if self.totp_secret is not None:
             return _totp_for_secret(self.totp_secret, self.target)
         assert self.admin_email is not None
@@ -669,6 +686,7 @@ class Api:
     def admin(
         self, method: str, path: str, *, expected: tuple[int, ...] = (200,), **kwargs: Any
     ) -> Any:
+        """Call an admin/researcher endpoint, refreshing the token once if it expired."""
         if self.admin_token is None:
             self.login_admin()
         response = self._raw(method, path, token=self.admin_token, **kwargs)
@@ -682,11 +700,13 @@ class Api:
     # Researcher ------------------------------------------------------------------------------
 
     def login_user(self, email: str, password: str) -> str:
+        """Sign in as a researcher and return the bearer access token."""
         response = self._raw("POST", "/auth/login", json={"email": email, "password": password})
         payload = self._checked("POST", "/auth/login", response)
         return payload["access_token"]
 
     def change_password(self, token: str, current: str, new: str) -> None:
+        """Change a logged-in researcher's password."""
         response = self._raw(
             "POST",
             "/auth/password/change",
@@ -696,6 +716,7 @@ class Api:
         self._checked("POST", "/auth/password/change", response)
 
     def reset_password(self, token: str, new: str) -> None:
+        """Confirm a single-use password/onboarding link from Mailpit."""
         response = self._raw(
             "POST",
             "/auth/password-reset/confirm",
@@ -714,6 +735,7 @@ class Api:
         expected: tuple[int, ...] = (200,),
         **kwargs: Any,
     ) -> Any:
+        """Call a mobile-device endpoint authenticated with a `Device` token."""
         response = self._raw(method, path, token=token, scheme="Device", **kwargs)
         if response.status_code not in expected:
             raise ApiError(method, path, response.status_code, response.text)
@@ -722,6 +744,7 @@ class Api:
     def public(
         self, method: str, path: str, *, expected: tuple[int, ...] = (200,), **kwargs: Any
     ) -> Any:
+        """Call an unauthenticated public endpoint (e.g. invitation lookup/accept)."""
         response = self._raw(method, path, **kwargs)
         if response.status_code not in expected:
             raise ApiError(method, path, response.status_code, response.text)
@@ -729,6 +752,7 @@ class Api:
 
 
 def _error_code(response: httpx.Response) -> str | None:
+    """Extract the machine-readable `error.code` string from an API error body."""
     try:
         payload = response.json()
     except ValueError:
@@ -738,6 +762,7 @@ def _error_code(response: httpx.Response) -> str | None:
 
 
 def _compose_file(target: str) -> Path:
+    """Locate the Compose file for `dev` or `cluster`."""
     relative = COMPOSE_FILES[target]
     path = _repo_root() / relative
     if not path.is_file():
@@ -746,6 +771,7 @@ def _compose_file(target: str) -> Path:
 
 
 def _compose_exec(python_code: str, *arguments: str, target: str, service: str) -> str:
+    """Run a Python snippet inside `service` locally or via SSH (nodes target) and return its last stdout line."""
     if target == "nodes":
         # Containers live on the node VM; the remote shell re-parses the command line, so quote it.
         remote = shlex.join(["docker", "exec", service, "python", "-c", python_code, *arguments])
@@ -780,6 +806,7 @@ def _compose_exec(python_code: str, *arguments: str, target: str, service: str) 
 
 
 def _totp_for_secret(secret: str, target: str) -> str:
+    """Compute the current TOTP code for a freshly enrolled secret inside the API container."""
     return _compose_exec(
         "import sys; from app.security import totp; print(totp.generate_code(sys.argv[1]))",
         secret,
@@ -789,6 +816,7 @@ def _totp_for_secret(secret: str, target: str) -> str:
 
 
 def _totp_for_account(email: str, target: str) -> str:
+    """Generate a TOTP code for an already-enrolled admin by reading its stored secret."""
     # The administrator is already enrolled, so the secret is read from its row and the code is
     # generated by the API's own helper. Nothing is written.
     return _compose_exec(
@@ -810,12 +838,14 @@ def _totp_for_account(email: str, target: str) -> str:
 
 
 def _find_study(api: Api) -> dict[str, Any] | None:
+    """Return the main demo study if it already exists, making seeding idempotent."""
     studies = api.admin("GET", "/admin/studies")
     matches = [study for study in studies if study.get("title") == STUDY_TITLE]
     return matches[0] if matches else None
 
 
 def _print_existing(api: Api, study: dict[str, Any], dashboard_url: str) -> None:
+    """Summarise an already-seeded demo study without modifying any data."""
     participants = api.admin("GET", f"/studies/{study['id']}/participants")
     statuses = Counter(item["status"] for item in participants)
     unused = sum(
@@ -840,6 +870,7 @@ def _print_existing(api: Api, study: dict[str, Any], dashboard_url: str) -> None
 
 
 def _account_passwords(api: Api, mailpit_url: str) -> dict[str, str]:
+    """Ensure the three demo researchers exist and return any newly set passwords."""
     accounts = api.admin("GET", "/admin/accounts")
     by_email = {account["email"]: account for account in accounts}
     passwords: dict[str, str] = {}
@@ -889,6 +920,7 @@ def _create_study(
     *,
     consent_text: str | None = None,
 ) -> str:
+    """Create a study, assign its researcher team, and remove the seeding admin from members."""
     payload: dict[str, Any] = {
         "title": title,
         "description": description,
@@ -918,6 +950,7 @@ def _create_study(
 
 
 def _create_questions(api: Api, study_id: str) -> list[dict[str, Any]]:
+    """Create the study's intake questionnaire items."""
     created = []
     for question in QUESTIONS:
         created.append(
@@ -938,6 +971,7 @@ def _create_activities(
     *,
     free_entry_limit: int = SEED_FREE_ENTRY_LIMIT,
 ) -> dict[str, str]:
+    """Create activities with a temporarily raised free-entry cap so backfilling succeeds."""
     ids: dict[str, str] = {}
     for activity in activities:
         payload = {key: value for key, value in activity.items() if key != "key"}
@@ -959,6 +993,7 @@ def _restore_free_entry_limits(
     activity_ids: dict[str, str],
     activities: tuple[dict[str, Any], ...] = ACTIVITIES,
 ) -> None:
+    """Restore each activity's intended daily free-entry cap after backfilling."""
     for activity in activities:
         if not activity["allow_free_entries"]:
             continue
@@ -970,12 +1005,15 @@ def _restore_free_entry_limits(
 
 
 def _study_dates(end_in_days: int) -> tuple[date, date]:
+    """Compute the demo study's start/end dates anchored to today in Lisbon."""
     today = _now_lisbon().date()
     return today - timedelta(days=DEMO_DAYS_BEFORE_TODAY), today + timedelta(days=end_in_days)
 
 
 @dataclass
 class Participant:
+    """In-memory handle for a joined simulated participant during seeding."""
+
     id: str
     alias: str
     token: str
@@ -1019,6 +1057,7 @@ class PlannedPrompt:
 
 
 def _answers(rng: random.Random, questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Generate plausible intake questionnaire answers for a participant."""
     answers: list[dict[str, Any]] = []
     for question in questions:
         kind = question["kind"]
@@ -1043,6 +1082,7 @@ def _answers(rng: random.Random, questions: list[dict[str, Any]]) -> list[dict[s
 
 
 def _personal_code(api: Api, study_id: str, index: int) -> dict[str, Any]:
+    """Register one participant row and issue its personal invite code."""
     alias = f"P-{index + 1:02d}"
     name, email = FAKE_IDENTITIES[index % len(FAKE_IDENTITIES)]
     return api.admin(
@@ -1060,6 +1100,7 @@ def _join(
     answers: list[dict[str, Any]],
     rng: random.Random,
 ) -> dict[str, Any]:
+    """Simulate the mobile app's invitation lookup + consent acceptance flow."""
     lookup = api.public(
         "POST",
         "/participation/invitations/lookup",
@@ -1090,6 +1131,7 @@ def _join(
 
 
 def _set_availability(api: Api, participant: Participant) -> None:
+    """Push the participant's recurring weekly availability window."""
     start, end, weekdays = participant.availability
     api.device(
         "PUT",
@@ -1114,6 +1156,7 @@ def _join_participants(
     questions: list[dict[str, Any]],
     rng: random.Random,
 ) -> list[Participant]:
+    """Onboard participants, assign response-rate profiles, and set availability."""
     joined: list[Participant] = []
     for index, (record, code, spec_index) in enumerate(created):
         answers = _answers(rng, questions)
@@ -1133,6 +1176,7 @@ def _join_participants(
 
 
 def _profile_for(index: int) -> float:
+    """Assign adherence rate; most participants answer ~90%, a few drop to 62%/35%."""
     # Most participants answer almost everything; a few answer much less.
     return (0.90, 0.90, 0.90, 0.90, 0.90, 0.62, 0.35)[index % 7]
 
@@ -1147,6 +1191,7 @@ def _create_study_code(
     max_per_hour: int,
     requires_approval: bool,
 ) -> dict[str, Any]:
+    """Create a study-wide invite code (e.g. for a physical poster)."""
     return api.admin(
         "POST",
         f"/studies/{study_id}/invite-codes",
@@ -1165,6 +1210,7 @@ def _create_study_code(
 def _declined_participant(
     api: Api, study_id: str, questions: list[dict[str, Any]], rng: random.Random, ends_on: str
 ) -> str:
+    """Create a poster code, submit one join request, and decline it for dashboard variety."""
     code = _create_study_code(
         api,
         study_id,
@@ -1201,6 +1247,7 @@ def _pick_time(
     activity: dict[str, Any],
     now_local: datetime,
 ) -> datetime | None:
+    """Pick a random timestamp inside the overlap of participant availability and activity window."""
     start, end, weekdays = availability
     if local_date.isoweekday() not in weekdays:
         return None
@@ -1209,6 +1256,7 @@ def _pick_time(
     low = max(start, window_start)
     high = min(end, window_end)
     if local_date == now_local.date():
+        # keep today's entries strictly in the past (at least 10 min before now)
         high = min(high, now_local.hour * 60 + now_local.minute - 10)
     if high - low < 20:
         return None
@@ -1219,15 +1267,19 @@ def _pick_time(
 
 
 def _minutes(value: str) -> int:
+    """Convert HH:MM:SS into minutes since midnight."""
     hours, minutes, _seconds = (int(part) for part in value.split(":"))
     return hours * 60 + minutes
 
 
 def _sha256(payload: bytes) -> str:
+    """Return hex SHA-256 digest required by the API entry/media integrity checks."""
     return hashlib.sha256(payload).hexdigest()
 
 
 def _garden_photo(rng: random.Random) -> bytes:
+    """Render a synthetic 800x600 park scene JPEG with Pillow (sky, pond, trees, bench)."""
+    # yes, it's procedural clip-art, looks surprisingly decent in the gallery though
     width, height = 800, 600
     image = Image.new("RGB", (width, height), (220, 235, 250))
     draw = ImageDraw.Draw(image)
@@ -1326,6 +1378,7 @@ def _garden_photo(rng: random.Random) -> bytes:
 
 
 def _upload_photo(api: Api, participant: Participant, entry_id: str, payload: bytes) -> str:
+    """Request a presigned S3 upload URL and PUT the JPEG bytes to Garage."""
     digest = _sha256(payload)
     upload = api.device(
         "POST",
@@ -1370,6 +1423,7 @@ def _submit_photo(
     rng: random.Random,
     index: int,
 ) -> None:
+    """Upload a synthetic garden photo and submit its entry around Jardim da Estrela coords."""
     entry_id = str(uuid.uuid4())
     payload = _garden_photo(random.Random(f"{index}-{rng.getrandbits(32)}"))
     media_id = _upload_photo(api, participant, entry_id, payload)
@@ -1399,6 +1453,7 @@ def _submit_text(
     rng: random.Random,
     texts: tuple[str, ...] = TEXTS,
 ) -> None:
+    """Submit a Portuguese diary text entry."""
     body = rng.choice(texts)
     api.device(
         "POST",
@@ -1423,6 +1478,7 @@ def _submit_scale(
     rng: random.Random,
     options: dict[str, Any] | None = None,
 ) -> None:
+    """Submit a weighted 1..5 mood/fatigue scale entry including the shown labels snapshot."""
     value = rng.choices(range(1, 6), weights=SCALE_WEIGHTS, k=1)[0]
     shown = (
         dict(options)
@@ -1461,6 +1517,7 @@ def _submit_for_activity(
     index: int,
     texts: tuple[str, ...] = TEXTS,
 ) -> None:
+    """Dispatch an entry submission matching the activity's supported entry types."""
     entry_types = activity["entry_types"]
     if "photo" in entry_types:
         _submit_photo(api, participant, activity_id, recorded_at, rng, index)
@@ -1484,6 +1541,7 @@ def _seed_entries(
     activities: tuple[dict[str, Any], ...] = ACTIVITIES,
     texts: tuple[str, ...] = TEXTS,
 ) -> None:
+    """Backfill entries across all days of the study according to each participant's adherence."""
     now_local = _now_lisbon()
     days = (last_day - first_day).days + 1
     for index, participant in enumerate(participants):
@@ -1515,6 +1573,7 @@ def _seed_entries(
 
 
 def _list_entries(api: Api, study_id: str) -> list[dict[str, Any]]:
+    """Fetch all study entries by walking cursor pagination."""
     items: list[dict[str, Any]] = []
     cursor: str | None = None
     while True:
@@ -1529,6 +1588,7 @@ def _list_entries(api: Api, study_id: str) -> list[dict[str, Any]]:
 
 
 def _wait_for_media(api: Api, study_id: str, timeout: int = 600) -> list[dict[str, Any]]:
+    """Poll until media-worker has processed every uploaded image or raised on failure."""
     deadline = clock.monotonic() + timeout
     last_report = 0.0
     while True:
@@ -1557,6 +1617,7 @@ def _wait_for_media(api: Api, study_id: str, timeout: int = 600) -> list[dict[st
 def _finish_participants(
     api: Api, study_id: str, joined: list[Participant]
 ) -> tuple[Participant | None, Participant | None]:
+    """Leave one participant withdrawn and one removed so all dashboard states appear."""
     if len(joined) < 2:
         return None, None
     withdrawn = joined[-1]
@@ -1579,6 +1640,7 @@ def _print_summary(
     passwords: dict[str, str],
     dashboard_url: str,
 ) -> None:
+    """Print study counts and researcher credentials to stdout at the end of a seed run."""
     participants = api.admin("GET", f"/studies/{study_id}/participants")
     statuses = Counter(item["status"] for item in participants)
     unused = sum(
@@ -1634,10 +1696,12 @@ class HistoryContext:
 
 
 def _time_minutes(value: time) -> int:
+    """Convert a datetime.time to minutes since midnight."""
     return value.hour * 60 + value.minute
 
 
 def _study_timezone(name: str, day: date) -> tzinfo:
+    """Resolve the study's IANA timezone, falling back on Windows when tzdata is absent."""
     try:
         return ZoneInfo(name)
     except ZoneInfoNotFoundError:
@@ -1647,6 +1711,7 @@ def _study_timezone(name: str, day: date) -> tzinfo:
 
 
 def _database_url(target: str) -> str:
+    """Read and validate SEED_DATABASE_URL so history/reset can never hit a non-local DB."""
     value = os.environ.get(DATABASE_URL_VARIABLE, "").strip()
     if not value:
         raise SeedError(
@@ -1654,6 +1719,7 @@ def _database_url(target: str) -> str:
             "postgresql://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
         )
     if value.startswith("postgresql+psycopg://"):
+        # psycopg.connect expects plain postgresql://, not SQLAlchemy's driver prefix
         value = "postgresql://" + value.removeprefix("postgresql+psycopg://")
     if target in ("cluster", "nodes"):
         return _cluster_database_url(
@@ -1669,6 +1735,7 @@ def _database_url(target: str) -> str:
 
 
 def _cluster_database_url(value: str, ports: frozenset[int]) -> str:
+    """Verify multi-host URL only targets loopback Patroni ports with read-write routing."""
     netloc = urlsplit(value).netloc.rsplit("@", 1)[-1]
     hosts = [item for item in netloc.split(",") if item]
     if not hosts:
@@ -1704,6 +1771,7 @@ def _database_label(url: str) -> str:
 
 
 def _load_history(connection: psycopg.Connection, title: str = STUDY_TITLE) -> HistoryContext:
+    """Load study rules, participants, availability, free entries, and existing prompts for backfill."""
     study = connection.execute(
         "SELECT id, starts_on, ends_on, timezone, max_prompts_per_day, max_prompts_per_slot "
         "FROM study WHERE title = %s ORDER BY starts_on, id LIMIT 1",
@@ -1828,6 +1896,8 @@ def _slot_domain(
     any_time: bool,
     weekday: int,
 ) -> list[int]:
+    """Return sorted 15-minute slot indices falling inside both activity and availability windows."""
+    # ceil start, floor end so every slot sits strictly inside [start, end)
     first = (activity.window_start + HISTORY_SLOT_MINUTES - 1) // HISTORY_SLOT_MINUTES
     last = (activity.window_end - 1) // HISTORY_SLOT_MINUTES
     if last < first:
@@ -1851,6 +1921,7 @@ def _slot_domain(
 
 
 def _slot_fits(slot: int, activity: ActivityRule, used: list[tuple[int, int]]) -> bool:
+    """Check minimum-gap constraint against prompts already placed for this participant today."""
     return all(
         abs(slot - other) * HISTORY_SLOT_MINUTES >= max(activity.min_gap_minutes, gap)
         for other, gap in used
@@ -1858,6 +1929,7 @@ def _slot_fits(slot: int, activity: ActivityRule, used: list[tuple[int, int]]) -
 
 
 def _entry_slot(recorded_at: datetime, zone: tzinfo) -> int:
+    """Map an entry timestamp to its 15-minute slot index in local time."""
     local = recorded_at.astimezone(zone)
     return (local.hour * 60 + local.minute) // HISTORY_SLOT_MINUTES
 
@@ -1891,6 +1963,7 @@ def _plan_day(
     rngs: dict[uuid.UUID, random.Random],
     slot_usage: dict[tuple[date, int], int],
 ) -> list[PlannedPrompt]:
+    """Synthesize answered, expired, and unplanned prompts for one past day."""
     zone = _study_timezone(context.timezone_name, day)
     domains: dict[uuid.UUID, dict[uuid.UUID, list[int]]] = {}
     used: dict[uuid.UUID, list[tuple[int, int]]] = {}
@@ -1982,6 +2055,7 @@ def _plan_day(
 
 
 def _write_history(connection: psycopg.Connection, seed: int, title: str = STUDY_TITLE) -> None:
+    """Insert past prompts into Postgres, link entries, and backdate consent/received_at times."""
     context = _load_history(connection, title)
     slot_usage: dict[tuple[date, int], int] = Counter(context.existing_slots)
     plans: list[PlannedPrompt] = []
@@ -2134,6 +2208,7 @@ def _write_history(connection: psycopg.Connection, seed: int, title: str = STUDY
 
 
 def _study_exists(connection: psycopg.Connection, title: str) -> bool:
+    """Check whether a study with the given title exists in the database."""
     row = connection.execute("SELECT 1 FROM study WHERE title = %s LIMIT 1", (title,)).fetchone()
     return row is not None
 
@@ -2141,6 +2216,7 @@ def _study_exists(connection: psycopg.Connection, title: str) -> bool:
 def _run_history(
     seed: int, target: str, titles: tuple[str, ...] = (STUDY_TITLE, STUDY_B_TITLE)
 ) -> int:
+    """Execute the `history` subcommand across the main and finished demo studies."""
     url = _database_url(target)
     label = _database_label(url)
     print(f"Writing past prompts directly to the {DATABASE_WORDS[target]} database at {label}")
@@ -2159,6 +2235,7 @@ def _run_history(
 
 
 def _dev_logins_path(override: str | None) -> Path:
+    """Return the untracked .local/dev-logins.md path (or user override)."""
     if override:
         return Path(override).expanduser()
     if DEV_LOGINS_RELATIVE_PATH.parts[0] != ".local":
@@ -2167,6 +2244,7 @@ def _dev_logins_path(override: str | None) -> Path:
 
 
 def _previous_logins(path: Path) -> dict[str, str]:
+    """Parse previously recorded researcher passwords from dev-logins.md if it exists."""
     if not path.is_file():
         return {}
     passwords: dict[str, str] = {}
@@ -2203,6 +2281,7 @@ def _write_dev_logins(passwords: dict[str, str], admin_email: str, path: Path) -
 
 
 def _delete_studies(confirmed: bool, target: str) -> None:
+    """Delete all studies from the target DB when `reset --yes` is confirmed."""
     url = _database_url(target)
     label = _database_label(url)
     print(f"Looking for studies in the {DATABASE_WORDS[target]} database at {label}")
@@ -2228,6 +2307,7 @@ def _delete_studies(confirmed: bool, target: str) -> None:
 
 def _clean_audit_log(confirmed: bool, target: str) -> None:
     """Delete the audit log of the demonstration and leave one row saying it was cleared."""
+    # dá jeito limpar o audit log antes da demo para ter menos ruído
     if not confirmed:
         raise SeedError("Refusing to clear the audit log: pass --yes to confirm.")
     url = _database_url(target)
@@ -2239,6 +2319,7 @@ def _clean_audit_log(confirmed: bool, target: str) -> None:
             removed = connection.execute("SELECT count(*) AS count FROM audit_log").fetchone()[
                 "count"
             ]
+            # Only table owners/superusers have TRUNCATE; fall back to DELETE for regular roles
             can_truncate = connection.execute(
                 "SELECT has_table_privilege(current_user, 'audit_log', 'TRUNCATE') AS allowed"
             ).fetchone()["allowed"]
@@ -2385,6 +2466,7 @@ def _print_studies(statuses: dict[str, str], poster_code: str | None) -> None:
 
 
 def _run_seed(arguments: argparse.Namespace, password: str, dashboard_url: str) -> int:
+    """Run the idempotent `seed` step through the public HTTP API."""
     api = Api(arguments.base_url, arguments.target)
     api.admin_email = arguments.admin_email.strip().lower()
     api.admin_password = password
@@ -2456,6 +2538,7 @@ def _run_seed(arguments: argparse.Namespace, password: str, dashboard_url: str) 
 
 
 def _run_reset(arguments: argparse.Namespace, password: str, dashboard_url: str) -> int:
+    """Wipe previous demo studies, re-seed, backfill past prompts, and trigger today's plan."""
     _delete_studies(arguments.yes, arguments.target)
     if arguments.clean_audit:
         _clean_audit_log(arguments.yes, arguments.target)
@@ -2469,6 +2552,7 @@ def _run_reset(arguments: argparse.Namespace, password: str, dashboard_url: str)
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for seed, history, and reset subcommands."""
     parser = argparse.ArgumentParser(
         description="Fill a running Fieldnote stack with the demonstration study."
     )

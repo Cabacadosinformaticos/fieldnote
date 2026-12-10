@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check a backup's format header without importing the backup service."""
+"""Check a backup's format header without importing the backup service.
+
+Used by pull-backups.sh (and manually during recovery) so offsite hosts only
+need Python's stdlib to verify downloaded .fnb archives.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +22,7 @@ def inspect(path: Path) -> str:
     with path.open("rb") as archive:
         magic = archive.read(len(MAGIC_V2))
         if magic == MAGIC_V1:
+            # v1 archives used the single raw backup key directly without a key id
             return "FNBACKUP1 key_id=none"
         if magic != MAGIC_V2:
             raise ValueError("header is not FNBACKUP1 or FNBACKUP2")
@@ -26,6 +31,7 @@ def inspect(path: Path) -> str:
         if len(key_id) != KEY_ID_LENGTH or any(byte not in HEX_DIGITS for byte in key_id):
             raise ValueError("FNBACKUP2 header has an invalid key id")
 
+        # 2-byte big-endian length prefix precedes the wrapped data-encryption key
         wrapped_length = archive.read(2)
         if len(wrapped_length) != 2:
             raise ValueError("FNBACKUP2 header is truncated")
@@ -42,7 +48,7 @@ def main() -> int:
     """Check one archive and return non-zero for unknown or malformed headers."""
     if len(sys.argv) != 2:
         print(f"usage: {Path(sys.argv[0]).name} <archive>", file=sys.stderr)
-        return 2
+        return 2  # exit 2 for bad CLI usage, 1 for unreadable/corrupt archive
     try:
         description = inspect(Path(sys.argv[1]))
     except (OSError, ValueError) as exc:

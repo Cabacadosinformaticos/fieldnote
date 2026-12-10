@@ -1,7 +1,10 @@
+"""Unit tests for loadgen's percentile and entry-reconciliation helpers."""
+
 from loadgen.stats import compare_entries, latency_percentiles, percentile
 
 
 def test_percentile_of_an_empty_list_is_zero() -> None:
+    """Empty latency samples should report 0.0 instead of raising."""
     assert percentile([], 0.5) == 0.0
 
 

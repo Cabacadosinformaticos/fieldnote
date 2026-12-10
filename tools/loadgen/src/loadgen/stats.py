@@ -23,6 +23,7 @@ def percentile(values: list[float], fraction: float) -> float:
 
 
 def latency_percentiles(values: list[float]) -> dict[str, float]:
+    """Compute p50, p90, and p99 latencies in milliseconds."""
     return {
         "p50": percentile(values, 0.50),
         "p90": percentile(values, 0.90),
@@ -41,6 +42,7 @@ class Comparison:
 
     @property
     def ok(self) -> bool:
+        """True only when every attempted UUID arrived exactly once and nothing extra appeared."""
         return self.losses == 0 and self.duplicates == 0 and self.unexpected == 0
 
 
@@ -51,6 +53,7 @@ def compare_entries(expected_ids: list[str], listed_ids: list[str]) -> Compariso
     A listing entry that was never attempted is unexpected: the study exists only for this run,
     so it would mean the report belongs to another study.
     """
+    # Deduplicate expected_ids just in case a caller passes retry attempts
     expected = set(expected_ids)
     counts = Counter(listed_ids)
     confirmed = sum(1 for entry_id in expected if counts.get(entry_id, 0) > 0)
