@@ -1,3 +1,5 @@
+import { roles } from './roles'
+
 export const pt = {
   'app.name': 'Fieldnote',
 
@@ -35,8 +37,8 @@ export const pt = {
   'study.status.draft': 'Rascunho',
   'study.status.finished': 'Terminado',
 
-  'user.role.researcher': 'Investigadora',
-  'user.role.admin': 'Administradora',
+  'user.role.researcher': roles.researcher,
+  'user.role.admin': roles.admin,
 
   'pages.studies.title': 'Os meus estudos',
   'pages.overview.title': 'Visão geral',
@@ -61,7 +63,7 @@ export const pt = {
   'signIn.footer': 'Projeto académico, IADE, 2026-27',
   'signIn.title': 'Entrar',
   'signIn.subtitle': 'Área das equipas de investigação.',
-  'signIn.email': 'Email',
+  'signIn.email': 'E-mail',
   'signIn.emailPlaceholder': 'nome@instituicao.pt',
   'signIn.password': 'Palavra-passe',
   'signIn.showPassword': 'Mostrar palavra-passe',
@@ -69,24 +71,24 @@ export const pt = {
   'signIn.submitting': 'A entrar…',
   'signIn.forgot': 'Esqueci-me da palavra-passe',
   'signIn.forgotNote':
-    'Se esqueceu a palavra-passe, enviamos para o seu email uma ligação que funciona uma vez e expira em 1 hora.',
+    'Se esqueceu a palavra-passe, enviamos para o seu e-mail uma ligação que funciona uma vez e expira em 1 hora.',
   'signIn.adminNote':
-    'Contas de administrador: depois da palavra-passe é pedido um código de 6 dígitos.',
-  'signIn.error': 'Não foi possível entrar. Verifique o email e a palavra-passe.',
+    'Contas de administração: depois da palavra-passe é pedido um código de 6 dígitos.',
+  'signIn.error': 'Não foi possível entrar. Verifique o e-mail e a palavra-passe.',
   'signIn.accountLocked': 'Demasiadas tentativas falhadas. Tente novamente mais tarde.',
   'signIn.forgotTitle': 'Recuperar palavra-passe',
   'signIn.forgotSubtitle':
-    'Indique o email da conta de investigação. Enviamos uma ligação para definir uma nova palavra-passe.',
+    'Indique o e-mail da conta de investigação. Enviamos uma ligação para definir uma nova palavra-passe.',
   'signIn.forgotSubmit': 'Enviar ligação',
   'signIn.forgotSubmitting': 'A enviar…',
   'signIn.forgotBack': 'Voltar a entrar',
   'signIn.forgotSent':
-    'Se o email pertencer a uma conta de investigação, enviámos uma mensagem de recuperação.',
+    'Se o e-mail pertencer a uma conta de investigação, enviámos uma mensagem de recuperação.',
   'signIn.forgotSentNote':
     'Verifique também o lixo eletrónico. A ligação funciona uma vez e expira ao fim de 1 hora.',
   'signIn.forgotError': 'Não foi possível pedir a recuperação. Tente novamente.',
   'signIn.forgotMailUnavailable':
-    'O envio de email está indisponível de momento. Tente novamente mais tarde.',
+    'O envio de e-mail está indisponível de momento. Tente novamente mais tarde.',
   'signIn.resetDone': 'Palavra-passe alterada. Entre com a nova palavra-passe.',
   'signIn.sessionLost': 'A sua sessão terminou. Entre outra vez.',
 
@@ -112,7 +114,7 @@ export const pt = {
     'Esta ligação de recuperação não é válida ou já expirou. Peça uma nova em «Esqueci-me da palavra-passe».',
   'reset.error.invalidToken': 'Esta ligação já não é válida. Peça uma nova recuperação.',
   'reset.error.tooShort': 'A palavra-passe tem de ter pelo menos 12 caracteres.',
-  'reset.error.isEmail': 'A palavra-passe não pode ser igual ao seu email.',
+  'reset.error.isEmail': 'A palavra-passe não pode ser igual ao seu e-mail.',
   'reset.error.mismatch': 'As duas palavras-passe não coincidem.',
   'reset.error.generic': 'Não foi possível guardar a palavra-passe. Tente novamente.',
   'auth.loading': 'A restaurar a sessão…',
@@ -126,14 +128,14 @@ export const pt = {
   'password.new': 'Nova palavra-passe',
   'password.repeat': 'Repetir nova palavra-passe',
   'password.show': 'Mostrar palavras-passe',
-  'password.hint': 'Pelo menos 12 caracteres. Não pode ser igual ao email nem à atual.',
+  'password.hint': 'Pelo menos 12 caracteres. Não pode ser igual ao e-mail nem à atual.',
   'password.submit': 'Guardar palavra-passe',
   'password.submitting': 'A guardar…',
   'password.currentWrong': 'A palavra-passe atual está errada.',
   'password.locked': 'Demasiadas tentativas falhadas. Tente novamente mais tarde.',
   'password.tooShort': 'A palavra-passe tem de ter pelo menos 12 caracteres.',
   'password.tooLong': 'A palavra-passe é demasiado longa.',
-  'password.isEmail': 'A palavra-passe não pode ser igual ao seu email.',
+  'password.isEmail': 'A palavra-passe não pode ser igual ao seu e-mail.',
   'password.unchanged': 'A nova palavra-passe tem de ser diferente da atual.',
   'password.mismatch': 'As duas palavras-passe não coincidem.',
   'password.error': 'Não foi possível guardar a palavra-passe. Tente novamente.',

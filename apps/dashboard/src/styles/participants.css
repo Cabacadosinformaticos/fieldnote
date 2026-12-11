@@ -191,7 +191,7 @@
   border-radius: var(--fn-radius-pill);
   background: var(--fn-color-neutral-bg);
   color: var(--fn-color-neutral-text);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 800;
 }
 
@@ -215,7 +215,7 @@
 
 .pts-search:focus-within {
   outline: 3px solid var(--fn-color-focus);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .pts-search input {
@@ -257,7 +257,7 @@
   border-bottom: 1px solid var(--fn-color-border);
   background: #fbfcfe;
   color: var(--fn-color-text-muted);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 800;
   letter-spacing: 0.045em;
   text-align: left;
@@ -301,7 +301,7 @@
   display: block;
   margin-top: 1px;
   color: var(--fn-color-text-muted);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   font-weight: 600;
   letter-spacing: 0;
   text-transform: none;
@@ -335,7 +335,7 @@
   padding: 0 4px;
   border-radius: var(--fn-radius-xs);
   font-family: var(--fn-font-mono);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 700;
 }
 
@@ -729,7 +729,7 @@ button.pts-menu-item:disabled {
 
 .pts-stat > span {
   color: var(--fn-color-text-muted);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -969,7 +969,7 @@ button.pts-menu-item:disabled {
 
 .pts-matrix th {
   color: var(--fn-color-text-muted);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 700;
   text-align: left;
   white-space: nowrap;
@@ -993,7 +993,7 @@ button.pts-menu-item:disabled {
 .pts-matrix-day small {
   display: block;
   color: var(--fn-color-text-muted);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   font-weight: 500;
 }
 
@@ -1053,7 +1053,7 @@ button.pts-menu-item:disabled {
 
 .pts-matrix-cell.is-notSent,
 .pts-key.is-notSent {
-  border: 1px dashed #8b95aa;
+  border: 1px dashed var(--fn-color-text-placeholder);
   background: var(--fn-color-neutral-bg);
   color: var(--fn-color-text-muted);
 }
@@ -1077,7 +1077,7 @@ button.pts-menu-item:disabled {
   background: var(--fn-color-neutral-bg);
   color: var(--fn-color-text-muted);
   font-family: var(--fn-font-mono);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
 }
 
 .pts-free-value.has-value {
@@ -1416,7 +1416,7 @@ button.pts-menu-item:disabled {
 
 .pts-eyebrow {
   color: var(--fn-color-text-muted);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1528,34 +1528,6 @@ button.pts-menu-item:disabled {
   gap: 3px;
 }
 
-.pts-switch {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 24px;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--fn-radius-pill);
-  background: var(--fn-color-border-input);
-  cursor: pointer;
-}
-
-.pts-switch.is-on {
-  background: var(--fn-color-primary);
-}
-
-.pts-switch-knob {
-  display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--fn-color-white);
-  transition: transform 0.15s ease;
-}
-
-.pts-switch.is-on .pts-switch-knob {
-  transform: translateX(20px);
-}
-
 .pts-note {
   padding: var(--fn-space-12);
   border-radius: var(--fn-radius-sm);
@@ -1661,7 +1633,7 @@ button.pts-menu-item:disabled {
   border-radius: 4px;
   background: var(--fn-color-surface);
   font-family: var(--fn-font-mono);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
 }
 
 .pts-waiting-actions {
@@ -1763,7 +1735,7 @@ button.pts-menu-item:disabled {
   border-radius: var(--fn-radius-xs);
   background: transparent;
   color: var(--fn-color-text-muted);
-  font-size: 10px;
+  font-size: var(--fn-text-11);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1807,7 +1779,7 @@ button.pts-menu-item:disabled {
 
 .pts-code-facts dt {
   color: var(--fn-color-text-muted);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1828,7 +1800,7 @@ button.pts-menu-item:disabled {
 
 .pts-code-facts dd small {
   color: var(--fn-color-text-muted);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   line-height: 1.3;
 }
 
@@ -2519,7 +2491,7 @@ button.pts-menu-item:disabled {
 
 .poster-style-button > span:last-child {
   color: var(--fn-color-text-soft);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   font-weight: 700;
   text-align: center;
   white-space: nowrap;
@@ -2573,7 +2545,7 @@ button.pts-menu-item:disabled {
 
 .poster-content-button small {
   color: var(--fn-color-text-muted);
-  font-size: 9px;
+  font-size: var(--fn-text-11);
   line-height: 1.3;
 }
 
@@ -2910,7 +2882,7 @@ button.pts-menu-item:disabled {
 }
 
 .poster-brand-text small {
-  font-size: 9px;
+  font-size: 8pt;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -2921,7 +2893,7 @@ button.pts-menu-item:disabled {
   padding: 6px 10px;
   border: 1px solid currentColor;
   border-radius: var(--fn-radius-pill);
-  font-size: 9px;
+  font-size: 8pt;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2964,7 +2936,7 @@ button.pts-menu-item:disabled {
   padding: 6px 12px;
   border-radius: var(--fn-radius-pill);
   background: rgba(23, 60, 44, 0.09);
-  font-size: 10px;
+  font-size: 8pt;
   font-weight: 800;
 }
 
@@ -3022,7 +2994,7 @@ button.pts-menu-item:disabled {
 
 .poster-code-card > span {
   color: #5c6b5c;
-  font-size: 9px;
+  font-size: 8pt;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -3038,7 +3010,7 @@ button.pts-menu-item:disabled {
 
 .poster-code-card small {
   color: #5c6b5c;
-  font-size: 10px;
+  font-size: 8pt;
   font-weight: 600;
 }
 
@@ -3079,7 +3051,7 @@ button.pts-menu-item:disabled {
 }
 
 .poster-foot-grid span {
-  font-size: 8px;
+  font-size: 8pt;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -3092,13 +3064,13 @@ button.pts-menu-item:disabled {
 }
 
 .poster-foot-grid small {
-  font-size: 9px;
+  font-size: 8pt;
   opacity: 0.72;
 }
 
 .poster-privacy {
   margin-top: var(--fn-space-12);
-  font-size: 9px;
+  font-size: 8pt;
   line-height: 1.4;
   opacity: 0.7;
 }

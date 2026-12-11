@@ -13,10 +13,10 @@ export default function Toggle({ checked, onChange, label, disabled = false }: T
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      className={checked ? 'ac-switch ac-switch-on' : 'ac-switch ac-switch-off'}
+      className={checked ? 'switch is-on' : 'switch'}
       onClick={() => onChange(!checked)}
     >
-      <span className="ac-switch-knob" aria-hidden="true" />
+      <span className="switch-knob" aria-hidden="true" />
     </button>
   )
 }

@@ -1,3 +1,5 @@
+import { roles } from './roles'
+
 const pt = {
   'common.cancel': 'Cancelar',
   'common.edit': 'Editar',
@@ -202,13 +204,13 @@ const pt = {
     'O seu papel neste estudo permite consultar as definições, mas não alterá-las.',
   'settings.closedNote': 'O estudo está terminado e já não aceita alterações.',
   'settings.questions.permission':
-    'Só a investigação principal e a co-investigação podem alterar as perguntas.',
+    'Só o investigador principal pode alterar as perguntas.',
   'settings.team.empty': 'Ainda não há membros na equipa.',
   'settings.team.role': 'Função',
   'settings.team.addRole': 'Função de quem entra',
-  'settings.team.principal': 'Investigação principal',
-  'settings.team.coInvestigator': 'Co-investigação',
-  'settings.team.member': 'Membro',
+  'settings.team.principal': roles.principal_investigator,
+  'settings.team.coInvestigator': roles.member,
+  'settings.team.member': roles.member,
   'settings.section.data': 'Dados do estudo',
   'settings.field.title': 'Título',
   'settings.field.description': 'Descrição',
@@ -314,7 +316,7 @@ const pt = {
   'settings.rules.never': 'Não pode mudar',
   'settings.rules.titleDesc': 'Título e descrição',
   'settings.rules.titleDescHint': 'Mudam de imediato, também para quem já está no estudo.',
-  'settings.rules.endTeam': 'Data de fim e colaboradores',
+  'settings.rules.endTeam': 'Data de fim e equipa',
   'settings.rules.endTeamHint': 'Mudam de imediato.',
   'settings.rules.plan': 'Estilo, limites e atividades',
   'settings.rules.planHint': 'Entram no plano da próxima noite.',
@@ -325,19 +327,19 @@ const pt = {
   'settings.rules.locked': 'Fuso horário e data de início',
   'settings.rules.lockedHint': 'Ficam como estão até o estudo terminar.',
   'settings.section.team': 'Equipa do estudo',
-  'settings.team.owner': 'Proprietária',
-  'settings.team.collaborator': 'Colaborador',
+  'settings.team.owner': roles.principal_investigator,
+  'settings.team.collaborator': roles.member,
   'settings.team.anonymous': 'Não vê identidades',
-  'settings.team.addLabel': 'Adicionar colaborador',
+  'settings.team.addLabel': 'Adicionar membro da equipa',
   'settings.team.addPlaceholder': 'E-mail da pessoa a convidar',
   'settings.team.add': 'Adicionar',
   'settings.team.hint':
-    'Só quem tem conta na plataforma. Os colaboradores veem os dados do estudo, sem as identidades.',
+    'Só quem tem conta na plataforma. Os membros da equipa veem os dados do estudo, sem as identidades.',
   'settings.team.removeAria': 'Remover {name}',
   'settings.team.duplicate': 'Esta pessoa já está na equipa.',
   'settings.team.selfLocked': 'Não pode alterar ou remover a sua própria conta.',
   'settings.team.lastPrincipalLocked':
-    'O estudo tem de manter pelo menos uma investigadora principal.',
+    'O estudo tem de manter pelo menos um investigador principal.',
   'settings.team.roleConfirmTitle': 'Alterar função na equipa?',
   'settings.team.roleConfirmText':
     'Vai alterar a função de {name} para «{role}».',

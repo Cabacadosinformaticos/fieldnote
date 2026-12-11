@@ -1,3 +1,5 @@
+import { roles } from './roles'
+
 const pt = {
   'common.day': 'Dia',
   'common.of': 'de',
@@ -10,8 +12,8 @@ const pt = {
   'status.overdue': 'Período terminado, por encerrar',
   'status.draft': 'Rascunho',
   'status.finished': 'Terminado',
-  'role.owner': 'Proprietária',
-  'role.collaborator': 'Colaboradora',
+  'role.owner': roles.principal_investigator,
+  'role.collaborator': roles.member,
 
   'list.title': 'Os meus estudos',
   'list.subtitle':
@@ -94,15 +96,15 @@ const pt = {
   'new.recruitment.criteriaBefore': 'Os critérios (concelho, faixa etária e outros) definem-se depois de criar o estudo, em ',
   'new.recruitment.criteriaStrong': 'Participantes, Convidar da bolsa',
   'new.recruitment.criteriaAfter': '. Os convites só saem quando enviar.',
-  'new.team.owner': 'Proprietária',
-  'new.team.collaborator': 'Colaborador',
-  'new.team.addLabel': 'Adicionar colaborador por e-mail',
+  'new.team.owner': roles.principal_investigator,
+  'new.team.collaborator': roles.member,
+  'new.team.addLabel': 'Adicionar membro da equipa por e-mail',
   'new.team.addPlaceholder': 'nome@instituicao.pt',
   'new.team.add': 'Adicionar',
   'new.team.remove': 'Remover',
   'new.team.removeAria': 'Remover {email}',
   'new.team.note':
-    'Colaboradores veem o estudo e os registos, mas não a identidade dos participantes. A pessoa precisa de ter conta; se não tiver, peça a um administrador que a crie.',
+    'A equipa vê o estudo e os registos, mas não a identidade dos participantes. A pessoa precisa de ter conta; se não tiver, peça à administração que a crie.',
   'new.team.errorInvalid': 'Introduza um e-mail válido.',
   'new.team.errorDuplicate': 'Esta pessoa já pertence à equipa.',
   'new.checklist.title': 'Antes de iniciar',
@@ -139,7 +141,7 @@ const pt = {
     'Guarde o rascunho e complete os pontos acima para poder iniciar o estudo.',
   'start.readyHint': 'Tudo pronto. Depois de iniciar, o planeamento começa na noite seguinte.',
   'start.missingHint': 'Falta: {missing}.',
-  'start.onlyPrincipal': 'Só a investigadora principal pode iniciar o estudo.',
+  'start.onlyPrincipal': 'Só o investigador principal pode iniciar o estudo.',
   'start.missing.activity': 'pelo menos uma atividade',
   'start.missing.consent_text': 'o texto de consentimento',
   'start.missing.dates': 'datas válidas (com fim hoje ou no futuro)',
@@ -393,9 +395,9 @@ const pt = {
   'plan.date.today': 'hoje',
   'plan.date.tomorrow': 'amanhã',
 
-  'role.principal_investigator': 'Investigadora principal',
-  'role.co_investigator': 'Co-investigadora',
-  'role.member': 'Membro',
+  'role.principal_investigator': roles.principal_investigator,
+  'role.co_investigator': roles.member,
+  'role.member': roles.member,
 
   'list.noDescription': 'Sem descrição.',
   'list.schedule': 'Até {max} pedidos por dia · {style}',
@@ -416,11 +418,11 @@ const pt = {
   'error.study_not_ready_detail': 'Não é possível iniciar o estudo. Falta: {missing}.',
   'error.validation': 'Os dados enviados não são válidos. Reveja os campos.',
   'error.not_authenticated': 'A sessão expirou. Volte a entrar.',
-  'error.user_not_found': 'Não existe nenhuma conta com esse email.',
+  'error.user_not_found': 'Não existe nenhuma conta com esse e-mail.',
   'error.not_a_researcher': 'Só contas de investigação podem entrar na equipa.',
   'error.already_a_member': 'Essa pessoa já pertence à equipa.',
   'error.last_principal_investigator':
-    'O estudo tem de manter pelo menos uma investigadora principal.',
+    'O estudo tem de manter pelo menos um investigador principal.',
   'error.invalid_question': 'A pergunta não é válida. Reveja o texto e as opções.',
   'error.generic': 'Não foi possível concluir o pedido. Tente novamente.',
 

@@ -15,11 +15,11 @@ export default function Switch({
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      className={checked ? 'pts-switch is-on' : 'pts-switch'}
+      className={checked ? 'switch is-on' : 'switch'}
       disabled={disabled}
       onClick={() => onChange(!checked)}
     >
-      <span className="pts-switch-knob" />
+      <span className="switch-knob" aria-hidden="true" />
     </button>
   )
 }

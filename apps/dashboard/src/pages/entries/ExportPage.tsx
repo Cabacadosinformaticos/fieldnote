@@ -771,10 +771,10 @@ export default function ExportPage() {
                         name,
                         state: on ? t('export.option.on') : t('export.option.off'),
                       })}
-                      className={`en-switch${on ? ' is-on' : ''}`}
+                      className={`switch${on ? ' is-on' : ''}`}
                       onClick={() => toggleOption(option.id)}
                     >
-                      <i />
+                      <span className="switch-knob" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

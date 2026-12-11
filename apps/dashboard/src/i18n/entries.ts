@@ -1,3 +1,5 @@
+import { roles } from './roles'
+
 const pt = {
   'kind.photo': 'Foto',
   'kind.video': 'Vídeo',
@@ -303,11 +305,11 @@ const pt = {
   'export.media.audio': 'Áudio',
   'export.media.video': 'Vídeo',
   'export.option.identity': 'Identidade',
-  'export.option.identityPill': 'Só a proprietária',
+  'export.option.identityPill': `Só o ${roles.principal_investigator.toLowerCase()}`,
   'export.option.identityDesc':
-    'Acrescenta o nome e o e-mail de cada participante. Deixa de haver separação entre os dados e as pessoas, por isso trate o ficheiro como confidencial. Não está disponível para colaboradores.',
+    'Acrescenta o nome e o e-mail de cada participante. Deixa de haver separação entre os dados e as pessoas, por isso trate o ficheiro como confidencial. Não está disponível para outros membros da equipa.',
   'export.option.identityLocked':
-    'Só o proprietário do estudo ou um administrador pode incluir identidade.',
+    'Só o investigador principal do estudo ou a administração pode incluir identidade.',
   'export.option.on': 'Ligado',
   'export.option.off': 'Desligado',
   'export.option.switchAria': '{name}: {state}',

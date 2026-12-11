@@ -362,7 +362,7 @@
 
 .ac-fieldset:disabled .ac-type-toggle,
 .ac-fieldset:disabled .ac-scale-kind,
-.ac-fieldset:disabled .ac-switch {
+.ac-fieldset:disabled .switch {
   cursor: not-allowed;
   opacity: 0.65;
 }
@@ -478,38 +478,6 @@
 .ac-switch-label {
   font-size: var(--fn-text-14);
   font-weight: 600;
-}
-
-/* Switch */
-
-.ac-switch {
-  display: inline-flex;
-  align-items: center;
-  width: 44px;
-  height: 26px;
-  padding: 3px;
-  border: 0;
-  border-radius: 13px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.ac-switch-on {
-  background: var(--fn-color-primary);
-  justify-content: flex-end;
-}
-
-.ac-switch-off {
-  background: #b9c0d0;
-  justify-content: flex-start;
-}
-
-.ac-switch-knob {
-  display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 10px;
-  background: var(--fn-color-white);
 }
 
 /* Type toggles */
@@ -630,7 +598,7 @@
 
 .ac-point-off {
   background: var(--fn-color-neutral-bg);
-  color: #8a93a8;
+  color: var(--fn-color-text-muted);
   cursor: not-allowed;
 }
 

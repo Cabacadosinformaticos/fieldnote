@@ -949,7 +949,7 @@
 
 .ad-invites-seg.is-refused {
   justify-content: center;
-  background: #5b6478;
+  background: var(--fn-color-text-soft);
 }
 
 .ad-invites-seg.is-expired {
@@ -959,7 +959,7 @@
 
 .ad-invites-seg.is-pending {
   justify-content: center;
-  background: #8e97ab;
+  background: var(--fn-color-text-placeholder);
 }
 
 .ad-invites-legend {
@@ -987,7 +987,7 @@
 }
 
 .ad-swatch.is-refused {
-  background: #5b6478;
+  background: var(--fn-color-text-soft);
 }
 
 .ad-swatch.is-expired {
@@ -995,7 +995,7 @@
 }
 
 .ad-swatch.is-pending {
-  background: #8e97ab;
+  background: var(--fn-color-text-placeholder);
 }
 
 .ad-invites-draft {
@@ -1783,10 +1783,10 @@
   box-sizing: border-box;
 }
 
-.ad-totp-digit:focus {
+.ad-totp-digit:focus-visible {
   border-color: var(--fn-color-primary);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(47, 91, 234, 0.2);
+  outline: 3px solid var(--fn-color-focus);
+  outline-offset: 2px;
 }
 
 .ad-totp-alert {

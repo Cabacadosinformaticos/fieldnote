@@ -1,3 +1,5 @@
+import { roles } from './roles'
+
 const pt = {
   'app.name': 'Fieldnote',
   'common.cancel': 'Cancelar',
@@ -33,8 +35,8 @@ const pt = {
   'acct.state.active': 'Ativa',
   'acct.state.locked': 'Bloqueada',
   'acct.state.deactivated': 'Desativada',
-  'acct.role.admin': 'Administrador',
-  'acct.role.researcher': 'Investigador',
+  'acct.role.admin': roles.admin,
+  'acct.role.researcher': roles.researcher,
   'acct.studiesAll': 'Todos (administração)',
   'acct.studiesNone': 'Nenhum',
   'acct.studiesOne': '1 estudo',
@@ -58,7 +60,7 @@ const pt = {
   'acct.footerNote': 'Uma conta desativada mantém o histórico mas já não consegue entrar.',
   'acct.protectionTitle': 'Proteção do início de sessão',
   'acct.protectionText':
-    'Depois de várias tentativas falhadas, a conta fica bloqueada durante algum tempo e cada nova tentativa demora mais. As contas de administrador exigem sempre o código TOTP.',
+    'Depois de várias tentativas falhadas, a conta fica bloqueada durante algum tempo e cada nova tentativa demora mais. As contas de administração exigem sempre o código TOTP.',
   'acct.deactivateTitle': 'O que acontece ao desativar',
   'acct.deactivateText':
     'As sessões da pessoa terminam em todos os dispositivos. Uma página que já esteja aberta pode continuar a funcionar até 15 minutos. A alteração fica registada na auditoria.',
@@ -67,7 +69,7 @@ const pt = {
   'acct.loading': 'A carregar as contas…',
   'acct.loadError': 'Não foi possível carregar as contas.',
   'acct.createdMailed':
-    'Conta criada. Enviamos uma ligação a {email} para escolher a palavra-passe.',
+    'Conta criada. Enviámos uma ligação a {email} para escolher a palavra-passe.',
   'acct.updated': 'Conta de {email} atualizada.',
   'acct.locked': 'Conta de {email} desativada.',
   'acct.unlocked': 'Conta de {email} reativada.',
@@ -111,10 +113,10 @@ const pt = {
   'acct.dialog.emailHint':
     'É para este endereço que seguem a ligação e os avisos da conta. Tem de ser único.',
   'acct.dialog.role': 'Perfil',
-  'acct.dialog.researcherTitle': 'Investigador',
+  'acct.dialog.researcherTitle': roles.researcher,
   'acct.dialog.researcherText':
     'Cria e gere os seus estudos e vê os dados dos estudos de que faz parte.',
-  'acct.dialog.adminTitle': 'Administrador',
+  'acct.dialog.adminTitle': roles.admin,
   'acct.dialog.adminText':
     'Gere contas, vê todos os estudos, consulta a auditoria e apaga participantes. Tem de configurar o código TOTP no primeiro início de sessão.',
   'acct.dialog.passwordNoteBefore': 'A ligação serve uma única vez e ',
@@ -180,10 +182,10 @@ const pt = {
   'studies.empty': 'Ainda não há estudos na plataforma.',
   'studies.identityTitle': 'Identidades dos participantes',
   'studies.identityText':
-    'Ao abrir um estudo, os participantes aparecem só com o pseudónimo (por exemplo, P-12). Como administradora, pode consultar o nome e o e-mail de um participante, mas cada consulta fica registada na auditoria com a sua conta e a hora.',
-  'studies.role.principal_investigator': 'investigador principal',
-  'studies.role.co_investigator': 'co-investigador',
-  'studies.role.member': 'membro',
+    'Ao abrir um estudo, os participantes aparecem só com o pseudónimo (por exemplo, P-12). A administração pode consultar o nome e o e-mail de um participante, mas cada consulta fica registada na auditoria com a sua conta e a hora.',
+  'studies.role.principal_investigator': roles.principal_investigator.toLowerCase(),
+  'studies.role.co_investigator': roles.member.toLowerCase(),
+  'studies.role.member': roles.member.toLowerCase(),
 
   /* Volunteer pool */
 
@@ -571,14 +573,14 @@ const pt = {
   'totp.back': 'Voltar',
   'totp.title': 'Confirme a sua identidade',
   'totp.subtitleBefore':
-    'Contas de administrador precisam de um segundo passo. Abra a aplicação de autenticação do seu telemóvel e escreva o código de 6 dígitos que aparece para a conta ',
+    'Contas de administração precisam de um segundo passo. Abra a aplicação de autenticação do seu telemóvel e escreva o código de 6 dígitos que aparece para a conta ',
   'totp.subtitleAfter': '.',
   'totp.code': 'Código de 6 dígitos',
   'totp.digitAria': 'Dígito {n} de 6',
   'totp.hint': 'O código muda a cada 30 segundos.',
   'totp.submit': 'Verificar e entrar',
   'totp.noAccess':
-    'Sem acesso à aplicação de autenticação? Peça a outro administrador que reponha o seu acesso.',
+    'Sem acesso à aplicação de autenticação? Peça a outra conta da administração que reponha o seu acesso.',
   'totp.heroTitle': 'Acompanhe o dia a dia de quem participa no seu estudo.',
   'totp.heroBody':
     'O Fieldnote é a plataforma onde equipas de investigação preparam estudos de diário e etnografia móvel e seguem os registos dos participantes, em tempo real.',

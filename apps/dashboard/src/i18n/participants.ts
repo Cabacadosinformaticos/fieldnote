@@ -1,7 +1,9 @@
+import { roles } from './roles'
+
 export const pt = {
   'area.title': 'Participantes',
   'area.subtitle':
-    'Os participantes aparecem só pelo pseudónimo. Nomes e e-mails, quando existem, ficam guardados à parte e só a proprietária do estudo e os administradores os veem.',
+    'Os participantes aparecem só pelo pseudónimo. Nomes e e-mails, quando existem, ficam guardados à parte e só o investigador principal do estudo e a administração os veem.',
   'area.subtitleShort': 'Os participantes aparecem só pelo pseudónimo.',
 
   'tabs.label': 'Participantes',
@@ -96,7 +98,7 @@ export const pt = {
   'list.menuAria': 'Ações de {id}',
   'list.menuRemoveHint':
     'Deixa de receber pedidos. Os registos ficam com o pseudónimo e a pessoa ainda pode apagar os dados na app.',
-  'list.menuIdentityHint': 'Só a proprietária do estudo',
+  'list.menuIdentityHint': `Só o ${roles.principal_investigator.toLowerCase()}`,
   'list.menuErasureHint': 'Segue para a administração',
   'list.menuNewCodeHint': 'Gera um novo convite de uso único',
   'list.menuNewCodeActiveHint':
@@ -216,7 +218,7 @@ export const pt = {
   'detail.identityMasked': '•••••• ••••••',
   'detail.identityHidden': 'Nome e e-mail ocultos',
   'detail.identityHelp':
-    'Só a proprietária do estudo e os administradores podem ver. Esta consulta fica registada na auditoria.',
+    'Só o investigador principal do estudo e a administração podem ver. Esta consulta fica registada na auditoria.',
   'detail.hours': 'Horas indicadas',
   'detail.weekdays': 'Seg. a sex.',
   'detail.weekend': 'Sáb. e dom.',
@@ -262,7 +264,7 @@ export const pt = {
   'add.language': 'Idioma',
   'add.languagePt': 'Português',
   'add.privacy':
-    'Nome e e-mail ficam guardados à parte. Só a proprietária do estudo e os administradores os veem. Os registos usam só o pseudónimo.',
+    'Nome e e-mail ficam guardados à parte. Só o investigador principal do estudo e a administração os veem. Os registos usam só o pseudónimo.',
   'add.codeLabel': 'Código de convite de {id}',
   'add.validUntil': 'Válido até {date}',
   'add.singleUse': 'Uso único',
