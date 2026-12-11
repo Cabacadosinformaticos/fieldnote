@@ -63,6 +63,8 @@ ENTRY_HEADERS = [
     "content",
     "recorded_at",
     "received_at",
+    "from_gallery",
+    "captured_at",
     "scale_type",
     "scale_points",
     "scale_label_start",
@@ -80,11 +82,12 @@ ANSWER_HEADERS = ["participant_alias", "question", "kind", "answer"]
 UNAVAILABLE_HEADERS = ["entry_id", "media_id", "tipo", "motivo"]
 ROUTE_HEADERS = ["entry_id", "seq", "lat", "lon", "t", "acc_m"]
 
-MEDIA_ENTRY_TYPES = (EntryType.PHOTO, EntryType.AUDIO, EntryType.VIDEO)
+MEDIA_ENTRY_TYPES = (EntryType.PHOTO, EntryType.AUDIO, EntryType.VIDEO, EntryType.DRAWING)
 MEDIA_FOLDERS = {
     EntryType.PHOTO: "photo",
     EntryType.AUDIO: "audio",
     EntryType.VIDEO: "video",
+    EntryType.DRAWING: "drawing",
 }
 MEDIA_EXTENSIONS = {
     "image/jpeg": ".jpg",
@@ -120,6 +123,10 @@ code for a ranked answer (the position on the scale or 0 to 100 on a slider), no
 This export computes no mean or other statistic, so the analyst chooses the analysis. The scale
 columns keep the type, the number of points and the labels exactly as the participant saw them.
 tags lists the entry's tag names separated by semicolons (;).
+from_gallery is true when a photo or video was selected from the device gallery; captured_at
+contains its original capture time when available, while recorded_at is when it was saved.
+Weather columns are included only with the location option and describe conditions at the
+rounded location when the entry was saved.
 
 study_answers.csv holds one row per answer to a study question, linked to the participant alias
 only.
@@ -127,9 +134,10 @@ only.
 Text cells starting with =, +, -, @, tab or carriage return are prefixed with ' so spreadsheet
 software does not run them as formulas."""
 
-MEDIA_README = """media/<type>/ holds one file per processed media object, named after its entry
-id. media_file in entries.csv repeats the path of each file. media/indisponiveis.csv lists the
-files that are still processing, failed or missing from storage, with the reason."""
+MEDIA_README = """media/<type>/ (photo, audio, video or drawing) holds one file per processed media
+object, named after its entry id. media_file in entries.csv repeats the path of each file.
+media/indisponiveis.csv lists the files that are still processing, failed or missing from storage,
+with the reason."""
 
 SAFE_README = """An export with no options contains no identity, no location and no media file.
 Each option that was chosen is recorded in the audit log with this export."""
@@ -335,16 +343,24 @@ def _entry_rows(
             _content(entry),
             entry.recorded_at.isoformat(),
             entry.received_at.isoformat(),
+            "true" if entry.from_gallery else "false",
+            entry.captured_at.isoformat() if entry.captured_at is not None else "",
         ]
         row.extend(_scale_row(entry))
         row.append(";".join(str(tag["name"]) for tag in tags.get(entry.id, [])))
         if include_media:
             row.append("; ".join(media_files.get(entry.id, [])))
         if include_location:
+            weather = entry.weather or {}
             row.extend(
                 [
                     "" if entry.latitude is None else entry.latitude,
                     "" if entry.longitude is None else entry.longitude,
+                    weather.get("temperature_c", ""),
+                    weather.get("precipitation_mm", ""),
+                    weather.get("wind_kmh", ""),
+                    weather.get("weather_code", ""),
+                    weather.get("source", ""),
                 ]
             )
         if include_identity:
@@ -616,7 +632,17 @@ def export_columns(
     if include_media:
         headers.append("media_file")
     if include_location:
-        headers.extend(["latitude", "longitude"])
+        headers.extend(
+            [
+                "latitude",
+                "longitude",
+                "weather_temperature_c",
+                "weather_precipitation_mm",
+                "weather_wind_kmh",
+                "weather_code",
+                "weather_source",
+            ]
+        )
     if include_identity:
         headers.extend(["participant_name", "participant_email"])
     return headers

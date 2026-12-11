@@ -31,6 +31,9 @@ function sentMediaLabel(type: CaptureType): string | null {
   if (type === 'photo') {
     return td('entry.photoSent');
   }
+  if (type === 'drawing') {
+    return td('entry.drawingSent');
+  }
   if (type === 'video') {
     return td('entry.videoSent');
   }
@@ -41,9 +44,42 @@ function sentMediaLabel(type: CaptureType): string | null {
 }
 
 function MediaBlock({ entry }: { entry: OutboxEntry }) {
-  const local = entry.media[0]?.localPath;
   const sent = entry.state === 'sent';
 
+  if (entry.entryType === 'drawing') {
+    const drawing = entry.media.find((item) => item.mimeType === 'image/png');
+    const background = entry.media.find((item) => item.mimeType !== 'image/png');
+    if (drawing?.localPath && !sent) {
+      return (
+        <View style={styles.drawing}>
+          {background?.localPath ? (
+            <Image
+              accessibilityLabel={td('entry.drawingPhotoLabel')}
+              contentFit="fill"
+              source={{ uri: background.localPath }}
+              style={styles.photo}
+            />
+          ) : null}
+          <Image
+            accessibilityLabel={td('entry.drawingLabel')}
+            contentFit="fill"
+            source={{ uri: drawing.localPath }}
+            style={[styles.photo, styles.drawingOverlay]}
+          />
+        </View>
+      );
+    }
+    return (
+      <View style={styles.mediaPlaceholder}>
+        <Ionicons name="brush-outline" size={36} color={colors.primaryDark} />
+        <Text style={styles.mediaPlaceholderText}>
+          {sent ? td('entry.drawingSent') : td('entry.drawingLabel')}
+        </Text>
+      </View>
+    );
+  }
+
+  const local = entry.media[0]?.localPath;
   if (entry.entryType === 'photo') {
     if (local && !sent) {
       return (
@@ -151,6 +187,7 @@ export default function EntryDetailScreen() {
   const body = entry.payload.body;
   const isMedia =
     entry.entryType === 'photo' ||
+    entry.entryType === 'drawing' ||
     entry.entryType === 'video' ||
     entry.entryType === 'audio';
 
@@ -252,7 +289,9 @@ export default function EntryDetailScreen() {
         {body ? (
           <View style={styles.contentCard}>
             <Text style={styles.contentLabel}>
-              {entry.entryType === 'photo' ? td('entry.phrase') : td('entry.answer')}
+              {entry.entryType === 'photo' || entry.entryType === 'drawing'
+                ? td('entry.phrase')
+                : td('entry.answer')}
             </Text>
             <Text style={styles.contentValue}>{body}</Text>
           </View>
@@ -385,6 +424,17 @@ const styles = StyleSheet.create({
     height: 300,
     borderRadius: radii.card,
     backgroundColor: colors.scanBackground,
+  },
+  drawing: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: radii.card,
+    backgroundColor: colors.white,
+  },
+  drawingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   mediaPlaceholder: {
     minHeight: 140,

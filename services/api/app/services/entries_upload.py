@@ -18,7 +18,7 @@ from app.errors import ApiError
 from app.models import Activity, Entry, MediaObject, Participant, Prompt, Study
 from app.models.enums import EntryType, MediaStatus, ParticipantStatus, PromptStatus
 from app.schemas.entries_upload import EntrySubmitRequest, MediaUploadRequest
-from app.schemas.entry_context import route_to_json
+from app.schemas.entry_context import route_to_json, weather_to_json
 from app.security.audit import record
 from app.services import outbox, storage
 
@@ -174,6 +174,9 @@ def submit_entry(
             choice=payload.choice,
             latitude=payload.latitude,
             longitude=payload.longitude,
+            weather=weather_to_json(payload.weather) if payload.weather is not None else None,
+            from_gallery=payload.from_gallery,
+            captured_at=payload.captured_at,
             **(
                 {"route": route_to_json(payload.route)}
                 if payload.route is not None
@@ -316,6 +319,39 @@ def _validate_fields(payload: EntrySubmitRequest, activity: Activity) -> None:
 
     _validate_location(payload, activity)
     _validate_route(payload, activity)
+    _validate_entry_context(payload)
+
+
+def _validate_entry_context(payload: EntrySubmitRequest) -> None:
+    if payload.weather is not None:
+        if payload.latitude is None or payload.longitude is None:
+            raise ApiError(
+                422,
+                "weather_requires_location",
+                "Weather data requires a location in the same entry.",
+            )
+        if abs(payload.weather.fetched_at - payload.recorded_at) > timedelta(minutes=15):
+            raise ApiError(
+                422,
+                "weather_out_of_window",
+                "Weather data must be within 15 minutes of the recorded time.",
+            )
+
+    if payload.from_gallery and payload.entry_type not in (EntryType.PHOTO, EntryType.VIDEO):
+        raise ApiError(
+            422,
+            "gallery_not_allowed",
+            "Gallery media is only allowed for photo and video entries.",
+        )
+    if payload.captured_at is not None and (
+        not payload.from_gallery
+        or payload.captured_at > payload.recorded_at + timedelta(minutes=5)
+    ):
+        raise ApiError(
+            422,
+            "captured_at_invalid",
+            "The capture time is only valid for gallery media and cannot be in the future.",
+        )
 
 
 def _validate_route(payload: EntrySubmitRequest, activity: Activity) -> None:

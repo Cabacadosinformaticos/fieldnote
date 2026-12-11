@@ -48,7 +48,7 @@ type PromptSource = {
   closes_at: string;
 };
 
-const CAPTURE_TYPES: CaptureType[] = ['text', 'photo', 'video', 'audio', 'scale', 'choice'];
+const CAPTURE_TYPES: CaptureType[] = ['text', 'photo', 'video', 'audio', 'scale', 'choice', 'drawing'];
 const SCALE_TYPES: ScaleType[] = ['numbers', 'faces', 'text', 'slider'];
 
 function captureTypeOf(value: string): CaptureType | null {

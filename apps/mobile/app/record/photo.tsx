@@ -30,6 +30,8 @@ import {
   useRecordLeaveGuard,
 } from '@/components/daily/RecordHeader';
 import { clockOf } from '@/components/daily/entryFormat';
+import { GalleryPickError, pickFromGallery } from '@/gallery/pickMedia';
+import { tg } from '@/i18n/dg';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
@@ -37,7 +39,10 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 type Captured = {
   uri: string;
-  capturedAt: string;
+  mimeType: string;
+  capturedAt: string | null;
+  displayCapturedAt: string | null;
+  fromGallery: boolean;
 };
 
 export default function PhotoRecordScreen() {
@@ -53,6 +58,7 @@ export default function PhotoRecordScreen() {
   const [photo, setPhoto] = useState<Captured | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [selectingGallery, setSelectingGallery] = useState(false);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,10 +68,10 @@ export default function PhotoRecordScreen() {
     Boolean(photo || capturing),
     async () => {
       await captureTask.current;
-      if (photoUri.current) {
+      if (photoUri.current && !photo?.fromGallery) {
         discardMedia(photoUri.current);
-        photoUri.current = null;
       }
+      photoUri.current = null;
     },
   );
 
@@ -134,7 +140,14 @@ export default function PhotoRecordScreen() {
           throw new Error('photo_missing');
         }
         photoUri.current = result.uri;
-        setPhoto({ uri: result.uri, capturedAt: new Date().toISOString() });
+        const now = new Date().toISOString();
+        setPhoto({
+          uri: result.uri,
+          mimeType: mimeTypeForUri(result.uri, 'photo'),
+          capturedAt: null,
+          displayCapturedAt: now,
+          fromGallery: false,
+        });
         setCameraReady(false);
       } catch {
         setError(td('record.photo.captureError'));
@@ -145,6 +158,41 @@ export default function PhotoRecordScreen() {
     captureTask.current = task;
     await task;
     captureTask.current = null;
+  };
+
+  const chooseFromGallery = async () => {
+    if (selectingGallery || capturing) {
+      return;
+    }
+    setSelectingGallery(true);
+    setError(null);
+    try {
+      const selected = await pickFromGallery('photo');
+      if (!selected) {
+        return;
+      }
+      if (photoUri.current && !photo?.fromGallery) {
+        discardMedia(photoUri.current);
+      }
+      photoUri.current = selected.uri;
+      setPhoto({
+        uri: selected.uri,
+        mimeType: selected.mimeType,
+        capturedAt: selected.capturedAt,
+        displayCapturedAt: selected.capturedAt,
+        fromGallery: true,
+      });
+      setNote('');
+      setCameraReady(false);
+    } catch (cause) {
+      setError(
+        cause instanceof GalleryPickError
+          ? cause.message
+          : td('record.photo.captureError'),
+      );
+    } finally {
+      setSelectingGallery(false);
+    }
   };
 
   const save = async () => {
@@ -158,10 +206,13 @@ export default function PhotoRecordScreen() {
         activity,
         type: 'photo',
         body: note,
+        fromGallery: photo.fromGallery,
+        capturedAt: photo.capturedAt,
         mediaUris: [
           {
             uri: photo.uri,
-            mimeType: mimeTypeForUri(photo.uri, 'photo'),
+            mimeType: photo.mimeType,
+            copyOnly: photo.fromGallery,
           },
         ],
       });
@@ -207,18 +258,22 @@ export default function PhotoRecordScreen() {
               source={{ uri: photo.uri }}
               style={styles.photo}
             />
-            <View style={styles.capturedBadge}>
-              <Ionicons name="time-outline" size={14} color={colors.white} />
-              <Text style={styles.capturedBadgeText}>
-                {td('record.photo.capturedAt', {
-                  time: clockOf(photo.capturedAt),
-                })}
-              </Text>
-            </View>
+            {photo.displayCapturedAt ? (
+              <View style={styles.capturedBadge}>
+                <Ionicons name="time-outline" size={14} color={colors.white} />
+                <Text style={styles.capturedBadgeText}>
+                  {td('record.photo.capturedAt', {
+                    time: clockOf(photo.displayCapturedAt),
+                  })}
+                </Text>
+              </View>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               onPress={() => {
-                discardMedia(photo.uri);
+                if (!photo.fromGallery) {
+                  discardMedia(photo.uri);
+                }
                 photoUri.current = null;
                 setPhoto(null);
                 setError(null);
@@ -262,6 +317,19 @@ export default function PhotoRecordScreen() {
                 }
               }}
             />
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectingGallery}
+              onPress={() => void chooseFromGallery()}
+              style={({ pressed }) => [
+                styles.galleryButton,
+                styles.galleryButtonInline,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
+              <Text style={styles.galleryLabel}>{tg('gallery.choose')}</Text>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.camera}>
@@ -293,6 +361,25 @@ export default function PhotoRecordScreen() {
                 <ActivityIndicator color={colors.text} />
               ) : (
                 <Ionicons name="camera" size={28} color={colors.text} />
+              )}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectingGallery || capturing}
+              onPress={() => void chooseFromGallery()}
+              style={({ pressed }) => [
+                styles.galleryButton,
+                (selectingGallery || capturing) && styles.shutterDisabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              {selectingGallery ? (
+                <ActivityIndicator color={colors.primaryDark} />
+              ) : (
+                <>
+                  <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
+                  <Text style={styles.galleryLabel}>{tg('gallery.choose')}</Text>
+                </>
               )}
             </Pressable>
           </View>
@@ -427,6 +514,31 @@ const styles = StyleSheet.create({
   },
   shutterDisabled: {
     opacity: 0.6,
+  },
+  galleryButton: {
+    position: 'absolute',
+    bottom: spacing.lg,
+    left: spacing.md,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+  },
+  galleryLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.primaryDark,
+  },
+  galleryButtonInline: {
+    position: 'relative',
+    left: 0,
+    bottom: 0,
+    alignSelf: 'stretch',
   },
   permissionCard: {
     alignItems: 'center',

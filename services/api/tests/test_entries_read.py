@@ -63,6 +63,9 @@ def _make_entry(
     latitude: float | None = None,
     longitude: float | None = None,
     route: list[dict[str, object]] | None = None,
+    weather: dict[str, object] | None = None,
+    from_gallery: bool = False,
+    captured_at: datetime | None = None,
 ) -> Entry:
     entry = Entry(
         participant_id=participant.id,
@@ -77,6 +80,9 @@ def _make_entry(
         choice=choice,
         latitude=latitude,
         longitude=longitude,
+        weather=weather,
+        from_gallery=from_gallery,
+        captured_at=captured_at,
         **({"route": route} if route is not None else {}),
     )
     session.add(entry)
@@ -1104,3 +1110,58 @@ def test_route_points_are_only_returned_by_audited_entry_detail(
     assert len(audits) == 1
     assert audits[0].target == str(entry.id)
     assert audits[0].details == {"study_id": str(study.id)}
+
+
+def test_entry_list_and_detail_return_weather_and_gallery_context(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study)
+    activity = _make_activity(session, study)
+    weather = {
+        "temperature_c": 14.5,
+        "precipitation_mm": 0,
+        "wind_kmh": 12,
+        "weather_code": 0,
+        "source": "open-meteo",
+        "fetched_at": BASE.isoformat().replace("+00:00", "Z"),
+    }
+    entry = _make_entry(
+        session,
+        participant,
+        activity,
+        recorded_at=BASE,
+        latitude=38.7,
+        longitude=-9.1,
+        weather=weather,
+        from_gallery=True,
+        captured_at=BASE - timedelta(minutes=30),
+    )
+    headers = bearer_headers(user)
+
+    listed = client.get(
+        f"/api/v1/studies/{study.id}/entries",
+        headers=headers,
+    ).json()["items"][0]
+    detail = client.get(
+        f"/api/v1/studies/{study.id}/entries/{entry.id}",
+        headers=headers,
+    ).json()
+
+    for result in (listed, detail):
+        assert result["weather"]["temperature_c"] == 14.5
+        assert result["weather"]["source"] == "open-meteo"
+        assert datetime.fromisoformat(
+            result["weather"]["fetched_at"].replace("Z", "+00:00")
+        ) == BASE
+        assert result["from_gallery"] is True
+        assert datetime.fromisoformat(result["captured_at"].replace("Z", "+00:00")) == (
+            BASE - timedelta(minutes=30)
+        )

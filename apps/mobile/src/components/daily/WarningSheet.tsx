@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { td, type DailyTranslationKey } from '@/i18n/td';
+import { tg } from '@/i18n/dg';
 import type { WarningId } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
 
@@ -78,6 +79,9 @@ export function WarningSheet({ visible, warnings, onClose }: WarningSheetProps) 
                     <Text style={styles.itemTitle}>{td(content.titleKey)}</Text>
                     {content.bodyKey ? (
                       <Text style={styles.itemBody}>{td(content.bodyKey)}</Text>
+                    ) : null}
+                    {warning === 'locationOn' ? (
+                      <Text style={styles.itemBody}>{tg('warning.weatherPrivacy')}</Text>
                     ) : null}
                   </View>
                 </View>

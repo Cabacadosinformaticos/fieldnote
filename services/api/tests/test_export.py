@@ -71,6 +71,9 @@ def _make_entry(
     latitude: float | None = None,
     longitude: float | None = None,
     route: list[dict[str, object]] | None = None,
+    weather: dict[str, object] | None = None,
+    from_gallery: bool = False,
+    captured_at: datetime | None = None,
 ) -> Entry:
     entry = Entry(
         participant_id=participant.id,
@@ -85,6 +88,9 @@ def _make_entry(
         choice=choice,
         latitude=latitude,
         longitude=longitude,
+        weather=weather,
+        from_gallery=from_gallery,
+        captured_at=captured_at,
         **({"route": route} if route is not None else {}),
     )
     session.add(entry)
@@ -96,6 +102,7 @@ _DEFAULT_MIME = {
     EntryType.PHOTO: "image/jpeg",
     EntryType.AUDIO: "audio/mp4",
     EntryType.VIDEO: "video/mp4",
+    EntryType.DRAWING: "image/png",
 }
 
 
@@ -290,6 +297,65 @@ def test_location_is_added_only_when_chosen(
     assert audit.details["include_location"] is True
 
 
+def test_gallery_columns_are_always_exported_and_weather_only_with_location(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    member = make_user()
+    _add_member(session, study, member)
+    participant = make_participant(study)
+    activity = _make_activity(session, study)
+    _make_entry(
+        session,
+        participant,
+        activity,
+        from_gallery=True,
+        captured_at=datetime(2026, 1, 5, 8, 30, tzinfo=UTC),
+        latitude=38.7,
+        longitude=-9.1,
+        weather={
+            "temperature_c": 14.5,
+            "precipitation_mm": 0,
+            "wind_kmh": 12,
+            "weather_code": 0,
+            "source": "open-meteo",
+            "fetched_at": "2026-01-05T09:00:00Z",
+        },
+    )
+
+    without_location = _export(client, study, bearer_headers(member))
+    with_location = _export(
+        client,
+        study,
+        bearer_headers(member),
+        include_location="true",
+    )
+    base_headers, rows = _rows(without_location.content, "entries.csv")
+    location_headers, location_rows = _rows(with_location.content, "entries.csv")
+
+    assert "from_gallery" in base_headers
+    assert "captured_at" in base_headers
+    assert rows[0]["from_gallery"] == "true"
+    assert rows[0]["captured_at"] == "2026-01-05T08:30:00+00:00"
+    assert not any(column.startswith("weather_") for column in base_headers)
+    assert location_headers[-7:] == [
+        "latitude",
+        "longitude",
+        "weather_temperature_c",
+        "weather_precipitation_mm",
+        "weather_wind_kmh",
+        "weather_code",
+        "weather_source",
+    ]
+    assert location_rows[0]["weather_temperature_c"] == "14.5"
+    assert location_rows[0]["weather_source"] == "open-meteo"
+
+
 def test_route_csv_is_included_only_with_location_option(
     client: TestClient,
     session: Session,
@@ -417,6 +483,7 @@ def test_answer_file_leaves_out_erasure_scheduled_participants(
         (EntryType.PHOTO, "photo", ".jpg"),
         (EntryType.AUDIO, "audio", ".m4a"),
         (EntryType.VIDEO, "video", ".mp4"),
+        (EntryType.DRAWING, "drawing", ".png"),
     ],
 )
 def test_one_media_type_alone(
@@ -438,7 +505,12 @@ def test_one_media_type_alone(
     activity = _make_activity(session, study)
     entries = {}
     objects = {}
-    for entry_type in (EntryType.PHOTO, EntryType.AUDIO, EntryType.VIDEO):
+    for entry_type in (
+        EntryType.PHOTO,
+        EntryType.AUDIO,
+        EntryType.VIDEO,
+        EntryType.DRAWING,
+    ):
         entry = _make_entry(session, participant, activity, entry_type=entry_type, body=None)
         media = _make_media(session, entry)
         entries[entry_type] = entry
@@ -457,7 +529,7 @@ def test_one_media_type_alone(
     names = _names(response.content)
     expected = f"media/{folder}/{entries[kind].id}{extension}"
     assert expected in names
-    for other in ("photo", "audio", "video"):
+    for other in ("photo", "audio", "video", "drawing"):
         if other != folder:
             assert not any(name.startswith(f"media/{other}/") for name in names)
     assert "media/indisponiveis.csv" not in names

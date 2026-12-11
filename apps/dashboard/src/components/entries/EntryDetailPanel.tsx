@@ -32,6 +32,7 @@ import {
   TagIcon,
 } from './EntryIcons'
 import { ScenicFrame, ScaleDots, Waveform } from './EntryArtwork'
+import DrawingComposite from './DrawingComposite'
 
 type EntryDetailPanelProps = {
   entry: EntryOut
@@ -76,6 +77,14 @@ export default function EntryDetailPanel({
   const status = entryStatusOf(entry)
   const statusMeta = entryStatusMeta[status]
   const scale = scaleAnswer(entry)
+  const drawingMedia =
+    entry.entry_type === 'drawing'
+      ? entry.media?.find((item) => item.mime_type === 'image/png')
+      : undefined
+  const backgroundMedia =
+    entry.entry_type === 'drawing'
+      ? entry.media?.find((item) => item.mime_type !== 'image/png')
+      : undefined
   const mediaPrefix =
     entry.entry_type === 'photo'
       ? 'image/'
@@ -85,6 +94,7 @@ export default function EntryDetailPanel({
           ? 'audio/'
           : null
   const media =
+    drawingMedia ??
     (mediaPrefix
       ? entry.media?.find((item) => item.mime_type.startsWith(mediaPrefix))
       : undefined) ?? entry.media?.[0]
@@ -93,7 +103,11 @@ export default function EntryDetailPanel({
   )
   const activity = entry.activity_title ?? t('activity.unknown')
   const alias = entryAlias(entry)
-  const mediaExpiresAt = media?.url_expires_at ?? null
+  const mediaExpiresAt =
+    drawingMedia?.url_expires_at ??
+    backgroundMedia?.url_expires_at ??
+    media?.url_expires_at ??
+    null
 
   useEffect(() => {
     if (!detailLoaded || !mediaExpiresAt || !onRefreshDetail) {
@@ -235,6 +249,58 @@ export default function EntryDetailPanel({
             </span>
             <span className="en-scale-ordinal">{t('detail.scaleOrdinal')}</span>
           </div>
+        </div>
+      )
+    }
+
+    if (entry.entry_type === 'drawing') {
+      const drawingUrl = detailLoaded
+        ? drawingMedia?.url
+        : drawingMedia?.thumbnail_url
+      const photoUrl = detailLoaded
+        ? backgroundMedia?.url
+        : backgroundMedia?.thumbnail_url
+      const brokenImage =
+        Boolean(drawingUrl && brokenUrl === drawingUrl) ||
+        Boolean(photoUrl && brokenUrl === photoUrl)
+      if (drawingUrl && !brokenImage) {
+        return (
+          <div className={`en-detail-media${detailLoaded ? '' : ' en-detail-load'}`}>
+            <DrawingComposite
+              alias={alias}
+              className="dw-detail-composite"
+              drawingUrl={drawingUrl}
+              photoUrl={photoUrl}
+              onImageError={handleMediaError}
+            />
+            {!detailLoaded && onLoadDetail ? (
+              <div className="en-detail-load-overlay">
+                <button type="button" className="btn btn-dk" onClick={onLoadDetail}>
+                  <PlayIcon width={16} height={16} />
+                  {t('list.loadFiles')}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        )
+      }
+      if (!detailLoaded && onLoadDetail) {
+        return (
+          <div className="en-detail-media en-detail-load">
+            <ScenicFrame palette={paletteFor(entry.id)} className="en-detail-scenic" />
+            <div className="en-detail-load-overlay">
+              <button type="button" className="btn btn-dk" onClick={onLoadDetail}>
+                <PlayIcon width={16} height={16} />
+                {t('list.loadFiles')}
+              </button>
+            </div>
+          </div>
+        )
+      }
+      return (
+        <div className="en-detail-media en-detail-state">
+          <ScenicFrame palette={paletteFor(entry.id)} className="en-detail-scenic" />
+          <small>{t('detail.mediaUnavailable')}</small>
         </div>
       )
     }

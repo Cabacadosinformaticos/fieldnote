@@ -61,6 +61,12 @@
         }
       ],
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "A galeria só é usada quando escolhe uma foto ou vídeo para um registo."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "defaultChannel": "default"

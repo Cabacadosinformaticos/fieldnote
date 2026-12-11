@@ -28,6 +28,8 @@ import {
   RecordHeader,
   useRecordLeaveGuard,
 } from '@/components/daily/RecordHeader';
+import { GalleryPickError, pickFromGallery } from '@/gallery/pickMedia';
+import { tg } from '@/i18n/dg';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
@@ -41,7 +43,9 @@ type Phase = 'idle' | 'recording' | 'recorded';
 
 type RecordedVideo = {
   uri: string;
-  durationMs: number;
+  mimeType: string;
+  durationMs: number | null;
+  fromGallery: boolean;
 };
 
 function formatDuration(milliseconds: number): string {
@@ -70,6 +74,7 @@ export default function VideoRecordScreen() {
   const [phase, setPhase] = useState<Phase>('idle');
   const [elapsed, setElapsed] = useState(0);
   const [video, setVideo] = useState<RecordedVideo | null>(null);
+  const [selectingGallery, setSelectingGallery] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -127,10 +132,10 @@ export default function VideoRecordScreen() {
       stopRequested.current = true;
       cameraRef.current?.stopRecording();
       await recordingTask.current;
-      if (videoUri.current) {
+      if (videoUri.current && !video?.fromGallery) {
         discardMedia(videoUri.current);
-        videoUri.current = null;
       }
+      videoUri.current = null;
     },
   );
 
@@ -225,7 +230,9 @@ export default function VideoRecordScreen() {
           videoUri.current = result.uri;
           setVideo({
             uri: result.uri,
+            mimeType: mimeTypeForUri(result.uri, 'video'),
             durationMs: Math.min(LIMIT_MS, Date.now() - startedAt.current),
+            fromGallery: false,
           });
           setPhase('recorded');
         } catch {
@@ -251,15 +258,48 @@ export default function VideoRecordScreen() {
   };
 
   const discard = () => {
-    if (videoUri.current) {
+    if (videoUri.current && !video?.fromGallery) {
       discardMedia(videoUri.current);
-      videoUri.current = null;
     }
+    videoUri.current = null;
     setVideo(null);
     setElapsed(0);
     setError(null);
     setPhase('idle');
     setCameraReady(false);
+  };
+
+  const chooseFromGallery = async () => {
+    if (selectingGallery || phase === 'recording') {
+      return;
+    }
+    setSelectingGallery(true);
+    setError(null);
+    try {
+      const selected = await pickFromGallery('video');
+      if (!selected) {
+        return;
+      }
+      if (videoUri.current && !video?.fromGallery) {
+        discardMedia(videoUri.current);
+      }
+      videoUri.current = selected.uri;
+      setVideo({
+        uri: selected.uri,
+        mimeType: selected.mimeType,
+        durationMs: selected.durationMs,
+        fromGallery: true,
+      });
+      setCameraReady(false);
+    } catch (cause) {
+      setError(
+        cause instanceof GalleryPickError
+          ? cause.message
+          : td('record.video.captureError'),
+      );
+    } finally {
+      setSelectingGallery(false);
+    }
   };
 
   const save = async () => {
@@ -275,9 +315,11 @@ export default function VideoRecordScreen() {
         mediaUris: [
           {
             uri: video.uri,
-            mimeType: mimeTypeForUri(video.uri, 'video'),
+            mimeType: video.mimeType,
+            copyOnly: video.fromGallery,
           },
         ],
+        fromGallery: video.fromGallery,
       });
       videoUri.current = null;
       leaveGuard.allowLeave();
@@ -317,12 +359,16 @@ export default function VideoRecordScreen() {
               <Ionicons name="videocam" size={28} color={colors.primaryDark} />
             </View>
             <View style={styles.recordedText}>
-              <Text style={styles.recordedTitle}>{td('record.video.recorded')}</Text>
-              <Text style={styles.recordedDuration}>
-                {td('record.video.duration', {
-                  duration: formatDuration(video.durationMs),
-                })}
+              <Text style={styles.recordedTitle}>
+                {video.fromGallery ? tg('gallery.videoSelected') : td('record.video.recorded')}
               </Text>
+              {video.durationMs !== null ? (
+                <Text style={styles.recordedDuration}>
+                  {td('record.video.duration', {
+                    duration: formatDuration(video.durationMs),
+                  })}
+                </Text>
+              ) : null}
             </View>
           </View>
         ) : needsCamera || needsMic ? (
@@ -362,6 +408,19 @@ export default function VideoRecordScreen() {
                 }
               }}
             />
+            <Pressable
+              accessibilityRole="button"
+              disabled={selectingGallery}
+              onPress={() => void chooseFromGallery()}
+              style={({ pressed }) => [
+                styles.galleryButton,
+                styles.galleryButtonInline,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
+              <Text style={styles.galleryLabel}>{tg('gallery.choose')}</Text>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.preview}>
@@ -395,21 +454,42 @@ export default function VideoRecordScreen() {
                 </View>
               </>
             ) : (
-              <Pressable
-                accessibilityLabel={td('record.video.start')}
-                accessibilityRole="button"
-                disabled={!cameraReady || phase !== 'idle'}
-                onPress={() => {
-                  void startRecording();
-                }}
-                style={({ pressed }) => [
-                  styles.recordButton,
-                  (!cameraReady || phase !== 'idle') && styles.recordButtonDisabled,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Ionicons name="videocam" size={26} color={colors.white} />
-              </Pressable>
+              <>
+                <Pressable
+                  accessibilityLabel={td('record.video.start')}
+                  accessibilityRole="button"
+                  disabled={!cameraReady || phase !== 'idle'}
+                  onPress={() => {
+                    void startRecording();
+                  }}
+                  style={({ pressed }) => [
+                    styles.recordButton,
+                    (!cameraReady || phase !== 'idle') && styles.recordButtonDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Ionicons name="videocam" size={26} color={colors.white} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectingGallery}
+                  onPress={() => void chooseFromGallery()}
+                  style={({ pressed }) => [
+                    styles.galleryButton,
+                    selectingGallery && styles.recordButtonDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {selectingGallery ? (
+                    <ActivityIndicator color={colors.primaryDark} />
+                  ) : (
+                    <>
+                      <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
+                      <Text style={styles.galleryLabel}>{tg('gallery.choose')}</Text>
+                    </>
+                  )}
+                </Pressable>
+              </>
             )}
           </View>
         )}
@@ -568,6 +648,32 @@ const styles = StyleSheet.create({
   },
   recordButtonDisabled: {
     opacity: 0.5,
+  },
+  galleryButton: {
+    position: 'absolute',
+    bottom: spacing.xl,
+    left: spacing.md,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+  },
+  // inside the recorded preview the button sits in the flow, not over the camera
+  galleryButtonInline: {
+    position: 'relative',
+    left: 0,
+    bottom: 0,
+    alignSelf: 'stretch',
+  },
+  galleryLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.primaryDark,
   },
   progressGroup: {
     gap: 6,

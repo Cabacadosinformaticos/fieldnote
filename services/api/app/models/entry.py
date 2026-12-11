@@ -62,8 +62,8 @@ class Entry(Base):
     choice: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
-    route: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
-    weather: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    route: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True))
+    weather: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     from_gallery: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

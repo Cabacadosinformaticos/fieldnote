@@ -57,12 +57,13 @@ type OptionDefinition = {
 }
 
 const ENTRY_TYPES: EntryType[] = ['text', 'photo', 'audio', 'video', 'scale', 'choice']
-const MEDIA_TYPE_ORDER: ExportMediaType[] = ['photo', 'audio', 'video']
+const MEDIA_TYPE_ORDER: ExportMediaType[] = ['photo', 'audio', 'video', 'drawing']
 
 const mediaTypeKeys: Record<ExportMediaType, EntriesKey> = {
   photo: 'export.media.photo',
   audio: 'export.media.audio',
   video: 'export.media.video',
+  drawing: 'export.media.drawing',
 }
 
 function MediaIcon(props: IconProps) {
@@ -141,6 +142,14 @@ const columnMetaKeys: Record<string, { labelKey: EntriesKey; descKey: EntriesKey
     labelKey: 'export.column.received_at.label',
     descKey: 'export.column.received_at.desc',
   },
+  from_gallery: {
+    labelKey: 'export.column.from_gallery.label',
+    descKey: 'export.column.from_gallery.desc',
+  },
+  captured_at: {
+    labelKey: 'export.column.captured_at.label',
+    descKey: 'export.column.captured_at.desc',
+  },
   scale_type: {
     labelKey: 'export.column.scale_type.label',
     descKey: 'export.column.scale_type.desc',
@@ -176,6 +185,26 @@ const columnMetaKeys: Record<string, { labelKey: EntriesKey; descKey: EntriesKey
   },
   latitude: { labelKey: 'export.column.latitude.label', descKey: 'export.column.latitude.desc' },
   longitude: { labelKey: 'export.column.longitude.label', descKey: 'export.column.longitude.desc' },
+  weather_temperature_c: {
+    labelKey: 'export.column.weather_temperature_c.label',
+    descKey: 'export.column.weather_temperature_c.desc',
+  },
+  weather_precipitation_mm: {
+    labelKey: 'export.column.weather_precipitation_mm.label',
+    descKey: 'export.column.weather_precipitation_mm.desc',
+  },
+  weather_wind_kmh: {
+    labelKey: 'export.column.weather_wind_kmh.label',
+    descKey: 'export.column.weather_wind_kmh.desc',
+  },
+  weather_code: {
+    labelKey: 'export.column.weather_code.label',
+    descKey: 'export.column.weather_code.desc',
+  },
+  weather_source: {
+    labelKey: 'export.column.weather_source.label',
+    descKey: 'export.column.weather_source.desc',
+  },
   participant_name: {
     labelKey: 'export.column.participant_name.label',
     descKey: 'export.column.participant_name.desc',
@@ -261,6 +290,10 @@ function previewCell(entry: EntryOut, column: string, timeZone: string): string 
       return formatStamp(entry.recorded_at, timeZone)
     case 'received_at':
       return formatReceived(entry, timeZone)
+    case 'from_gallery':
+      return entry.from_gallery ? 'true' : 'false'
+    case 'captured_at':
+      return entry.captured_at ? formatStamp(entry.captured_at, timeZone) : '–'
     case 'scale_type':
       return scale ? t(scaleTypeKey(scale.type)) : '–'
     case 'scale_points':
@@ -285,6 +318,16 @@ function previewCell(entry: EntryOut, column: string, timeZone: string): string 
       return entry.latitude !== null ? entry.latitude.toFixed(6) : '–'
     case 'longitude':
       return entry.longitude !== null ? entry.longitude.toFixed(6) : '–'
+    case 'weather_temperature_c':
+      return entry.weather ? String(entry.weather.temperature_c) : '–'
+    case 'weather_precipitation_mm':
+      return entry.weather ? String(entry.weather.precipitation_mm) : '–'
+    case 'weather_wind_kmh':
+      return entry.weather ? String(entry.weather.wind_kmh) : '–'
+    case 'weather_code':
+      return entry.weather ? String(entry.weather.weather_code) : '–'
+    case 'weather_source':
+      return entry.weather?.source ?? '–'
     case 'participant_name':
     case 'participant_email':
       return t('export.column.hiddenPreview')
@@ -355,6 +398,7 @@ export default function ExportPage() {
     photo: true,
     audio: true,
     video: true,
+    drawing: true,
   })
   const [includeCsv, setIncludeCsv] = useState(true)
   const [busy, setBusy] = useState(false)

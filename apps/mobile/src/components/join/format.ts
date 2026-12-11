@@ -25,10 +25,11 @@ const ENTRY_TYPE_LABELS: Record<string, JoinKey> = {
   audio: 'entryType.audio',
   scale: 'entryType.scale',
   choice: 'entryType.choice',
+  drawing: 'entryType.drawing',
 };
 
-// Display order matching the invitation card wording ("Fotos, texto, vídeo, áudio e escala").
-const ENTRY_TYPE_ORDER = ['photo', 'text', 'video', 'audio', 'scale', 'choice'] as const;
+// Keep drawing beside photos; both use an image, while the written answers follow.
+const ENTRY_TYPE_ORDER = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice'] as const;
 
 function parseDate(value: string): Date {
   return value.length <= 10

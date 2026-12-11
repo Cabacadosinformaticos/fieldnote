@@ -130,7 +130,7 @@ export type EntryFilters = {
 }
 
 export type ExportScope = 'all' | 'filtered'
-export type ExportMediaType = 'photo' | 'audio' | 'video'
+export type ExportMediaType = 'photo' | 'audio' | 'video' | 'drawing'
 
 export type ExportHistoryItem = {
   id: number

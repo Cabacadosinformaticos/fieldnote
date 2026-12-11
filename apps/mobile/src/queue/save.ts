@@ -1,9 +1,11 @@
+import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Location from 'expo-location';
 
 import { cancelLocalNotification } from '@/notifications/localPlan';
 
+import { fetchCurrentWeather } from '../weather/openMeteo';
 import { insertOutboxEntry } from './outbox';
 import { routeKeyFor, takeRoute } from './routeTracker';
 import { flushOutbox, scheduleOutboxRetry } from './sender';
@@ -14,6 +16,7 @@ import type {
   MediaAttachment,
   PromptActivity,
   ScaleShown,
+  WeatherPayload,
 } from './types';
 
 const MEDIA_DIRECTORY = 'fieldnote-entries';
@@ -80,6 +83,7 @@ async function captureLocation(activity: PromptActivity): Promise<Coordinates | 
 export type MediaSource = {
   uri: string;
   mimeType: string;
+  copyOnly?: boolean;
 };
 
 export type SaveEntryInput = {
@@ -90,6 +94,8 @@ export type SaveEntryInput = {
   scaleShown?: ScaleShown;
   choice?: string;
   mediaUris?: MediaSource[];
+  fromGallery?: boolean;
+  capturedAt?: string | null;
 };
 
 export function mimeTypeForUri(uri: string, type: CaptureType): string {
@@ -137,8 +143,14 @@ function extensionForMime(mimeType: string): string {
       return '.jpg';
     case 'image/png':
       return '.png';
+    case 'image/webp':
+      return '.webp';
+    case 'image/gif':
+      return '.gif';
     case 'image/heic':
       return '.heic';
+    case 'image/heif':
+      return '.heif';
     case 'video/quicktime':
       return '.mov';
     case 'video/3gpp':
@@ -183,18 +195,32 @@ async function prepareMedia(
     `${entryId}-${Crypto.randomUUID()}${extension}`,
   );
 
-  try {
-    await original.move(target);
-  } catch (error) {
-    if (!target.exists || original.exists) {
-      if (!original.exists) {
-        throw error;
-      }
+  if (source.copyOnly) {
+    try {
       await original.copy(target);
-      if (!target.exists) {
-        throw new Error('media_copy_failed');
+    } catch (error) {
+      if (target.exists) {
+        target.delete();
       }
-      original.delete();
+      throw error;
+    }
+    if (!target.exists) {
+      throw new Error('media_copy_failed');
+    }
+  } else {
+    try {
+      await original.move(target);
+    } catch (error) {
+      if (!target.exists || original.exists) {
+        if (!original.exists) {
+          throw error;
+        }
+        await original.copy(target);
+        if (!target.exists) {
+          throw new Error('media_copy_failed');
+        }
+        original.delete();
+      }
     }
   }
   if (!target.exists) {
@@ -299,6 +325,13 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
   const id = Crypto.randomUUID();
   const recordedAt = new Date().toISOString();
   const location = await captureLocation(activity);
+  let weather: WeatherPayload | null = null;
+  if (location) {
+    const network = await NetInfo.fetch().catch(() => null);
+    if (network?.isConnected && network.isInternetReachable !== false) {
+      weather = await fetchCurrentWeather(location.latitude, location.longitude);
+    }
+  }
   const media =
     sources.length > 0 ? await prepareAllMedia(id, sources) : [];
   const route = activity.trackRoute
@@ -318,9 +351,9 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,
       route,
-      weather: null,
-      fromGallery: false,
-      capturedAt: null,
+      weather,
+      fromGallery: input.fromGallery ?? false,
+      capturedAt: input.fromGallery ? (input.capturedAt ?? null) : null,
     };
     const contentSha256 = await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,

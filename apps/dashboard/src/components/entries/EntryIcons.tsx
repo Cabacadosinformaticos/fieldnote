@@ -48,6 +48,15 @@ export function TextIcon(props: IconProps) {
   )
 }
 
+export function DrawingIcon(props: IconProps) {
+  return (
+    <svg {...stroke} {...props}>
+      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+      <path d="m5 15 4 4" />
+    </svg>
+  )
+}
+
 export function ScaleIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -235,7 +244,7 @@ const kindIcons: Record<Exclude<TimelineKind, 'request'>, ComponentType<IconProp
   text: TextIcon,
   scale: ScaleIcon,
   choice: ChoiceIcon,
-  drawing: PhotoIcon,
+  drawing: DrawingIcon,
 }
 
 export function ChoiceIcon(props: IconProps) {

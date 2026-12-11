@@ -172,6 +172,43 @@ const daily = {
   'record.photo.noteOptional': '(opcional)',
   'record.photo.notePlaceholder': 'Escreva uma frase curta',
 
+  'record.drawing.backgroundTitle': 'Escolha o fundo do desenho',
+  'record.drawing.blank': 'Folha em branco',
+  'record.drawing.takePhoto': 'Tirar uma foto',
+  'record.drawing.choosePhoto': 'Escolher da galeria',
+  'record.drawing.help':
+    'Pode desenhar numa folha branca ou sobre uma foto. A frase é a única alternativa textual para o desenho.',
+  'record.drawing.colors': 'Cor do traço',
+  'record.drawing.color.black': 'Preto',
+  'record.drawing.color.red': 'Vermelho',
+  'record.drawing.color.blue': 'Azul',
+  'record.drawing.color.green': 'Verde',
+  'record.drawing.color.orange': 'Cor de laranja',
+  'record.drawing.color.white': 'Branco',
+  'record.drawing.width': 'Espessura',
+  'record.drawing.width.thin': 'Fino',
+  'record.drawing.width.medium': 'Médio',
+  'record.drawing.width.thick': 'Grosso',
+  'record.drawing.undo': 'Anular',
+  'record.drawing.clear': 'Limpar tudo',
+  'record.drawing.clearConfirmTitle': 'Limpar o desenho?',
+  'record.drawing.clearConfirmBody':
+    'Todos os traços serão removidos. Esta ação não pode ser desfeita.',
+  'record.drawing.clearConfirm': 'Limpar tudo',
+  'record.drawing.noteLabel': 'Uma frase sobre o desenho (opcional)',
+  'record.drawing.noteHelp': 'Esta frase é a única alternativa textual para a imagem.',
+  'record.drawing.notePlaceholder': 'Escreva uma frase curta',
+  'record.drawing.full': 'O desenho já está cheio. Desfaça ou guarde.',
+  'record.drawing.preparing': 'A preparar o desenho…',
+  'record.drawing.captureError':
+    'Não foi possível preparar o desenho. O seu desenho continua aqui; tente outra vez.',
+  'record.drawing.galleryError':
+    'Não foi possível escolher a foto. Tente outra vez.',
+  'record.drawing.imageUnsupported':
+    'Este formato de imagem não pode ser usado. Escolha uma foto JPEG, HEIC, HEIF, WebP ou GIF.',
+  'record.drawing.pngBackgroundUnsupported':
+    'Escolha uma foto que não esteja em PNG ou tire uma foto. O desenho é guardado em PNG.',
+
   'record.text.label': 'A sua resposta',
   'record.text.placeholder': 'Escreva aqui a sua resposta',
   'record.text.toAudio': 'Gravar áudio em vez disso',
@@ -274,6 +311,10 @@ const daily = {
   'entry.photoLabel': 'A sua fotografia',
   'entry.photoSent':
     'A fotografia foi enviada para a equipa do estudo. Já não está guardada neste telemóvel.',
+  'entry.drawingLabel': 'O seu desenho',
+  'entry.drawingPhotoLabel': 'A fotografia de fundo do seu desenho',
+  'entry.drawingSent':
+    'O desenho foi enviado para a equipa do estudo. Já não está guardado neste telemóvel.',
   'entry.videoSent':
     'O vídeo foi enviado para a equipa do estudo. Já não está guardado neste telemóvel.',
   'entry.audioSent':

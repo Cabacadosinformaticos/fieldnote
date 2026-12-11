@@ -226,6 +226,7 @@ const join = {
   'entryType.audio': 'áudio',
   'entryType.scale': 'escala',
   'entryType.choice': 'escolha',
+  'entryType.drawing': 'desenho',
   'entryType.empty': 'Ainda não definido',
 
   'date.unknown': 'Datas a anunciar',

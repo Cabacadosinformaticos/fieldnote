@@ -452,6 +452,142 @@ def test_location_is_stored_when_the_activity_requests_it(
     assert entry.longitude == -9.1
 
 
+def _weather(fetched_at: str = "2026-11-01T10:00:00Z") -> dict[str, object]:
+    return {
+        "temperature_c": 14.5,
+        "precipitation_mm": 0,
+        "wind_kmh": 12,
+        "weather_code": 0,
+        "source": "open-meteo",
+        "fetched_at": fetched_at,
+    }
+
+
+def test_weather_and_gallery_photo_are_stored_when_valid(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    make_activity,
+    make_media,
+    monkeypatch,
+) -> None:
+    activity = make_activity(("photo",), capture_location=True)
+    entry_id = uuid.uuid4()
+    media = make_media(entry_id)
+    monkeypatch.setattr(storage, "object_exists", lambda _key: True)
+    payload = entry_payload(
+        activity,
+        id=str(entry_id),
+        entry_type="photo",
+        body=None,
+        media_object_ids=[str(media.id)],
+        latitude=38.7,
+        longitude=-9.1,
+        weather=_weather(),
+        from_gallery=True,
+        captured_at="2026-11-01T09:30:00+00:00",
+    )
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 200, response.text
+    entry = session.get(Entry, entry_id)
+    assert entry is not None
+    assert entry.weather is not None
+    assert entry.weather["temperature_c"] == 14.5
+    assert entry.weather["source"] == "open-meteo"
+    assert datetime.fromisoformat(
+        str(entry.weather["fetched_at"]).replace("Z", "+00:00")
+    ) == datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
+    assert entry.from_gallery is True
+    assert entry.captured_at == datetime(2026, 11, 1, 9, 30, tzinfo=UTC)
+
+
+def test_weather_without_location_is_refused(
+    client: TestClient, participant: Participant, activity: Activity
+) -> None:
+    response = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, weather=_weather()),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "weather_requires_location"
+
+
+def test_weather_outside_recording_window_is_refused(
+    client: TestClient,
+    participant: Participant,
+    make_activity,
+) -> None:
+    activity = make_activity(("text",), capture_location=True)
+    payload = entry_payload(
+        activity,
+        latitude=38.7,
+        longitude=-9.1,
+        weather=_weather("2026-11-01T10:16:00+00:00"),
+    )
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "weather_out_of_window"
+
+
+def test_gallery_flag_is_refused_for_text_entries(
+    client: TestClient, participant: Participant, activity: Activity
+) -> None:
+    response = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, from_gallery=True),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "gallery_not_allowed"
+
+
+def test_captured_at_without_gallery_flag_is_refused(
+    client: TestClient, participant: Participant, activity: Activity
+) -> None:
+    response = client.post(
+        ENTRIES,
+        headers=device_headers(),
+        json=entry_payload(activity, captured_at="2026-11-01T09:30:00+00:00"),
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "captured_at_invalid"
+
+
+def test_captured_at_after_recording_window_is_refused(
+    client: TestClient,
+    participant: Participant,
+    make_activity,
+    make_media,
+    monkeypatch,
+) -> None:
+    activity = make_activity(("photo",))
+    entry_id = uuid.uuid4()
+    media = make_media(entry_id)
+    monkeypatch.setattr(storage, "object_exists", lambda _key: True)
+    payload = entry_payload(
+        activity,
+        id=str(entry_id),
+        entry_type="photo",
+        body=None,
+        media_object_ids=[str(media.id)],
+        from_gallery=True,
+        captured_at="2026-11-01T10:05:01+00:00",
+    )
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "captured_at_invalid"
+
+
 def _route_point(seconds: int = 0, **overrides: object) -> dict[str, object]:
     point: dict[str, object] = {
         "lat": 38.7,

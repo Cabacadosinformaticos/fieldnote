@@ -2593,3 +2593,28 @@ img.en-detail-media-file {
   width: 16px;
   height: 16px;
 }
+.en-context-section {
+  gap: var(--fn-space-12);
+}
+
+.en-context-weather,
+.en-context-gallery {
+  display: grid;
+  gap: var(--fn-space-4);
+}
+
+.en-context-line,
+.en-context-subline,
+.en-context-note {
+  margin: 0;
+  color: var(--fn-color-text);
+  font-size: var(--fn-text-14);
+  line-height: 1.5;
+}
+
+.en-context-source,
+.en-context-subline,
+.en-context-note {
+  color: var(--fn-color-text-muted);
+  font-size: var(--fn-text-12);
+}

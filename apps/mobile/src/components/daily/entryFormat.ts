@@ -117,7 +117,10 @@ export function formatReceived(iso: string): string {
 }
 
 export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
-  return entry.entryType === 'choice' ? entry.payload.choice : null;
+  if (entry.entryType === 'choice') {
+    return entry.payload.choice;
+  }
+  return entry.entryType === 'drawing' ? entry.payload.body : null;
 }
 
 export function entriesForStudy<T extends Pick<OutboxEntry, 'studyId'>>(
