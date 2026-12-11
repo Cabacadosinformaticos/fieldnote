@@ -1,3 +1,5 @@
+"""ORM models tracking external erasure requests and pending S3 file deletions."""
+
 import uuid
 from datetime import datetime
 

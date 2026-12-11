@@ -116,6 +116,7 @@ class EmailCodePurpose(StrEnum):
 
 
 class AgeBand(StrEnum):
+    # Coarse age buckets so the volunteer pool never collects exact birthdates.
     AGE_18_24 = "18-24"
     AGE_25_34 = "25-34"
     AGE_35_44 = "35-44"
@@ -149,10 +150,12 @@ class TransportMode(StrEnum):
 
 
 def _values(enum_cls: type[StrEnum]) -> list[str]:
+    """Extract string values instead of member names for SQLAlchemy's ENUM mapping."""
     return [member.value for member in enum_cls]
 
 
 def _enum(enum_cls: type[StrEnum], name: str) -> ENUM:
+    """Bind a StrEnum to an existing PostgreSQL enum type managed by migrations."""
     return ENUM(enum_cls, name=name, create_type=False, values_callable=_values)
 
 

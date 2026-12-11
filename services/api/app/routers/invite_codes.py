@@ -27,6 +27,7 @@ def _study(session: Session, study_id: uuid.UUID) -> Study:
 
 
 def _out(code: InviteCode, counts: dict[str, int] | None = None) -> StudyCodeOut:
+    """Serialize a study invite code together with waiting/approved/declined counters."""
     counts = counts or {"waiting_count": 0, "approved_count": 0, "declined_count": 0}
     return StudyCodeOut(
         id=code.id,
@@ -53,6 +54,7 @@ def create_study_code(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> StudyCodeOut:
+    """Create a new shareable study code with usage and approval rules."""
     study = _study(session, study_id)
     code = service.create_study_code(
         session,
@@ -74,6 +76,7 @@ def list_study_codes(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> list[StudyCodeOut]:
+    """List every study code along with its entrant counts."""
     _study(session, study_id)
     codes = service.list_study_codes(session, study_id)
     counts = service.usage_counts(session, [code.id for code in codes])
@@ -88,8 +91,10 @@ def update_study_code(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> StudyCodeOut:
+    """Update caps, expiry or active toggle on an existing study code."""
     study = _study(session, study_id)
     code = service.get_study_code(session, study_id, code_id)
+    # Only pass fields explicitly sent so omitted nullable limits stay untouched.
     changes = payload.model_dump(exclude_unset=True)
     if changes:
         service.update_study_code(session, study, code, changes, access.user)
@@ -104,6 +109,7 @@ def regenerate_study_code(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> StudyCodeOut:
+    """Replace the secret code string while keeping the code record and participant history."""
     study = _study(session, study_id)
     code = service.get_study_code(session, study_id, code_id)
     service.regenerate_study_code(session, study, code, access.user)

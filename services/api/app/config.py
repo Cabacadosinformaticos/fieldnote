@@ -1,3 +1,5 @@
+"""Application configuration loaded from ``FIELDNOTE_*`` environment variables."""
+
 from typing import Literal
 
 from pydantic import model_validator
@@ -9,11 +11,14 @@ _DEVELOPMENT_JWT_SECRET = "fieldnote-development-jwt-secret-not-for-production"
 
 
 class Settings(BaseSettings):
+    """Runtime settings for DB, S3/Garage, RabbitMQ, auth cookies and rate limits."""
+
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
     database_url: str = "postgresql+psycopg://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
     environment: str = "development"
 
+    # Garage defaults to path-style/region "garage" in local compose setups.
     s3_endpoint: str = "http://localhost:8080"
     s3_bucket: str = "media"
     s3_access_key: str = "GK0123456789abcdef01234567"
@@ -41,6 +46,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = True
     cookie_samesite: Literal["lax", "strict", "none"] = "strict"
 
+    # 5 attempts in 15 min seems reasonable; TOTP failures share this counter too.
     login_max_failures: int = 5
     login_lockout_minutes: int = 15
     login_failure_delay_seconds: float = 0.25
@@ -57,6 +63,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_security_settings(self) -> "Settings":
+        # Fail fast at startup if production is missing a real secret or allows plain HTTP cookies.
         if self.environment.strip().lower() == "production":
             if not self.jwt_secret:
                 raise ValueError(

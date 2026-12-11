@@ -1,3 +1,5 @@
+"""FastAPI application wiring: middlewares, error envelope, health checks and SPA fallback."""
+
 from http import HTTPStatus
 from pathlib import Path
 
@@ -44,6 +46,7 @@ async def security_headers(request: Request, call_next):
 
 @app.middleware("http")
 async def audit_origin(request: Request, call_next):
+    """Bind request origin metadata (client, IP, browser) to a ContextVar for audit logs."""
     token = origin.bind(request)
     try:
         return await call_next(request)
@@ -52,6 +55,7 @@ async def audit_origin(request: Request, call_next):
 
 
 def _error_code(status_code: int) -> str:
+    """Fallback snake_case error code derived from the standard HTTP reason phrase."""
     try:
         phrase = HTTPStatus(status_code).phrase
     except ValueError:
@@ -108,6 +112,7 @@ def _dashboard_response(path: str) -> Response | None:
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(request: Request, exc: HTTPException) -> Response:
+    """Wrap HTTP errors in our JSON envelope, or serve the SPA on non-API 404 GETs."""
     # An unmatched GET that is not under /api is a client-side route of the dashboard.
     if (
         exc.status_code == 404
@@ -131,6 +136,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
 async def validation_exception_handler(
     _request: Request, _exc: RequestValidationError
 ) -> JSONResponse:
+    """Hide Pydantic's internal error structure behind a consistent 422 payload."""
     return JSONResponse(
         status_code=422,
         content={"error": {"code": "validation_error", "message": "Request validation failed."}},
@@ -139,6 +145,7 @@ async def validation_exception_handler(
 
 @router.get("/health")
 async def health() -> dict[str, str]:
+    """Liveness probe: only confirms the Python process is answering requests."""
     return {"status": "ok"}
 
 
@@ -158,6 +165,7 @@ def ready() -> JSONResponse:
 
 
 def _database_ok() -> bool:
+    """Run a trivial query to verify the replica can reach the Postgres primary."""
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
@@ -168,6 +176,7 @@ def _database_ok() -> bool:
 
 def _broker_ok() -> bool:
     """Ready when any broker address of the cluster accepts a connection."""
+    # Short timeouts keep /health/ready snappy even when a broker node is blackholed.
     for address in settings.rabbitmq_url.split(","):
         url = address.strip()
         if not url:
@@ -184,6 +193,7 @@ def _broker_ok() -> bool:
     return False
 
 
+# Discover and mount every router module under /api/v1 automatically.
 app.include_router(router)
 for module_router in discover_routers():
     app.include_router(module_router, prefix=API_PREFIX)

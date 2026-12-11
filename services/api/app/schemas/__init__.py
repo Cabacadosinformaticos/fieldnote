@@ -1,3 +1,5 @@
+"""Pydantic request and response schemas for the API."""
+
 from app.schemas.auth import (
     LoginRequest,
     TokenResponse,

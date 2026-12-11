@@ -1,3 +1,5 @@
+"""Append-only audit log table recording security and domain events."""
+
 import uuid
 from datetime import datetime
 
@@ -10,6 +12,8 @@ from app.models.enums import AuditActorType, audit_actor_type
 
 
 class AuditLog(Base):
+    """Immutable audit trail entry with actor, action, target and origin context."""
+
     __tablename__ = "audit_log"
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

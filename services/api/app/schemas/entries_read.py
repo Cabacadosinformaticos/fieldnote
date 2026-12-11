@@ -27,6 +27,8 @@ class MediaOut(BaseModel):
 
 
 class EntryOut(BaseModel):
+    """Full entry card including prompt timing, context, tags and signed media URLs."""
+
     id: uuid.UUID
     participant_id: uuid.UUID
     participant_alias: str | None
@@ -58,6 +60,8 @@ class EntryOut(BaseModel):
 
 
 class EntryListResponse(BaseModel):
+    """Cursor-paginated entry list together with faceted filter counts."""
+
     items: list[EntryOut]
     next_cursor: str | None = None
     total: int
@@ -94,15 +98,20 @@ class TimelineEntry(BaseModel):
 
 
 class TimelineMarker(BaseModel):
+    """Prompt lifecycle marker rendered on a participant's timeline lane."""
+
     prompt_id: uuid.UUID
     activity_id: uuid.UUID
     status: PromptStatus
     scheduled_at: datetime | None
     sent_at: datetime | None
+    # True when the prompt has no matching entry yet (drawn as an unfilled marker).
     hollow: bool = True
 
 
 class TimelineLane(BaseModel):
+    """One participant row in the study timeline view."""
+
     participant_id: uuid.UUID
     alias: str | None
     entries: list[TimelineEntry] = Field(default_factory=list)
@@ -127,6 +136,8 @@ class AdherencePrompt(BaseModel):
 
 
 class AdherenceCell(BaseModel):
+    """One scheduled slot cell in a participant's daily adherence matrix."""
+
     occurrence: int
     state: Literal["answered", "expired", "sent_pending", "not_sent"]
     prompts: list[AdherencePrompt] = Field(default_factory=list)
@@ -153,6 +164,8 @@ class AdherenceSummary(BaseModel):
 
 
 class AdherenceResponse(BaseModel):
+    """Complete adherence matrix and overall percentage summary for a participant."""
+
     participant: AdherenceParticipant
     days: list[AdherenceDay]
     slots: list[int]

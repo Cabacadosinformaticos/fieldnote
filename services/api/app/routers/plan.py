@@ -24,4 +24,5 @@ def get_study_plan(
     _access: Annotated[StudyAccess, Depends(study_member)],
     plan_date: Annotated[date, Query(alias="date")],
 ) -> dict[str, object]:
+    """Return the scheduler's planned/unplanned prompts and availability for a study date."""
     return plan.study_plan(session, study_id, plan_date)

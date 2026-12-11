@@ -45,11 +45,14 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @dataclass(frozen=True)
 class AccountAuth:
+    """Authenticated participant account and the specific device token used."""
+
     account: ParticipantAccount
     token: AccountDeviceToken
 
 
 def _resolve_account(session: Session, authorization: str | None) -> AccountAuth:
+    """Validate ``Authorization: Account <token>`` and bump ``last_used_at``."""
     scheme, _, raw = (authorization or "").partition(" ")
     token = raw.strip()
     if scheme.lower() != "account" or not token:
@@ -77,6 +80,7 @@ def current_account(
     session: SessionDep,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> AccountAuth:
+    """FastAPI dependency requiring an authenticated participant account."""
     return _resolve_account(session, authorization)
 
 
@@ -84,6 +88,7 @@ def optional_account(
     session: SessionDep,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> AccountAuth | None:
+    """Resolve account auth if an Authorization header is present, otherwise return None."""
     if not authorization:
         return None
     return _resolve_account(session, authorization)
@@ -94,10 +99,12 @@ OptionalAccountDep = Annotated[AccountAuth | None, Depends(optional_account)]
 
 
 def _client_ip(request: Request) -> str:
+    # Fall back to a sentinel bucket if no client IP header/peer is available.
     return client_address(request) or "unknown"
 
 
 def _study_summary(session: Session, study: Study) -> StudySummaryOut:
+    """Build the compact study summary nested inside account participation cards."""
     card = participation_service.study_card(session, study)
     return StudySummaryOut(
         id=study.id,
@@ -146,6 +153,7 @@ def _pool_member_out(member: PoolMember) -> PoolMemberOut:
 
 
 def _account_out(session: Session, account: ParticipantAccount) -> AccountOut:
+    """Serialize the account with masked email and currently linked participations."""
     email = service.decrypt_email(account.email_encrypted, account.id)
     return AccountOut(
         confirmed=account.confirmed_at is not None,
@@ -164,6 +172,7 @@ def _account_out(session: Session, account: ParticipantAccount) -> AccountOut:
 
 
 def _sign_in_out(session: Session, result: service.SignInResult) -> SignInOut:
+    """Build the sign-in response carrying freshly rotated device tokens and pool credential."""
     participations = []
     for restored in result.participations:
         study = session.get(Study, restored.participant.study_id)
@@ -187,6 +196,7 @@ def _sign_in_out(session: Session, result: service.SignInResult) -> SignInOut:
 
 @router.post("/recovery", status_code=201, response_model=RecoveryAccountOut)
 def create_recovery_account(session: SessionDep) -> RecoveryAccountOut:
+    """Create an unconfirmed account and return its one-time recovery code and token."""
     _account, code, token = service.create_recovery_account(session)
     return RecoveryAccountOut(recovery_code=code, account_token=token)
 
@@ -197,6 +207,7 @@ def confirm_account(
     auth: AccountDep,
     session: SessionDep,
 ) -> AccountOut:
+    """Mark the account confirmed after the participant saves their recovery code and link tokens."""
     service.confirm_account(session, auth.account, payload.device_tokens, payload.pool_credential)
     return _account_out(session, auth.account)
 
@@ -207,6 +218,7 @@ def sign_in_with_recovery(
     request: Request,
     session: SessionDep,
 ) -> SignInOut:
+    """Restore participations and pool membership onto this device using a recovery code."""
     result = service.sign_in_with_recovery(
         session,
         raw_code=payload.code,
@@ -223,6 +235,7 @@ def request_email_code(
     auth: OptionalAccountDep,
     session: SessionDep,
 ) -> EmailCodeSentOut:
+    """Send a 6-digit email code for either sign-in or adding email recovery."""
     account = auth.account if auth is not None else None
     if account is not None and account.confirmed_at is None:
         raise ApiError(
@@ -241,6 +254,7 @@ def verify_email_code(
     auth: OptionalAccountDep,
     session: SessionDep,
 ) -> AccountOut | SignInOut:
+    # Same endpoint handles attaching an email while signed in and passwordless sign-in when signed out.
     ip = _client_ip(request)
     if auth is not None:
         service.add_email_method(
@@ -260,6 +274,7 @@ def verify_email_code(
 
 @router.get("/me", response_model=AccountOut)
 def get_account(auth: AccountDep, session: SessionDep) -> AccountOut:
+    """Return the signed-in participant account summary."""
     return _account_out(session, auth.account)
 
 
@@ -269,6 +284,7 @@ def link_participations(
     auth: AccountDep,
     session: SessionDep,
 ) -> AccountOut:
+    """Attach existing device participations or a pool credential to this account."""
     service.link_to_account(session, auth.account, payload.device_tokens, payload.pool_credential)
     return _account_out(session, auth.account)
 
@@ -279,6 +295,7 @@ def remove_sign_in_method(
     auth: AccountDep,
     session: SessionDep,
 ) -> AccountOut:
+    """Remove one sign-in method as long as another remains configured."""
     service.remove_method(session, auth.account, method)
     return _account_out(session, auth.account)
 
@@ -289,4 +306,5 @@ def delete_account(
     session: SessionDep,
     erase_study_data: bool = False,
 ) -> None:
+    """Delete the account and optionally schedule erasure for its linked participations."""
     service.delete_account(session, auth.account, erase_study_data=erase_study_data)

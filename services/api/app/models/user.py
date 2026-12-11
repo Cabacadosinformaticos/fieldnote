@@ -1,3 +1,5 @@
+"""ORM models for researcher/administrator accounts, refresh tokens and password resets."""
+
 import uuid
 from datetime import datetime
 
@@ -9,6 +11,8 @@ from app.models.enums import UserRole, user_role
 
 
 class UserAccount(Base):
+    """Dashboard user (admin or researcher) with lockout counters and optional TOTP state."""
+
     __tablename__ = "user_account"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -20,11 +24,14 @@ class UserAccount(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     totp_secret: Mapped[str | None] = mapped_column(Text)
     totp_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Blocks replaying the same 6-digit TOTP code inside its 30s window.
     last_totp_step: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class RefreshToken(Base):
+    """Rotating refresh token grouped by family_id so token reuse revokes the whole session."""
+
     __tablename__ = "refresh_token"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

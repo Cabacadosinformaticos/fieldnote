@@ -46,15 +46,18 @@ _failure_lock = threading.Lock()
 
 
 def _failure_key(email: str) -> str:
+    # Hash before storing in _failure_counts so raw emails don't linger in memory.
     return hashlib.sha256(email.encode("utf-8")).hexdigest()
 
 
 def _note_failure(email: str) -> None:
+    """Bump the progressive per-email sleep to slow down online password guessing."""
     key = _failure_key(email)
     with _failure_lock:
         count = min(_failure_counts.get(key, 0) + 1, settings.login_failure_delay_max_failures)
         _failure_counts[key] = count
         if len(_failure_counts) > 10_000:
+            # Simple cap so a spray of random emails cannot grow the dict unboundedly.
             _failure_counts.clear()
     delay = count * settings.login_failure_delay_seconds
     if delay > 0:
@@ -89,6 +92,7 @@ def _register_failure(user: UserAccount) -> bool:
 
 
 def _authenticate_password(session: Session, email: str, password: str) -> UserAccount:
+    """Verify email + password under a row lock, enforcing lockout and constant-time dummy work."""
     user = session.scalar(
         select(UserAccount)
         .where(UserAccount.email == email)
@@ -96,6 +100,7 @@ def _authenticate_password(session: Session, email: str, password: str) -> UserA
         .execution_options(populate_existing=True)
     )
     if user is None:
+        # Run Argon2id anyway so missing emails take roughly as long as wrong passwords.
         passwords.dummy_verify(password)
         _note_failure(email)
         _audit_login_failure(session, None, email, "unknown_email")
@@ -118,6 +123,7 @@ def _authenticate_password(session: Session, email: str, password: str) -> UserA
         raise ApiError(401, "invalid_credentials", INVALID_CREDENTIALS)
 
     _clear_failures(email)
+    # Admins keep their failure counter until TOTP passes too, cleared in login/confirm_totp.
     if user.role != UserRole.ADMIN:
         user.failed_logins = 0
         user.locked_until = None
@@ -125,6 +131,7 @@ def _authenticate_password(session: Session, email: str, password: str) -> UserA
 
 
 def _set_refresh_cookie(response: Response, raw: str) -> None:
+    """Attach the HttpOnly refresh cookie scoped to /api/v1/auth."""
     response.set_cookie(
         key=settings.refresh_cookie_name,
         value=raw,
@@ -178,6 +185,7 @@ def login(
     response: Response,
     session: Annotated[Session, Depends(get_session)],
 ) -> TokenResponse:
+    """Authenticate email/password (plus TOTP for admins) and issue access + refresh tokens."""
     email = payload.email.strip().lower()
     user = _authenticate_password(session, email, payload.password)
     if user.locked_until is not None and user.locked_until > datetime.now(UTC):
@@ -230,6 +238,7 @@ def refresh(
     response: Response,
     session: Annotated[Session, Depends(get_session)],
 ) -> TokenResponse | Response:
+    """Rotate the HttpOnly refresh cookie and mint a fresh short-lived access token."""
     raw = request.cookies.get(settings.refresh_cookie_name)
     if not raw:
         return _invalid_refresh_response()
@@ -255,6 +264,7 @@ def refresh(
     try:
         new_raw, row = tokens.rotate_refresh_token(session, raw)
     except tokens.RefreshTokenReuse as exc:
+        # Reusing a superseded token revokes the whole family; audit so stolen cookies stand out.
         user = session.get(UserAccount, exc.user_id)
         record(
             session,
@@ -285,6 +295,7 @@ def logout(
     response: Response,
     session: Annotated[Session, Depends(get_session)],
 ) -> None:
+    """Revoke the current refresh token family and clear the browser cookie."""
     raw = request.cookies.get(settings.refresh_cookie_name)
     if raw:
         row = tokens.revoke_family_for_token(session, raw)
@@ -298,6 +309,7 @@ def logout(
                 actor_type=AuditActorType.USER if user is not None else AuditActorType.SYSTEM,
             )
             session.commit()
+    # limpar a cookie mesmo que o token já tenha expirado ou não exista na BD
     _delete_refresh_cookie(response)
 
 
@@ -358,6 +370,7 @@ def enrol_totp(
     payload: TotpEnrolmentRequest,
     session: Annotated[Session, Depends(get_session)],
 ) -> TotpEnrolmentResponse:
+    """Generate a provisional TOTP secret and otpauth URI for an administrator."""
     email = payload.email.strip().lower()
     user = _authenticate_password(session, email, payload.password)
 

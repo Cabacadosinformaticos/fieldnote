@@ -49,6 +49,7 @@ class MetricsMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Skip /metrics itself so Prometheus scrapes don't pollute our own request counters.
         if scope["type"] != "http" or scope.get("path") == METRICS_PATH:
             await self.app(scope, receive, send)
             return
@@ -66,6 +67,7 @@ class MetricsMiddleware:
             await self.app(scope, receive, observe)
         finally:
             route = scope.get("route")
+            # Label by route template (e.g. /studies/{study_id}) rather than raw UUIDs to keep cardinality bounded.
             route_path = getattr(route, "path", None) or "unmatched"
             labels = {
                 "method": scope.get("method", ""),
@@ -102,6 +104,7 @@ class DatabaseCollector:
                     or 0
                 )
         except SQLAlchemyError:
+            # Emit only database_up=0 when the DB is unreachable rather than stale zeros for counts.
             database_up.add_metric([], 0)
             yield database_up
             return
@@ -119,6 +122,7 @@ REGISTRY.register(DatabaseCollector())
 
 @router.get("/metrics", include_in_schema=False)
 def metrics() -> Response:
+    """Expose Prometheus text exposition metrics for internal scraping."""
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 

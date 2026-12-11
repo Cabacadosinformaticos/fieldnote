@@ -36,6 +36,8 @@ RECONNECT_MAX_SECONDS = 30.0
 
 
 class Publisher(Protocol):
+    """Minimal publisher interface so tests can swap PikaPublisher for a fake."""
+
     def publish(self, event_type: str, payload: dict[str, object]) -> None: ...
 
 
@@ -55,6 +57,7 @@ class PikaPublisher:
         self.close()
 
     def connect(self) -> None:
+        """Open a blocking AMQP connection, enable confirms and ensure the fan-out exchange exists."""
         parameters = pika.URLParameters(self._url)
         parameters.heartbeat = 60
         parameters.blocked_connection_timeout = 30
@@ -65,12 +68,14 @@ class PikaPublisher:
         self._channel = channel
 
     def close(self) -> None:
+        """Close the broker connection if it is still open."""
         if self._connection is not None and self._connection.is_open:
             self._connection.close()
         self._connection = None
         self._channel = None
 
     def publish(self, event_type: str, payload: dict[str, object]) -> None:
+        """Send one event as persistent JSON (delivery_mode=2) to its queue or exchange."""
         if self._channel is None:
             raise RuntimeError("The publisher is not connected.")
         body = json.dumps(payload, separators=(",", ":"), default=str).encode("utf-8")
@@ -125,6 +130,7 @@ def run(
     publisher_factory: Callable[[], AbstractContextManager[PikaPublisher]] = _publisher,
     session_factory: sessionmaker[Session] = SessionLocal,
 ) -> None:
+    """Continuously drain unpublished outbox rows, backing off when DB or RabbitMQ drops."""
     delay = 1.0
     while True:
         try:
@@ -137,12 +143,14 @@ def run(
         except (pika.exceptions.AMQPError, OSError, SQLAlchemyError) as exc:
             logger.warning("outbox relay unavailable (%s); retrying in %.1f seconds", exc, delay)
             time.sleep(delay)
+            # backoff exponencial até 30s para não martelar o broker quando está em baixo
             delay = min(delay * 2, RECONNECT_MAX_SECONDS)
         else:
             delay = 1.0
 
 
 def main() -> None:
+    """Process entrypoint for the outbox relay worker."""
     origin.set_process_client(origin.AUTOMATIC_TASK)
     logging.basicConfig(
         level=logging.INFO,

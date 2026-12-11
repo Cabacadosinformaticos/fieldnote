@@ -47,6 +47,7 @@ AdminUser = Annotated[UserAccount, Depends(require_admin)]
 
 
 def _account_out(summary: service.AccountSummary) -> AccountOut:
+    """Project an internal AccountSummary into the admin account response schema."""
     user = summary.user
     return AccountOut(
         id=user.id,
@@ -159,6 +160,7 @@ def list_all_studies(session: SessionDep, _admin: AdminUser) -> list[AdminStudyO
 
 
 def _parse_audit_bound(value: object) -> object:
+    """Parse ``since``/``until`` query strings as date or datetime without collapsing dates."""
     if not isinstance(value, str):
         return value
     raw = value.strip()
@@ -206,6 +208,7 @@ def list_audit_log(
     detail_studies = service.detail_study_titles(session, page.events)
 
     def _target_label(event) -> str | None:
+        # Prefer the direct target label, then the participant's study, then details["study_id"].
         resolved = targets.get(event.target, (None, None))[1] if event.target else None
         if resolved is not None:
             return resolved
@@ -257,6 +260,7 @@ def pool_overview(session: SessionDep, _admin: AdminUser) -> AdminPoolOverviewOu
     """Aggregates for the administrator pool screen; never a member profile."""
     overview = pool_service.admin_overview(session)
     raw_fields = overview["fields"]
+    # Yes, admin_overview returns a plain dict; mypy needs the nudge on each field here.
     return AdminPoolOverviewOut(
         members_total=overview["members_total"],  # type: ignore[arg-type]
         members_paused=overview["members_paused"],  # type: ignore[arg-type]
@@ -373,6 +377,8 @@ def _audit_erasure_failure(
 def _require_totp(
     session: Session, admin: UserAccount, participant_id: uuid.UUID, code: str | None
 ) -> None:
+    """Re-lock the admin row and verify a fresh TOTP code before erasing a participant."""
+    # populate_existing bypasses any stale UserAccount cached in the request session.
     admin = session.scalar(
         select(UserAccount)
         .where(UserAccount.id == admin.id)

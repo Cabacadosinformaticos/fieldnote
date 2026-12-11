@@ -32,6 +32,7 @@ def list_activities(
     access: AnyMember,
     session: SessionDep,
 ) -> list[ActivityOut]:
+    """List all activities configured for a study."""
     return activities.list_activities(session, study_id)
 
 
@@ -42,6 +43,7 @@ def create_activity(
     access: Designer,
     session: SessionDep,
 ) -> ActivityOut:
+    """Add a new activity to a draft or running study (PI / co-investigator only)."""
     return activities.create_activity(session, access.user, study_id, payload)
 
 
@@ -52,6 +54,7 @@ def get_activity(
     access: AnyMember,
     session: SessionDep,
 ) -> ActivityOut:
+    """Fetch a single activity within the study."""
     return activities.get_activity(session, study_id, activity_id)
 
 
@@ -63,6 +66,7 @@ def update_activity(
     access: Designer,
     session: SessionDep,
 ) -> ActivityOut:
+    """Partially update an activity's settings or schedule window."""
     return activities.update_activity(session, access.user, study_id, activity_id, payload)
 
 
@@ -73,4 +77,5 @@ def delete_activity(
     access: Designer,
     session: SessionDep,
 ) -> None:
+    """Delete an activity from a study."""
     activities.delete_activity(session, access.user, study_id, activity_id)

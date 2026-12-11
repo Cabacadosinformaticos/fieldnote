@@ -9,6 +9,8 @@ from app.models.enums import EntryType
 
 
 class TemplateSaveRequest(BaseModel):
+    """Name chosen by the researcher when saving an activity as a template."""
+
     name: str = Field(min_length=1, max_length=80)
 
     @field_validator("name")
@@ -21,11 +23,15 @@ class TemplateSaveRequest(BaseModel):
 
 
 class TemplateFromRequest(BaseModel):
+    """Template reference and optional title override when creating a new activity."""
+
     template_id: uuid.UUID
     title: str | None = None
 
 
 class ActivityTemplateOut(BaseModel):
+    """Summary fields shown in the researcher's template picker."""
+
     id: uuid.UUID
     name: str
     created_at: datetime

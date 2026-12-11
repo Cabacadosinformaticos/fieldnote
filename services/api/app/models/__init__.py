@@ -1,3 +1,5 @@
+"""SQLAlchemy ORM models re-exported so Alembic and callers see every table."""
+
 from app.models.account import (
     AccountDeviceToken,
     AccountEmailCode,

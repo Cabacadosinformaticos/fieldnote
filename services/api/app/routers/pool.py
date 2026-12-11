@@ -33,6 +33,7 @@ from app.security.deps import StudyAccess, require_study_role
 from app.services import participation as participation_service
 from app.services import pool as service
 
+# Two sub-routers under one module so auto-discovery mounts /pool and /studies/{id}/pool together.
 router = APIRouter()
 member_router = APIRouter(prefix="/pool", tags=["pool"])
 study_router = APIRouter(prefix="/studies/{study_id}/pool", tags=["pool"])
@@ -46,6 +47,7 @@ def current_pool_member(
     session: SessionDep,
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> PoolMember:
+    """Authenticate ``Authorization: Pool <credential>`` for volunteer endpoints."""
     scheme, _, raw = (authorization or "").partition(" ")
     credential = raw.strip()
     if scheme.lower() != "pool" or not credential:
@@ -113,6 +115,7 @@ def _study_summary(session: Session, study: Study) -> StudySummaryOut:
 
 @member_router.post("/members", status_code=201, response_model=PoolJoinOut)
 def join_pool(payload: PoolJoinRequest, session: SessionDep) -> PoolJoinOut:
+    """Register a new volunteer in the pool and return their one-time credential."""
     member, credential = service.join_pool(session, payload)
     return PoolJoinOut(**_member_out(member).model_dump(), credential=credential)
 
@@ -162,6 +165,7 @@ def accept_my_invitation(
     member: MemberDep,
     session: SessionDep,
 ) -> PoolInvitationAcceptOut:
+    """Accept a pool invitation, creating a pseudonymous Participant with a new device token."""
     acceptance = service.accept_invitation(session, member, invitation_id, payload)
     participant = acceptance.participant
     study = session.get(Study, participant.study_id)
@@ -191,6 +195,7 @@ def decline_my_invitation(
 
 
 def _recruitable_study(session: Session, study_id: uuid.UUID) -> Study:
+    # Closed studies must not count or invite pool members.
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
@@ -206,6 +211,7 @@ def count_pool_members(
     access: MemberAccess,
     session: SessionDep,
 ) -> PoolCountOut:
+    """Return only the matching volunteer count so researchers never browse individual profiles."""
     _recruitable_study(session, study_id)
     return PoolCountOut(count=service.count_matching(session, payload))
 

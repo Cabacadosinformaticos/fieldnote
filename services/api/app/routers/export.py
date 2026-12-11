@@ -37,6 +37,7 @@ study_member = require_study_role()
 
 
 def _require_identity_permission(access: StudyAccess, include_identity: bool) -> None:
+    # Participant PII in exports is restricted to the PI (and platform admins).
     if include_identity and not access.is_admin and access.role != StudyRole.PRINCIPAL_INVESTIGATOR:
         raise ApiError(
             403,
@@ -66,6 +67,7 @@ def _stream_export(
     free_only: bool,
     late_only: bool,
 ) -> StreamingResponse:
+    """Build, audit and stream the study export zip; closes the generator if the audit commit fails."""
     _require_identity_permission(access, include_identity)
 
     requested_media = set(media_type or [])
@@ -149,6 +151,7 @@ def list_export_columns(
     include_identity: bool = False,
     include_media: bool = False,
 ) -> dict[str, object]:
+    """Preview which CSV columns will appear for the chosen export flags."""
     if session.get(Study, study_id) is None:
         raise ApiError(404, "not_found", "The study was not found.")
     return {
@@ -167,7 +170,9 @@ def create_ticket(
     session: Annotated[Session, Depends(get_session)],
     access: Annotated[StudyAccess, Depends(study_member)],
 ) -> dict[str, object]:
+    """Issue a short-lived signed URL so the browser can start a native file download."""
     _require_identity_permission(access, payload.include_identity)
+    # o ticket evita ter de pôr o bearer token num link de download do browser
     token = create_export_ticket(session, study_id, access.user, payload)
     return {
         "url": f"/api/v1/studies/{study_id}/export/download?ticket={token}",
@@ -181,6 +186,7 @@ def download_export(
     ticket: str,
     session: Annotated[Session, Depends(get_session)],
 ) -> StreamingResponse:
+    """Verify the signed export ticket, re-check current study membership, and stream the zip."""
     user_id, params = decode_export_ticket(ticket, study_id)
     user = session.get(UserAccount, user_id)
     if user is None:
@@ -236,6 +242,7 @@ def export_study(
     free_only: bool = False,
     late_only: bool = False,
 ) -> StreamingResponse:
+    """Direct bearer-authenticated zip export endpoint."""
     return _stream_export(
         session,
         study_id,
@@ -264,4 +271,5 @@ def list_exports(
     session: Annotated[Session, Depends(get_session)],
     _access: Annotated[StudyAccess, Depends(study_member)],
 ) -> dict[str, object]:
+    """List past exports recorded in the audit log for this study."""
     return export_history(session, study_id)

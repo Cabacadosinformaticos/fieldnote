@@ -1,6 +1,9 @@
+"""Shared SQLAlchemy declarative base and constraint naming convention."""
+
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 
+# sem isto o Alembic inventa nomes diferentes para cada constraint quando gera migrações
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_name)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
@@ -11,4 +14,6 @@ NAMING_CONVENTION = {
 
 
 class Base(DeclarativeBase):
+    """Base class inherited by all ORM models so metadata shares NAMING_CONVENTION."""
+
     metadata = MetaData(naming_convention=NAMING_CONVENTION)

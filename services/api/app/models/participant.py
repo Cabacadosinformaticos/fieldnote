@@ -1,3 +1,5 @@
+"""ORM models for participants, separated PII, consent, availability and invite codes."""
+
 import uuid
 from datetime import datetime, time
 
@@ -32,6 +34,8 @@ from app.models.enums import (
 
 
 class Participant(Base):
+    """Pseudonymous participant enrolment in one study, keyed by device token and HMAC."""
+
     __tablename__ = "participant"
     __table_args__ = (
         UniqueConstraint("study_id", "device_hash", name="uq_participant_study_device_hash"),
@@ -44,6 +48,7 @@ class Participant(Base):
     )
     alias: Mapped[str | None] = mapped_column(Text)
     admitted_by_code_id: Mapped[uuid.UUID | None] = mapped_column(
+        # uso de use_alter por causa do ciclo entre participant e invite_code
         ForeignKey(
             "invite_code.id",
             ondelete="SET NULL",
@@ -72,6 +77,8 @@ class Participant(Base):
 
 
 class ParticipantIdentity(Base):
+    """Optional contact details kept separate from Participant so cascades/exports stay clean."""
+
     __tablename__ = "participant_identity"
 
     participant_id: Mapped[uuid.UUID] = mapped_column(
@@ -82,6 +89,8 @@ class ParticipantIdentity(Base):
 
 
 class Consent(Base):
+    """Timestamped acceptance of a study's consent text (with an optional text snapshot)."""
+
     __tablename__ = "consent"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -96,6 +105,8 @@ class Consent(Base):
 
 
 class Availability(Base):
+    """Weekly availability window using ISO weekdays (1=Monday .. 7=Sunday)."""
+
     __tablename__ = "availability"
     __table_args__ = (
         CheckConstraint(
@@ -114,6 +125,8 @@ class Availability(Base):
 
 
 class StudyAnswer(Base):
+    """Onboarding question answer; question_text is copied in case the question changes later."""
+
     __tablename__ = "study_answer"
     __table_args__ = (
         UniqueConstraint(
@@ -138,6 +151,8 @@ class StudyAnswer(Base):
 
 
 class InviteCode(Base):
+    """Personal (hashed) or study-wide (plaintext) invitation code for joining a study."""
+
     __tablename__ = "invite_code"
     __table_args__ = (
         CheckConstraint(

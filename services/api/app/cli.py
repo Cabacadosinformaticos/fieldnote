@@ -13,6 +13,7 @@ from app.security.passwords import hash_password
 
 
 def _prompt_password() -> str:
+    # Interactive prompt for local setup; loops until both entries match.
     while True:
         password = getpass.getpass("Password: ")
         if not password:
@@ -25,6 +26,7 @@ def _prompt_password() -> str:
 
 
 def _read_password_from_stdin() -> str | None:
+    """Read a single password line from stdin; handy for scripts without a TTY."""
     line = sys.stdin.readline()
     if not line:
         print("No password was provided on standard input.", file=sys.stderr)
@@ -37,6 +39,7 @@ def _read_password_from_stdin() -> str | None:
 
 
 def create_admin(email: str, password: str | None = None) -> int:
+    """Insert an initial ADMIN account, returning a shell-style exit code."""
     email = email.strip().lower()
     if not email:
         print("An email address is required.", file=sys.stderr)
@@ -63,6 +66,7 @@ def create_admin(email: str, password: str | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint parsing subcommands and dispatching them."""
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
 

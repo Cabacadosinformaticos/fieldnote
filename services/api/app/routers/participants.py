@@ -53,10 +53,12 @@ def _out(
     metadata: dict[uuid.UUID, service.ParticipantMetadata] | None = None,
     adherence: dict[uuid.UUID, list[dict[str, object]]] | None = None,
 ) -> ParticipantOut:
+    """Serialize one participant, redacting activity/adherence fields when erasure is pending."""
     if routes is None:
         routes = service.entry_routes(session, [participant])
     if metadata is None:
         metadata = service.participant_metadata(session, [participant])
+    # esconder datas e aderência enquanto o apagamento estiver agendado
     hidden = participant.status == ParticipantStatus.ERASURE_SCHEDULED
     details = metadata[participant.id]
     summary = None
@@ -104,6 +106,7 @@ def add_participant(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> ParticipantAddedOut:
+    """Pre-register a participant and mint a one-time personal invite code."""
     study = _study(session, study_id)
     participant, code, raw = service.add_participant(
         session,
@@ -127,6 +130,7 @@ def list_participants(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> list[ParticipantOut]:
+    """List study participants with pre-batched routes, metadata and recent adherence."""
     study = _study(session, study_id)
     participants = service.list_participants(session, study_id)
     routes = service.entry_routes(session, participants)
@@ -144,6 +148,7 @@ def get_participant(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> ParticipantOut:
+    """Fetch a single participant summary within the study."""
     study = _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     adherence = service.recent_adherence(session, study, [participant])
@@ -161,6 +166,7 @@ def issue_personal_code(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> PersonalInviteCodeOut:
+    """Re-issue a fresh personal invite code for an unconsented participant."""
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     code, raw = service.issue_personal_code(session, participant, access.user)
@@ -175,6 +181,7 @@ def remove_participant(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> None:
+    """Remove an active or pending participant from the study."""
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     service.remove_participant(session, participant, access.user)
@@ -187,6 +194,7 @@ def read_participant_identity(
     session: Annotated[Session, Depends(get_session)],
     access: OwnerAccess,
 ) -> ParticipantIdentityOut:
+    """Read a participant's optional name/email (PI or admin only; audited in service)."""
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     if participant.status == ParticipantStatus.ERASURE_SCHEDULED:
@@ -206,6 +214,7 @@ def list_waiting_entries(
     session: Annotated[Session, Depends(get_session)],
     _access: MemberAccess,
 ) -> list[ApprovalOut]:
+    """List participants waiting in the approval queue for a study invite code."""
     _study(session, study_id)
     return [
         ApprovalOut(
@@ -226,8 +235,10 @@ def approve_entry(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> ParticipantOut:
+    """Approve a waiting participant and push-notify their device."""
     study = _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
+    # Grab the token before approve_participant commits so we don't rely on expired ORM state.
     push_token = participant.push_token
     service.approve_participant(session, participant, access.user)
     notify_participation_decided(push_token, str(study_id))
@@ -242,6 +253,7 @@ def decline_entry(
     session: Annotated[Session, Depends(get_session)],
     access: MemberAccess,
 ) -> ParticipantOut:
+    """Decline a waiting participant and notify their device."""
     _study(session, study_id)
     participant = _participant(session, study_id, participant_id)
     push_token = participant.push_token

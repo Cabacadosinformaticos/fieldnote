@@ -30,6 +30,7 @@ AdminUser = Annotated[UserAccount, Depends(require_admin)]
 
 
 def _study(session: Session, study_id: uuid.UUID) -> Study:
+    # Check study existence before participant lookup so missing studies return 404 study_not_found.
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
@@ -37,6 +38,7 @@ def _study(session: Session, study_id: uuid.UUID) -> Study:
 
 
 def _participant(session: Session, study_id: uuid.UUID, participant_id: uuid.UUID) -> Participant:
+    # Scope lookup to the path's study_id to prevent cross-study probing.
     participant = session.get(Participant, participant_id)
     if participant is None or participant.study_id != study_id:
         raise ApiError(
@@ -46,6 +48,7 @@ def _participant(session: Session, study_id: uuid.UUID, participant_id: uuid.UUI
 
 
 def _summary_out(session: Session, request: ErasureRequest) -> ErasureRequestSummaryOut:
+    """Format an erasure request with the requester's display name if their account exists."""
     name = None
     if request.requested_by is not None:
         requester = session.get(UserAccount, request.requested_by)
@@ -143,6 +146,7 @@ def list_pending_erasure_requests(
                 item.participant.alias
                 if item.participant is not None
                 else (
+                    # When no alias existed at request time, participant_alias holds the raw UUID string.
                     item.request.participant_alias
                     if item.request.participant_alias != str(item.request.participant_id)
                     else None

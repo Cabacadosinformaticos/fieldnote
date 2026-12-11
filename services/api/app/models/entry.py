@@ -1,3 +1,5 @@
+"""ORM models for participant diary entries, tags and uploaded media metadata."""
+
 import uuid
 from datetime import datetime
 
@@ -22,6 +24,8 @@ from app.models.enums import EntryType, MediaStatus, entry_type, media_status
 
 
 class Entry(Base):
+    """A single participant response (prompted or free) with optional media and context."""
+
     __tablename__ = "entry"
     __table_args__ = (
         CheckConstraint(
@@ -62,6 +66,7 @@ class Entry(Base):
     choice: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
+    # none_as_null evita gravar 'null' em JSONB quando o campo vem vazio
     route: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB(none_as_null=True))
     weather: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     from_gallery: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
@@ -69,6 +74,8 @@ class Entry(Base):
 
 
 class EntryTag(Base):
+    """Many-to-many link between entries and researcher-defined study tags."""
+
     __tablename__ = "entry_tag"
 
     entry_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,6 +87,8 @@ class EntryTag(Base):
 
 
 class MediaObject(Base):
+    """Uploaded object in S3/Garage; entry_id stays null until the entry itself is submitted."""
+
     __tablename__ = "media_object"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

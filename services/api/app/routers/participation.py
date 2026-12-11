@@ -48,6 +48,7 @@ ParticipantDep = Annotated[Participant, Depends(current_participant)]
 
 
 def _device_token(request: Request) -> str | None:
+    # Extract raw Device bearer token when re-accepting/returning with an existing phone token.
     scheme, _, raw = request.headers.get("Authorization", "").partition(" ")
     token = raw.strip()
     return token if scheme.lower() == "device" and token else None
@@ -105,6 +106,7 @@ def _participant_out(session: Session, participant: Participant) -> ParticipantM
 
 
 def _existing_out(participant: Participant) -> ExistingParticipationOut:
+    """Expose what actions are available if this device already belongs to the study."""
     return ExistingParticipationOut(
         status=participant.status,
         alias=participant.alias,
@@ -129,6 +131,7 @@ def lookup_invitation(
     session: SessionDep,
     auth: OptionalAccount,
 ) -> InvitationLookupResponse:
+    """Preview study info, consent version and onboarding questions without consuming the code."""
     result = service.lookup_invitation(
         session,
         payload.code,
@@ -166,6 +169,7 @@ def accept_invitation(
     session: SessionDep,
     auth: OptionalAccount,
 ) -> InvitationAcceptResponse:
+    """Accept an invite code, record consent + answers, and issue a one-time device token."""
     result = service.accept_invitation(
         session,
         raw_code=payload.code,
@@ -197,7 +201,9 @@ def get_my_consent(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> AcceptedConsentOut:
+    """Return the consent text accepted by this participant."""
     study, consent = service.latest_consent(session, participant)
+    # Snapshot wins if the researcher edited the consent text after the participant joined.
     is_snapshot = consent.text is not None
     return AcceptedConsentOut(
         study_id=study.id,
@@ -224,6 +230,7 @@ def set_availability(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> AvailabilityOut:
+    """Replace the participant's preferred prompt intervals (or mark anytime)."""
     service.set_availability(
         session,
         participant,
@@ -273,6 +280,7 @@ def list_open_prompts(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> OpenPromptsOut:
+    """List prompts currently sent and awaiting an answer today."""
     today, prompts = service.open_prompts(session, participant)
     return OpenPromptsOut(
         date=today,
@@ -303,6 +311,7 @@ def list_planned_prompts(
     session: SessionDep,
     hours: Annotated[int, Query(ge=1, le=48)] = 24,
 ) -> PlannedPromptsOut:
+    """Return upcoming planned prompts so the app can schedule local fallback notifications."""
     generated_at, prompts = service.planned_prompts(session, participant, hours=hours)
     return PlannedPromptsOut(
         generated_at=generated_at,
@@ -334,6 +343,7 @@ def report_prompt_events(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> None:
+    """Record client-side prompt telemetry (notification shown / opened timestamps)."""
     service.report_prompt_events(
         session,
         participant,
@@ -370,6 +380,7 @@ def leave_study(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> ParticipantMeOut:
+    """Withdraw from the study while keeping existing data intact (reversible via /me/return)."""
     service.leave_study(session, participant)
     return _participant_out(session, participant)
 
@@ -389,6 +400,7 @@ def request_erasure(
     participant: ParticipantDep,
     session: SessionDep,
 ) -> ParticipantMeOut:
+    """Schedule permanent data erasure with a 7-day grace window."""
     service.request_erasure(session, participant, payload.confirmation)
     return _participant_out(session, participant)
 

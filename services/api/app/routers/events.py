@@ -37,6 +37,7 @@ study_member = require_study_role()
 
 
 def _sse(event: str, data: dict[str, object]) -> str:
+    # Format one Server-Sent Event frame terminated by a blank line.
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
@@ -45,6 +46,7 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _participant_rows(session: Session, study_id: uuid.UUID):
+    # Ordered by id so initial snapshots and diff events stay deterministic.
     return session.execute(
         select(
             Participant.id,
@@ -90,6 +92,7 @@ def _entries_after(
     received_at: datetime,
     entry_id: uuid.UUID,
 ):
+    """Fetch new researcher-visible entries strictly after the ``(received_at, id)`` cursor."""
     return session.execute(
         select(
             Entry.id,
@@ -101,6 +104,7 @@ def _entries_after(
         .where(
             Participant.study_id == study_id,
             Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
+            # desempate pelo id para não saltar entradas no mesmo milissegundo
             or_(
                 Entry.received_at > received_at,
                 and_(Entry.received_at == received_at, Entry.id > entry_id),
@@ -227,6 +231,7 @@ async def _event_stream(
     since: datetime | None,
     request: Request | None = None,
 ) -> AsyncIterator[str]:
+    """Stream SSE frames until the client disconnects, offloading DB reads to a worker thread."""
     if since is not None:
         since = _as_utc(since)
 
@@ -287,6 +292,7 @@ async def _event_stream(
             yield _sse(event, payload)
 
         if time.monotonic() - last_comment >= COMMENT_INTERVAL_SECONDS:
+            # SSE comment frame keeps proxies from dropping idle connections.
             yield ": keep-alive\n\n"
             last_comment = time.monotonic()
 
@@ -299,6 +305,7 @@ def events(
     _access: Annotated[StudyAccess, Depends(study_member)],
     since: Annotated[datetime | None, Query()] = None,
 ) -> StreamingResponse:
+    """Open the SSE change stream for a study; ``X-Accel-Buffering: no`` disables proxy buffering."""
     # The dependency session has served authorization; the stream opens short-lived poll sessions.
     session.rollback()
     return StreamingResponse(

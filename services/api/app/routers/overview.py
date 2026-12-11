@@ -22,4 +22,5 @@ def get_study_overview(
     session: Annotated[Session, Depends(get_session)],
     _access: Annotated[StudyAccess, Depends(study_member)],
 ) -> dict[str, object]:
+    """Return aggregate participant counts, entry counts, adherence and alerts for a study."""
     return overview.study_overview(session, study_id)

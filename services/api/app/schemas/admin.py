@@ -1,3 +1,5 @@
+"""Pydantic schemas for administrator account, study, audit, pool and erasure endpoints."""
+
 import uuid
 from datetime import date, datetime
 from typing import Literal
@@ -25,10 +27,13 @@ class AccountUpdate(BaseModel):
 
 
 class AccountOut(BaseModel):
+    """Researcher or administrator account summary shown in the admin table."""
+
     id: uuid.UUID
     email: str
     name: str | None
     role: UserRole
+    # "locked" is temporary brute-force lockout; "deactivated" is an explicit admin lock.
     state: Literal["active", "deactivated", "locked"]
     locked: bool
     locked_until: datetime | None
@@ -54,6 +59,8 @@ class StudyResearcherOut(BaseModel):
 
 
 class AdminStudyOut(BaseModel):
+    """Cross-study overview row for administrators (no participant entries exposed)."""
+
     id: uuid.UUID
     title: str
     status: StudyStatus
@@ -91,6 +98,8 @@ class AuditEventOut(BaseModel):
 
 
 class AuditLogPage(BaseModel):
+    """Cursor-paginated slice of the audit log."""
+
     items: list[AuditEventOut]
     next_cursor: int | None
     total: int
@@ -124,6 +133,8 @@ class CompletedErasureOut(BaseModel):
 
 
 class ErasureListOut(BaseModel):
+    """Combined view of pending scheduled erasures and completed erasure records."""
+
     scheduled: list[ScheduledErasureOut]
     completed: list[CompletedErasureOut]
     next_cursor: str | None = None
@@ -166,6 +177,8 @@ class AdminPoolInvitationResultsOut(BaseModel):
 
 
 class AdminPoolOverviewOut(BaseModel):
+    """Aggregate pool recruitment statistics; never exposes individual volunteers."""
+
     members_total: int
     members_paused: int
     top_concelhos: int | None

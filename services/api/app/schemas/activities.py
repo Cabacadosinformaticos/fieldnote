@@ -34,6 +34,7 @@ class ActivityOptions(BaseModel):
     @field_validator("choices")
     @classmethod
     def _strip_choices(cls, value: list[str] | None) -> list[str] | None:
+        # Trim surrounding spaces before uniqueness/length checks in validate_options.
         if value is None:
             return None
         return [choice.strip() for choice in value]
@@ -76,6 +77,7 @@ def validate_options(entry_types: list[EntryType], options: ActivityOptions | No
         raise ValueError("a response scale is required when the scale entry type is accepted")
 
     points = options.points
+    # Each scale type has its own supported point counts from the mobile renderer.
     if options.scale_type == "slider":
         if points is not None:
             raise ValueError("the slider scale has no number of points")
@@ -90,6 +92,7 @@ def validate_options(entry_types: list[EntryType], options: ActivityOptions | No
     elif options.scale_type == "text" and points not in (3, 5, 7):
         raise ValueError("a text scale has 3, 5 or 7 points")
 
+    # escalas com número par de pontos não podem ter middle_label
     if points is not None and points % 2 == 0 and options.middle_label is not None:
         raise ValueError("only an odd number of points has a middle label")
     if options.scale_type in ("numbers", "text") and (
@@ -99,6 +102,8 @@ def validate_options(entry_types: list[EntryType], options: ActivityOptions | No
 
 
 class ActivityCreate(BaseModel):
+    """Payload for adding an activity and its daily prompt window to a study."""
+
     title: str = Field(min_length=1)
     instructions: str | None = None
     entry_types: list[EntryType]
@@ -141,6 +146,8 @@ class ActivityCreate(BaseModel):
 
 
 class ActivityUpdate(BaseModel):
+    """Partial update payload; cross-field invariants are re-checked in services/activities."""
+
     title: str | None = None
     instructions: str | None = None
     entry_types: list[EntryType] | None = None
@@ -157,6 +164,8 @@ class ActivityUpdate(BaseModel):
 
 
 class ActivityOut(BaseModel):
+    """Serialized study activity returned to the researcher dashboard."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

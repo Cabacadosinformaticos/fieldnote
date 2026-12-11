@@ -1,3 +1,5 @@
+"""Pydantic schemas for dashboard authentication, token refresh, password reset and TOTP."""
+
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -6,6 +8,8 @@ from app.models.enums import UserRole
 
 
 class LoginRequest(BaseModel):
+    """Email/password sign-in payload, plus optional 6-digit TOTP code on step two."""
+
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=1024)
     totp_code: str | None = Field(default=None, max_length=10)
@@ -52,6 +56,8 @@ class UserOut(BaseModel):
 
 
 class TokenResponse(BaseModel):
+    """Short-lived JWT access token returned alongside the HttpOnly refresh cookie."""
+
     access_token: str
     token_type: str = "bearer"
     expires_in: int
@@ -59,5 +65,7 @@ class TokenResponse(BaseModel):
 
 
 class TotpEnrolmentResponse(BaseModel):
+    """Base32 TOTP secret and otpauth URI shown once during admin 2FA setup."""
+
     secret: str
     otpauth_uri: str

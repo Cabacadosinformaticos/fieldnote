@@ -1,3 +1,5 @@
+"""ORM models shared by the API and scheduler: prompts, plan runs, requests and leases."""
+
 import uuid
 from datetime import date, datetime
 
@@ -26,6 +28,8 @@ from app.models.enums import (
 
 
 class Prompt(Base):
+    """One scheduled (or unplanned) prompt occurrence for a participant on a local date."""
+
     __tablename__ = "prompt"
     __table_args__ = (
         UniqueConstraint(
@@ -35,6 +39,7 @@ class Prompt(Base):
             "occurrence",
             name="uq_prompt_participant_activity_plan_date_occurrence",
         ),
+        # se o unplanned_reason existir, o estado tem de ser mesmo unplanned
         CheckConstraint(
             "unplanned_reason IS NULL OR status = 'unplanned'",
             name="unplanned_reason_matches_status",
@@ -59,6 +64,8 @@ class Prompt(Base):
 
 
 class PlanRun(Base):
+    """Metrics and termination reason recorded each time the scheduler solves a study day."""
+
     __tablename__ = "plan_run"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -117,6 +124,8 @@ class PromptRequest(Base):
 
 
 class LeaderLease(Base):
+    """Database lease ensuring only one scheduler replica plans and dispatches at a time."""
+
     __tablename__ = "leader_lease"
 
     name: Mapped[str] = mapped_column(Text, primary_key=True)

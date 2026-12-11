@@ -1,3 +1,5 @@
+"""Reusable per-researcher activity templates stored as JSONB payloads."""
+
 import uuid
 from datetime import datetime
 
@@ -9,6 +11,8 @@ from app.models.base import Base
 
 
 class ActivityTemplate(Base):
+    """Saved activity configuration owned by one researcher, unique case-insensitively by name."""
+
     __tablename__ = "activity_template"
     __table_args__ = (
         Index(

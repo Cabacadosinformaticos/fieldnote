@@ -29,6 +29,7 @@ def create_prompt_requests(
     access: Designer,
     session: SessionDep,
 ) -> list[PromptRequestOut]:
+    """Queue immediate prompt requests (202 Accepted; scheduled asynchronously by the scheduler)."""
     return prompt_requests.create_prompt_requests(session, access.user, study_id, payload)
 
 
@@ -40,6 +41,7 @@ def list_prompt_requests(
     activity_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> list[PromptRequestOut]:
+    """List recent immediate prompt requests and their scheduling outcome for a study."""
     return prompt_requests.list_prompt_requests(
         session,
         study_id,

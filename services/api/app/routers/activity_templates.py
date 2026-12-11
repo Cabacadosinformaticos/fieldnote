@@ -32,6 +32,7 @@ Designer = Annotated[
 
 @router.get("/activity-templates", response_model=list[ActivityTemplateOut])
 def list_activity_templates(user: UserDep, session: SessionDep) -> list[ActivityTemplateOut]:
+    """List activity templates owned by the signed-in researcher."""
     return activity_templates.list_templates(session, user)
 
 
@@ -47,6 +48,8 @@ def save_activity_as_template(
     access: AnyMember,
     session: SessionDep,
 ) -> ActivityTemplateOut:
+    """Snapshot an existing study activity into the researcher's personal template library."""
+    # os templates são pessoais do utilizador, um admin fora da equipa não pode usá-los aqui
     if access.is_admin:
         raise ApiError(403, "forbidden", "You do not have access to this study.")
     activity = session.get(Activity, activity_id)
@@ -79,6 +82,7 @@ def create_activity_from_template(
     access: Designer,
     session: SessionDep,
 ) -> ActivityOut:
+    """Instantiate a study activity from one of the researcher's saved templates."""
     if access.is_admin:
         raise ApiError(403, "forbidden", "You do not have access to this study.")
     validated = activity_templates.activity_payload_from_template(
@@ -95,5 +99,6 @@ def create_activity_from_template(
 def delete_activity_template(
     template_id: uuid.UUID, user: UserDep, session: SessionDep
 ) -> Response:
+    """Delete one of the researcher's own activity templates."""
     activity_templates.delete_template(session, user, template_id)
     return Response(status_code=204)

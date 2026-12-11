@@ -51,6 +51,7 @@ def create_study(
     user: Annotated[UserAccount, Depends(current_user)],
     session: SessionDep,
 ) -> StudyOut:
+    """Create a draft study with the caller as Principal Investigator."""
     return studies.create_study(session, user, payload)
 
 
@@ -59,6 +60,7 @@ def list_my_studies(
     user: Annotated[UserAccount, Depends(current_user)],
     session: SessionDep,
 ) -> list[StudyListItemOut]:
+    """List studies the signed-in researcher belongs to, with today's and overall adherence."""
     return [
         StudyListItemOut(
             **StudyOut.model_validate(row.study).model_dump(),
@@ -97,6 +99,8 @@ def start_study(
     access: PrincipalOnly,
     session: SessionDep,
 ) -> StudyOut:
+    """Transition a draft study to running (PI only)."""
+    # Only the PI gets to flip study lifecycle states or manage team roles.
     return studies.start_study(session, access.user, study_id)
 
 
@@ -106,6 +110,7 @@ def close_study(
     access: PrincipalOnly,
     session: SessionDep,
 ) -> StudyOut:
+    """Close a running study so no new prompts or entries are accepted (PI only)."""
     return studies.close_study(session, access.user, study_id)
 
 
@@ -130,6 +135,7 @@ def add_member(
     access: PrincipalOnly,
     session: SessionDep,
 ) -> StudyMemberOut:
+    """Invite an existing researcher account onto the study team (PI only)."""
     member, account = studies.add_member(
         session, access.user, study_id, payload.email, payload.role
     )
@@ -189,6 +195,7 @@ def reorder_questions(
     access: Designer,
     session: SessionDep,
 ) -> list[StudyQuestionOut]:
+    """Persist a new display order for all onboarding questions in the study."""
     return studies.reorder_questions(session, access.user, study_id, payload.question_ids)
 
 
@@ -219,6 +226,7 @@ def read_consent_summary(
     access: AnyMember,
     session: SessionDep,
 ) -> StudyConsentOut:
+    """Return the current consent version, text and acceptance counts for the study."""
     return StudyConsentOut(**studies.consent_summary(session, study_id))
 
 

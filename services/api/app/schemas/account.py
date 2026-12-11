@@ -25,24 +25,34 @@ class RecoveryAccountOut(BaseModel):
 
 
 class AccountLinkRequest(BaseModel):
+    """Device tokens and optional pool credential to attach to an account."""
+
+    # 50 tokens is plenty for one phone while bounding batch DB lookups.
     device_tokens: list[str] = Field(default_factory=list, max_length=50)
     pool_credential: str | None = Field(default=None, max_length=512)
 
 
 class AccountConfirmRequest(AccountLinkRequest):
+    """Payload for confirming a newly created recovery account."""
+
     pass
 
 
 class RecoverySignInRequest(AccountLinkRequest):
+    """Recovery-code sign-in payload, optionally linking current device tokens."""
+
     code: str = Field(min_length=1, max_length=40)
 
 
 class EmailCodeRequest(BaseModel):
+    """Request a 6-digit verification code sent to an email address."""
+
     email: str = Field(min_length=3, max_length=254)
 
     @field_validator("email")
     @classmethod
     def _validate_email(cls, value: str) -> str:
+        # Normalize case/whitespace so HMAC lookups always match.
         cleaned = value.strip().lower()
         if not _EMAIL_PATTERN.fullmatch(cleaned):
             raise ValueError("Enter a valid email address.")
@@ -83,6 +93,8 @@ class AccountParticipationOut(BaseModel):
 
 
 class AccountOut(BaseModel):
+    """Current account status, configured methods and linked participations."""
+
     confirmed: bool
     created_at: datetime
     methods: AccountMethodsOut
@@ -96,6 +108,8 @@ class PoolRestoredOut(BaseModel):
 
 
 class SignInOut(BaseModel):
+    """Session token and freshly rotated device/pool credentials after sign-in."""
+
     account_token: str
     token_type: str = "Account"
     created: bool = False

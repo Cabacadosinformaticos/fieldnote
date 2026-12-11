@@ -1,3 +1,5 @@
+"""Dump the FastAPI OpenAPI spec to ``services/api/openapi.json`` for client codegen."""
+
 import json
 from pathlib import Path
 
@@ -7,6 +9,7 @@ OUTPUT_PATH = Path(__file__).resolve().parent.parent / "openapi.json"
 
 
 def main() -> None:
+    """Serialize the generated OpenAPI schema with deterministic key order."""
     schema = app.openapi()
     OUTPUT_PATH.write_text(
         json.dumps(schema, indent=2, sort_keys=True, ensure_ascii=False) + "\n",

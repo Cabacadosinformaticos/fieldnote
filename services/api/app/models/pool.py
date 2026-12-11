@@ -1,3 +1,5 @@
+"""ORM models for the volunteer recruitment pool and study invitations."""
+
 import uuid
 from datetime import datetime
 
@@ -30,6 +32,8 @@ from app.models.enums import (
 
 
 class PoolMember(Base):
+    """Anonymous volunteer profile matched by criteria; never exposed directly to researchers."""
+
     __tablename__ = "pool_member"
     __table_args__ = (
         CheckConstraint(
@@ -56,6 +60,8 @@ class PoolMember(Base):
 
 
 class PoolInvitation(Base):
+    """Invitation sent from a study to a matching pool member."""
+
     __tablename__ = "pool_invitation"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

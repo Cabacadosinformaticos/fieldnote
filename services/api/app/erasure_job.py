@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 100
 UNCONFIRMED_ACCOUNT_LIFETIME = timedelta(hours=24)
+# 0x464E4552 = "FNER" in ASCII; keeps the advisory lock key recognizable in pg_locks.
 ERASURE_AUDIT_LOCK_KEY = 0x464E4552
 
 
@@ -44,6 +45,7 @@ def _due_participants(
     batch_size: int,
     attempted: set[uuid.UUID] | None = None,
 ) -> list[Participant]:
+    """Fetch the next batch of participants whose erasure deadline has passed."""
     statement = select(Participant).where(
         Participant.status == ParticipantStatus.ERASURE_SCHEDULED,
         Participant.erasure_due_at.is_not(None),
@@ -93,6 +95,7 @@ def _audit_missing_requests(session: Session, now: datetime) -> int:
         text("SELECT pg_try_advisory_xact_lock(:lock_key)"),
         {"lock_key": ERASURE_AUDIT_LOCK_KEY},
     ):
+        # Another replica is already reconciling missing rows in this run.
         return 0
 
     requests = session.scalars(
@@ -166,6 +169,7 @@ def run_once(
     """Settle every erasure that is due and return how many were handled."""
     moment = now or datetime.now(UTC)
     handled = _retry_pending_files(session)
+    # Track IDs tried in this run so a failing row does not starve later ones in the loop.
     attempted: set[uuid.UUID] = set()
     while True:
         due = _due_participants(session, moment, batch_size, attempted)
@@ -210,6 +214,7 @@ def run_once(
 
 
 def main() -> int:
+    """CLI entrypoint for the scheduled erasure and maintenance cron/job."""
     origin.set_process_client(origin.SCHEDULED_TASK)
     logging.basicConfig(
         level=logging.INFO,

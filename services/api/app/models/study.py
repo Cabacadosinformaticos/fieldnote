@@ -1,3 +1,5 @@
+"""ORM models for studies, research team memberships, activities, questions and tags."""
+
 import uuid
 from datetime import date, time
 
@@ -13,6 +15,7 @@ from sqlalchemy import (
     Time,
     Uuid,
 )
+# Aliased to sa_text so SQL text() expressions never clash with ``text`` columns below.
 from sqlalchemy import (
     text as sa_text,
 )
@@ -35,6 +38,8 @@ from app.models.enums import (
 
 
 class Study(Base):
+    """Research study configuration, schedule limits and per-study device HMAC salt."""
+
     __tablename__ = "study"
     __table_args__ = (CheckConstraint("octet_length(device_salt) = 32", name="device_salt_length"),)
 
@@ -61,6 +66,8 @@ class Study(Base):
 
 
 class StudyMember(Base):
+    """Links a researcher account to a study with a role (PI, co-investigator or member)."""
+
     __tablename__ = "study_member"
 
     study_id: Mapped[uuid.UUID] = mapped_column(
@@ -73,6 +80,8 @@ class StudyMember(Base):
 
 
 class Activity(Base):
+    """Data collection protocol within a study (entry types, scale/choices and daily window)."""
+
     __tablename__ = "activity"
     __table_args__ = (
         CheckConstraint(
@@ -108,6 +117,8 @@ class Activity(Base):
 
 
 class StudyQuestion(Base):
+    """Onboarding question shown to participants before consent."""
+
     __tablename__ = "study_question"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -121,6 +132,8 @@ class StudyQuestion(Base):
 
 
 class Tag(Base):
+    """Study-scoped label researchers attach to entries during coding/analysis."""
+
     __tablename__ = "tag"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

@@ -1,3 +1,5 @@
+"""ORM models for a researcher's private field notes and attached media."""
+
 import uuid
 from datetime import datetime
 
@@ -20,6 +22,8 @@ from app.models.base import Base
 
 
 class FieldNote(Base):
+    """Researcher-authored note with optional WGS84 coordinates."""
+
     __tablename__ = "field_note"
     __table_args__ = (
         CheckConstraint(
@@ -45,6 +49,8 @@ class FieldNote(Base):
 
 
 class FieldNoteMedia(Base):
+    """Ordered media attachment belonging to at most one field note."""
+
     __tablename__ = "field_note_media"
     __table_args__ = (UniqueConstraint("media_object_id"),)
 

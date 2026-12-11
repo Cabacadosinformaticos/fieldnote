@@ -25,11 +25,13 @@ def create_media_upload_url(
     participant: Annotated[Participant, Depends(current_participant)],
     session: Annotated[Session, Depends(get_session)],
 ) -> MediaUploadResponse:
+    """Mint a presigned S3 PUT URL and record a pending media_object row."""
     ticket = entries_upload.request_upload_url(session, participant, payload)
     return MediaUploadResponse(
         media_object_id=ticket.media.id,
         upload_url=ticket.upload_url,
         method="PUT",
+        # S3/Garage enforces Content-Type and Content-Length against the presigned signature.
         headers={
             "Content-Type": ticket.media.mime_type,
             "Content-Length": str(ticket.media.size_bytes),
@@ -44,6 +46,7 @@ def submit_entry(
     participant: Annotated[Participant, Depends(current_participant)],
     session: Annotated[Session, Depends(get_session)],
 ) -> EntrySubmitResponse:
+    """Submit a prompted or free entry; idempotent when resent with the same UUID and hash."""
     result = entries_upload.submit_entry(session, participant, payload)
     return EntrySubmitResponse(
         id=result.id,

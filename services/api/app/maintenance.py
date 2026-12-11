@@ -38,10 +38,12 @@ EMAIL_CODE_RETENTION = timedelta(days=1)
 
 
 def _today_in(timezone_name: str, now: datetime) -> date:
+    """Calendar date at ``now`` in the given IANA timezone, falling back to UTC."""
     moment = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
     try:
         timezone = ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
+        # por defeito fica em UTC se a timezone tiver algum valor inválido
         timezone = ZoneInfo("UTC")
     return moment.astimezone(timezone).date()
 
@@ -158,6 +160,7 @@ def delete_stale_pending_media(session: Session, now: datetime) -> int:
         if media is None:
             continue
         try:
+            # Delete from object storage before deleting the DB row so a storage error retries cleanly.
             storage.delete_object(media.object_key)
         except Exception:
             session.rollback()
@@ -256,6 +259,7 @@ def expire_pool_invitations(session: Session, now: datetime) -> int:
     )
     expired = 0
     for invitation_id in candidate_ids:
+        # Re-check expiry under the row lock in case the invitation was answered right before.
         invitation = session.scalar(
             select(PoolInvitation)
             .where(
