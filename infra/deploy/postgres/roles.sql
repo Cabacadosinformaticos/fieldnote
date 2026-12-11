@@ -26,9 +26,8 @@
 -- which is SELECT + INSERT only (UPDATE, DELETE and TRUNCATE are revoked).
 -- Sequences: USAGE, SELECT on all sequences (identity columns on audit_log and outbox_event).
 -- Schema: USAGE only (no CREATE; Alembic runs as the owner role).
--- Note: erasure_job._audit_missing_requests currently uses FOR UPDATE SKIP LOCKED on
--- audit_log; in PostgreSQL that requires UPDATE privilege, so that query needs an advisory
--- lock (or equivalent) before running erasure_job as fieldnote_api.
+-- erasure_job._audit_missing_requests uses a transaction advisory lock, so the API needs no
+-- UPDATE privilege on audit_log to coordinate replicas.
 SELECT format(
     'CREATE ROLE fieldnote_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
     :'api_password'

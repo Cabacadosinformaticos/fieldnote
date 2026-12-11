@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.erasure_job import run_once
+from app.erasure_job import _audit_missing_requests, run_once
 from app.models import (
     AccountParticipation,
     AuditLog,
@@ -751,6 +751,41 @@ def test_job_audits_a_due_request_whose_participant_row_is_gone(
         is None
     )
     assert run_once(session) == 0
+
+
+def test_missing_erasure_audit_skips_when_another_replica_holds_the_lock(
+    session: Session, monkeypatch
+) -> None:
+    now = datetime.now(UTC)
+    missing_id = uuid.uuid4()
+    record(
+        session,
+        None,
+        "erasure_requested",
+        target=str(missing_id),
+        details={"due_at": (now - timedelta(minutes=5)).isoformat()},
+        actor_type=AuditActorType.PARTICIPANT,
+    )
+    session.commit()
+    original_scalar = session.scalar
+
+    def scalar(statement, *args, **kwargs):
+        if "pg_try_advisory_xact_lock" in str(statement):
+            return False
+        return original_scalar(statement, *args, **kwargs)
+
+    monkeypatch.setattr(session, "scalar", scalar)
+
+    assert _audit_missing_requests(session, now) == 0
+    assert (
+        original_scalar(
+            select(AuditLog.id).where(
+                AuditLog.action == "participant_erased",
+                AuditLog.target == str(missing_id),
+            )
+        )
+        is None
+    )
 
 
 def test_the_job_deletes_accounts_left_unconfirmed_for_24_hours(session: Session) -> None:

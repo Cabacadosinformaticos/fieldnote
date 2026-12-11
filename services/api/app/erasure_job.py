@@ -19,7 +19,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import DateTime, cast, delete, select
+from sqlalchemy import DateTime, cast, delete, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 100
 UNCONFIRMED_ACCOUNT_LIFETIME = timedelta(hours=24)
+ERASURE_AUDIT_LOCK_KEY = 0x464E4552
 
 
 def _due_participants(
@@ -83,10 +84,16 @@ def _audit_missing_requests(session: Session, now: datetime) -> int:
 
     A restore from a backup made during the seven days leaves no participant row for a pending
     erasure (NFR-13), so the job has nothing to delete and only records that the erasure is done
-    (UC20, 5c). The request row is locked without waiting, so two replicas never write it twice.
+    (UC20, 5c). A transaction advisory lock serializes replicas without requiring UPDATE on audit_log.
     A participant whose files are still pending is skipped: its ``participant_erased`` row is
     written when the files are actually gone.
     """
+    if not session.scalar(
+        text("SELECT pg_try_advisory_xact_lock(:lock_key)"),
+        {"lock_key": ERASURE_AUDIT_LOCK_KEY},
+    ):
+        return 0
+
     requests = session.scalars(
         select(AuditLog)
         .where(
@@ -94,7 +101,6 @@ def _audit_missing_requests(session: Session, now: datetime) -> int:
             cast(AuditLog.details.op("->>")("due_at"), DateTime(timezone=True)) <= now,
         )
         .order_by(AuditLog.id)
-        .with_for_update(skip_locked=True)
     ).all()
     written = 0
     for request in requests:
@@ -125,8 +131,8 @@ def _audit_missing_requests(session: Session, now: datetime) -> int:
             target=request.target,
             details={"entries": 0, "files": 0},
         )
-        session.commit()
         written += 1
+    session.commit()
     return written
 
 

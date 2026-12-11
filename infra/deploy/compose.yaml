@@ -27,6 +27,7 @@ x-api-build: &api-build
   additional_contexts:
     dashboard: ../../apps/dashboard
 
+# The single-host development stack intentionally keeps using the owner role.
 x-database-url: &database-url "postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
 x-rabbitmq-url: &rabbitmq-url "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/"
 

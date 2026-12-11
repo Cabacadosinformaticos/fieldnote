@@ -18,13 +18,8 @@ x-patroni-environment: &patroni-environment
   FIELDNOTE_DB_PASSWORD: ${POSTGRES_PASSWORD:-fieldnote}
   FIELDNOTE_DB_NAME: ${POSTGRES_DB:-fieldnote}
 
-x-api-environment: &api-environment
+x-service-environment: &service-environment
   FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-  # libpq multi-host connection: libpq accepts the comma-separated host list
-  # and target_session_attrs makes it pick the writable member after failover. The keepalive and
-  # tcp_user_timeout settings make a connection to a member that vanished without a reset (a VM
-  # that lost power) fail in about ten seconds instead of hanging until the kernel gives up.
-  FIELDNOTE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:-fieldnote}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000"
   FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
   FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
   FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:-}
@@ -39,6 +34,11 @@ x-api-environment: &api-environment
   FIELDNOTE_RABBITMQ_URL: "amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:-fieldnote}@rabbitmq:5672/"
   # Origin of the node 1 gateway as the phones see it.
   FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+
+x-api-environment: &api-environment
+  <<: *service-environment
+  # libpq picks the writable member after failover; keepalives also bound dead-node detection.
+  FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_api:${FIELDNOTE_API_DB_PASSWORD:?set FIELDNOTE_API_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000"
 
 x-garage-build: &garage-build
   context: ./garage
@@ -222,14 +222,15 @@ services:
       additional_contexts:
         dashboard: ../../apps/dashboard
     container_name: migrate
-    command: ["alembic", "upgrade", "head"]
+    command: ["/bin/sh", "-c", "FIELDNOTE_DATABASE_URL=\"$$FIELDNOTE_MIGRATION_DATABASE_URL\" exec alembic upgrade head"]
     # Secrets of a real deployment (JWT, email encryption key, public URLs). The file exists only
     # on the server; without it the services keep their development defaults.
     env_file:
       - path: ./api.env
         required: false
     environment:
-      <<: *api-environment
+      <<: *service-environment
+      FIELDNOTE_MIGRATION_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:-fieldnote}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000"
     depends_on:
       pg1:
         condition: service_healthy
@@ -375,6 +376,7 @@ services:
         required: false
     environment:
       <<: *api-environment
+      FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_scheduler:${FIELDNOTE_SCHEDULER_DB_PASSWORD:?set FIELDNOTE_SCHEDULER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -406,6 +408,7 @@ services:
     environment:
       <<: *api-environment
       FIELDNOTE_S3_ENDPOINT: http://garage1:3900
+      FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_backup:${FIELDNOTE_BACKUP_DB_PASSWORD:?set FIELDNOTE_BACKUP_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000"
       FIELDNOTE_BACKUPS_BUCKET: ${BACKUP_BUCKET:-backups}
       FIELDNOTE_BACKUP_PUBLIC_KEY_FILE: /run/secrets/backup_public.pem
       FIELDNOTE_BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
@@ -630,6 +633,7 @@ services:
         required: false
     environment:
       <<: *api-environment
+      FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_media_worker:${FIELDNOTE_MEDIA_WORKER_DB_PASSWORD:?set FIELDNOTE_MEDIA_WORKER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000"
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -667,6 +671,7 @@ services:
         required: false
     environment:
       <<: *api-environment
+      FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_scheduler:${FIELDNOTE_SCHEDULER_DB_PASSWORD:?set FIELDNOTE_SCHEDULER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000"
     depends_on:
       pg1:
         condition: service_healthy
@@ -722,6 +727,7 @@ services:
         required: false
     environment:
       <<: *api-environment
+      FIELDNOTE_DATABASE_URL: "postgresql+psycopg://fieldnote_media_worker:${FIELDNOTE_MEDIA_WORKER_DB_PASSWORD:?set FIELDNOTE_MEDIA_WORKER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000"
     depends_on:
       migrate:
         condition: service_completed_successfully

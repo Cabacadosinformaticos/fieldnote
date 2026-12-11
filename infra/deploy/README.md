@@ -246,6 +246,22 @@ loopback; the laptop reaches them through SSH tunnels.
   the container from that address, which is how the demo seed gets in through an SSH tunnel. On a
   cluster created before this rule, apply it with `patronictl edit-config`.
 
+### Database roles
+
+The cluster services use separate PostgreSQL logins. `fieldnote_api` serves the API, outbox relay
+and erasure job (application table access, but append-only `audit_log`); `fieldnote_scheduler`
+accesses scheduling data and its lease; `fieldnote_media_worker` reads only the media-related
+identifiers and updates processing results; `fieldnote_backup` reads all tables and sequences and
+can create its own temporary backup databases. `roles.sql` applies these grants and the passwords
+are generated into `.env` by `cluster.sh init`.
+
+Migrations must run first with the owner URL (`migrate` uses
+`FIELDNOTE_MIGRATION_DATABASE_URL`). Then run `infra/deploy/cluster.sh roles` to apply the service
+roles, and restart the services so they reconnect with their assigned logins (`cluster.sh stop`
+then `cluster.sh up` is sufficient). Disaster-recovery restore is different from the read-only
+backup job: run `python -m backup restore` with `FIELDNOTE_DATABASE_URL` set to the database-owner
+URL.
+
 **Commands, from the laptop** (`ssh fieldnote-n1`, `-n2` and `-n3` in `~/.ssh/config`, ProxyJump over
 the Proxmox host):
 

@@ -163,16 +163,14 @@ services:
         dashboard: ../../apps/dashboard
     container_name: migrate
     command:
-    - alembic
-    - upgrade
-    - head
+    - /bin/sh
+    - -c
+    - FIELDNOTE_DATABASE_URL="$$FIELDNOTE_MIGRATION_DATABASE_URL" exec alembic upgrade head
     env_file:
     - path: ./api.env
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -183,6 +181,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_MIGRATION_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
+        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
     depends_on:
       pg1:
         condition: service_healthy
@@ -201,8 +201,6 @@ services:
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -213,6 +211,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_api:${FIELDNOTE_API_DB_PASSWORD:?set FIELDNOTE_API_DB_PASSWORD
+        in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
     depends_on:
       pg1:
         condition: service_healthy
@@ -252,8 +252,6 @@ services:
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -264,6 +262,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_api:${FIELDNOTE_API_DB_PASSWORD:?set FIELDNOTE_API_DB_PASSWORD
+        in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -289,8 +289,6 @@ services:
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -301,6 +299,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_api:${FIELDNOTE_API_DB_PASSWORD:?set FIELDNOTE_API_DB_PASSWORD
+        in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       ERASURE_JOB_INTERVAL_SECONDS: ${ERASURE_JOB_INTERVAL_SECONDS:-300}
     depends_on:
       migrate:
@@ -320,8 +320,6 @@ services:
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -332,6 +330,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_scheduler:${FIELDNOTE_SCHEDULER_DB_PASSWORD:?set
+        FIELDNOTE_SCHEDULER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -352,8 +352,6 @@ services:
       required: false
     environment:
       FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-fieldnote}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD
-        is required, see .env.example}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_S3_ENDPOINT: http://garage1:3900
       FIELDNOTE_S3_BUCKET: ${GARAGE_BUCKET:-media}
       FIELDNOTE_S3_ACCESS_KEY: ${GARAGE_ACCESS_KEY:?GARAGE_ACCESS_KEY is required, see .env.example}
@@ -364,6 +362,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_backup:${FIELDNOTE_BACKUP_DB_PASSWORD:?set
+        FIELDNOTE_BACKUP_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_BACKUPS_BUCKET: ${BACKUP_BUCKET:-backups}
       FIELDNOTE_BACKUP_PUBLIC_KEY_FILE: /run/secrets/backup_public.pem
       FIELDNOTE_BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}

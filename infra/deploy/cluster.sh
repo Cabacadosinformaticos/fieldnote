@@ -3,6 +3,7 @@
 #
 #   cluster.sh init [--secrets-from <ssh host>] [--public-url <url>]
 #                                                one-time setup of the three VMs
+#   cluster.sh roles                            apply least-privilege PostgreSQL roles
 #   cluster.sh sync                              ship the repository to the three VMs
 #   cluster.sh up                                build, then start the whole cluster in order
 #   cluster.sh stop                              stop every container (volumes stay)
@@ -122,6 +123,10 @@ cmd_init() {
         umask 077
         rand() { openssl rand -hex \"\$1\"; }
         sed -e \"s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=\$(rand 16)|\" \
+            -e \"s|^FIELDNOTE_API_DB_PASSWORD=.*|FIELDNOTE_API_DB_PASSWORD=\$(rand 32)|\" \
+            -e \"s|^FIELDNOTE_SCHEDULER_DB_PASSWORD=.*|FIELDNOTE_SCHEDULER_DB_PASSWORD=\$(rand 32)|\" \
+            -e \"s|^FIELDNOTE_MEDIA_WORKER_DB_PASSWORD=.*|FIELDNOTE_MEDIA_WORKER_DB_PASSWORD=\$(rand 32)|\" \
+            -e \"s|^FIELDNOTE_BACKUP_DB_PASSWORD=.*|FIELDNOTE_BACKUP_DB_PASSWORD=\$(rand 32)|\" \
             -e \"s|^RABBITMQ_PASSWORD=.*|RABBITMQ_PASSWORD=\$(rand 16)|\" \
             -e \"s|^RABBITMQ_ERLANG_COOKIE=.*|RABBITMQ_ERLANG_COOKIE=\$(rand 16)|\" \
             -e \"s|^PATRONI_SUPERUSER_PASSWORD=.*|PATRONI_SUPERUSER_PASSWORD=\$(rand 16)|\" \
@@ -137,6 +142,12 @@ cmd_init() {
         [ -z '$public_url' ] || echo 'FIELDNOTE_MEDIA_PUBLIC_ENDPOINT=$public_url' >> .env
         echo generated .env on node 1
     }"
+    # Existing deployments may already have .env from before the service roles were added.
+    run 1 "cd $REMOTE_DEPLOY && for name in FIELDNOTE_API_DB_PASSWORD FIELDNOTE_SCHEDULER_DB_PASSWORD FIELDNOTE_MEDIA_WORKER_DB_PASSWORD FIELDNOTE_BACKUP_DB_PASSWORD; do
+        if ! grep -q \"^\${name}=\" .env; then
+            printf '%s=%s\\n' \"\$name\" \"\$(openssl rand -hex 32)\" >> .env
+        fi
+    done"
     # Stream .env via tar so file permissions survive without touching disk on the laptop.
     for n in 2 3; do
         run 1 "cd $REMOTE_DEPLOY && tar -cf - .env" | run "$n" "cd $REMOTE_DEPLOY && umask 077 && tar -xf -"
@@ -160,6 +171,21 @@ cmd_init() {
             echo "  node 1 has no secrets/backup_public.pem: copy the public key from the off-host machine"
     fi
     log "init done: run 'cluster.sh up'"
+}
+
+# Apply roles on the current Patroni leader, using credentials stored on node 1.
+cmd_roles() {
+    local leader leader_node
+    leader="$(run 1 "docker exec pg1 /opt/patroni/bin/python -c 'import json,urllib.request; d=json.load(urllib.request.urlopen(\"http://127.0.0.1:8008/cluster\", timeout=4)); print(next(m[\"name\"] for m in d[\"members\"] if m.get(\"role\") == \"leader\"))'")"
+    case "$leader" in pg1 | pg2 | pg3) ;; *)
+        echo "could not identify the Patroni leader from node 1" >&2
+        return 1
+        ;;
+    esac
+    leader_node="${leader#pg}"
+    log "applying PostgreSQL roles on leader $leader"
+    run "$leader_node" "cd $REMOTE_DEPLOY && set -a && . ./.env && set +a &&
+        docker exec -i pg$leader_node psql -U postgres -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v api_password=\"\$FIELDNOTE_API_DB_PASSWORD\" -v scheduler_password=\"\$FIELDNOTE_SCHEDULER_DB_PASSWORD\" -v media_worker_password=\"\$FIELDNOTE_MEDIA_WORKER_DB_PASSWORD\" -v backup_password=\"\$FIELDNOTE_BACKUP_DB_PASSWORD\" -f - < $REMOTE_DEPLOY/postgres/roles.sql"
 }
 
 # Build images and bring up data services first, then apps (node 1 first to migrate DB).
@@ -286,6 +312,7 @@ cmd_ssh() {
 
 case "${1:-}" in
     init) shift; cmd_init "$@" ;;
+    roles) cmd_roles ;;
     sync) cmd_sync ;;
     up) cmd_up ;;
     stop) cmd_stop ;;
