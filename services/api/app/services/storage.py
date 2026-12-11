@@ -20,6 +20,7 @@ UPLOAD_URL_TTL_SECONDS = 10 * 60
 DOWNLOAD_URL_TTL_SECONDS = 10 * 60
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 OBJECT_KEY_PREFIX = "entries"
+FIELD_NOTE_KEY_PREFIX = "field-notes"
 # The media worker writes the JPEG preview next to the original (media_worker/storage.py).
 THUMBNAIL_SUFFIX = ".thumb.jpg"
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NoSuchObject", "NotFound"})
@@ -52,6 +53,14 @@ def upload_object_prefix(participant_id: uuid.UUID, entry_id: uuid.UUID) -> str:
     return f"{OBJECT_KEY_PREFIX}/{participant_id}/{entry_id}/"
 
 
+def field_note_object_key(owner_id: uuid.UUID, note_id: uuid.UUID, media_id: uuid.UUID) -> str:
+    return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/{media_id}"
+
+
+def field_note_object_prefix(owner_id: uuid.UUID, note_id: uuid.UUID) -> str:
+    return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/"
+
+
 @lru_cache(maxsize=4)
 def _client(endpoint: str) -> BaseClient:
     return boto3.client(
@@ -64,13 +73,19 @@ def _client(endpoint: str) -> BaseClient:
     )
 
 
-def presign_put(object_key: str, mime_type: str, size_bytes: int) -> tuple[str, datetime]:
+def presign_put(
+    object_key: str,
+    mime_type: str,
+    size_bytes: int,
+    *,
+    endpoint: str | None = None,
+) -> tuple[str, datetime]:
     """Return a PUT URL valid for ten minutes and the moment it expires.
 
     The content type and the exact length are signed into the URL, so object storage refuses a
     file that is larger than the size the app declared or of another type.
     """
-    url = _client(public_endpoint()).generate_presigned_url(
+    url = _client(endpoint or public_endpoint()).generate_presigned_url(
         "put_object",
         Params={
             "Bucket": settings.s3_bucket,

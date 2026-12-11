@@ -94,6 +94,15 @@ export function EntriesIcon(props: IconProps) {
   )
 }
 
+export function NotebookIcon(props: IconProps) {
+  return (
+    <svg width={20} height={20} {...stroke} {...props}>
+      <path d="M5 3h14a2 2 0 0 1 2 2v15H7a2 2 0 0 1-2-2z" />
+      <path d="M5 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3M9 8h8M9 12h8M9 16h5M2 8h3M2 13h3" />
+    </svg>
+  )
+}
+
 export function ExportIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>

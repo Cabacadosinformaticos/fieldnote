@@ -16,7 +16,7 @@ class FieldNoteCreate(BaseModel):
     taken_at: AwareDatetime
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    media_object_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10)
+    media_object_ids: list[uuid.UUID] = Field(default_factory=list)
 
     @field_validator("title")
     @classmethod
@@ -40,7 +40,7 @@ class FieldNoteUpdate(BaseModel):
     taken_at: AwareDatetime | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
-    media_object_ids: list[uuid.UUID] | None = Field(default=None, max_length=10)
+    media_object_ids: list[uuid.UUID] | None = None
 
     @field_validator("title")
     @classmethod

@@ -11,6 +11,7 @@ export const pt = {
   'nav.activities': 'Atividades',
   'nav.participants': 'Participantes',
   'nav.entries': 'Registos',
+  'nav.fieldNotes': 'Caderno de campo',
   'nav.export': 'Exportar',
   'nav.settings': 'Definições',
   'nav.signOut': 'Sair',

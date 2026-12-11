@@ -17,6 +17,8 @@ import AdminStudiesPage from './pages/admin/AdminStudiesPage'
 import EntriesPage from './pages/entries/EntriesPage'
 import EntriesTimelinePage from './pages/entries/EntriesTimelinePage'
 import ExportPage from './pages/entries/ExportPage'
+import FieldNotesPage from './pages/fieldnotes/FieldNotesPage'
+import FieldNoteEditPage from './pages/fieldnotes/FieldNoteEditPage'
 import InviteCodeNewPage from './pages/participants/InviteCodeNewPage'
 import InviteCodesPage from './pages/participants/InviteCodesPage'
 import ParticipantAddPage from './pages/participants/ParticipantAddPage'
@@ -67,6 +69,14 @@ export default function App() {
           <Route path="/estudos" element={<AppLayout />}>
             <Route index element={<StudiesListPage />} />
             <Route path="novo" element={<StudyNewPage />} />
+          </Route>
+        </Route>
+
+        <Route element={<RequireAuth researcher />}>
+          <Route path="/caderno" element={<AppLayout />}>
+            <Route index element={<FieldNotesPage />} />
+            <Route path="nova" element={<FieldNoteEditPage />} />
+            <Route path=":noteId" element={<FieldNoteEditPage />} />
           </Route>
         </Route>
 

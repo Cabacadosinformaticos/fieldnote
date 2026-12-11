@@ -13,6 +13,7 @@ import {
   FolderIcon,
   KeyIcon,
   LogoMark,
+  NotebookIcon,
   OverviewIcon,
   ParticipantsIcon,
   PlanIcon,
@@ -40,6 +41,7 @@ const adminNav: NavItem[] = [
 
 const studiesNav: NavItem[] = [
   { key: 'nav.myStudies', to: '/estudos', icon: FolderIcon },
+  { key: 'nav.fieldNotes', to: '/caderno', icon: NotebookIcon },
 ]
 
 const adminStudyNavKeys: ReadonlySet<TranslationKey> = new Set([
@@ -118,6 +120,7 @@ export default function AppLayout() {
         { key: 'nav.activities', to: `/estudos/${studyId}/atividades`, icon: ActivitiesIcon },
         { key: 'nav.participants', to: `/estudos/${studyId}/participantes`, icon: ParticipantsIcon },
         { key: 'nav.entries', to: `/estudos/${studyId}/registos`, icon: EntriesIcon },
+        { key: 'nav.fieldNotes', to: '/caderno', icon: NotebookIcon },
         { key: 'nav.export', to: `/estudos/${studyId}/exportar`, icon: ExportIcon },
         { key: 'nav.settings', to: `/estudos/${studyId}/definicoes`, icon: SettingsIcon },
       ]
