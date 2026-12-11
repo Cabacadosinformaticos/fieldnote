@@ -4,11 +4,12 @@ import {
   useCameraPermissions,
   useMicrophonePermissions,
 } from 'expo-camera';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Platform,
   Pressable,
@@ -20,11 +21,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
-import { mimeTypeForUri, saveEntry } from '@/queue/save';
+import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
+import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const LIMIT_MS = 120_000;
@@ -50,17 +56,39 @@ export default function VideoRecordScreen() {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const [micPermission, requestMicPermission] = useMicrophonePermissions();
+  const [cameraPermission, requestCameraPermission, getCameraPermission] =
+    useCameraPermissions();
+  const [micPermission, requestMicPermission, getMicPermission] =
+    useMicrophonePermissions();
   const cameraRef = useRef<CameraView>(null);
   const startedAt = useRef(0);
   const stopRequested = useRef(false);
+  const recordingTask = useRef<Promise<void> | null>(null);
+  const videoUri = useRef<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [elapsed, setElapsed] = useState(0);
   const [video, setVideo] = useState<RecordedVideo | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const refreshPermissions = useCallback(() => {
+    void Promise.all([getCameraPermission(), getMicPermission()]).catch(() =>
+      setError(td('record.camera.error')),
+    );
+  }, [getCameraPermission, getMicPermission]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshPermissions();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          refreshPermissions();
+        }
+      });
+      return () => subscription.remove();
+    }, [refreshPermissions]),
+  );
 
   useEffect(() => {
     if (phase !== 'recording') {
@@ -79,6 +107,31 @@ export default function VideoRecordScreen() {
     stopRequested.current = true;
     cameraRef.current?.stopRecording();
   }, [elapsed, phase]);
+
+  useEffect(
+    () => () => {
+      if (recordingTask.current) {
+        cameraRef.current?.stopRecording();
+      }
+    },
+    [],
+  );
+
+  const leaveGuard = useRecordLeaveGuard(
+    shouldConfirmLeave({
+      recording: phase === 'recording',
+      taken: video !== null,
+    }),
+    async () => {
+      stopRequested.current = true;
+      cameraRef.current?.stopRecording();
+      await recordingTask.current;
+      if (videoUri.current) {
+        discardMedia(videoUri.current);
+        videoUri.current = null;
+      }
+    },
+  );
 
   if (loading) {
     return (
@@ -127,11 +180,15 @@ export default function VideoRecordScreen() {
     (!needsMic || micPermission?.canAskAgain === true);
 
   const requestPermissions = async () => {
-    if (!cameraGranted) {
-      await requestCameraPermission();
-    }
-    if (!micGranted) {
-      await requestMicPermission();
+    try {
+      if (!cameraGranted) {
+        await requestCameraPermission();
+      }
+      if (!micGranted) {
+        await requestMicPermission();
+      }
+    } catch {
+      setError(td('record.camera.error'));
     }
   };
 
@@ -153,19 +210,31 @@ export default function VideoRecordScreen() {
 
     try {
       // iOS requires an explicit codec on recordAsync for videoBitrate to take effect.
-      const result = await cameraRef.current.recordAsync(
+      const capture = cameraRef.current.recordAsync(
         Platform.OS === 'ios'
           ? { maxDuration: 120, codec: 'avc1' }
           : { maxDuration: 120 },
       );
-      if (!result?.uri) {
-        throw new Error('video_missing');
-      }
-      setVideo({
-        uri: result.uri,
-        durationMs: Math.min(LIMIT_MS, Date.now() - startedAt.current),
-      });
-      setPhase('recorded');
+      const task = (async () => {
+        try {
+          const result = await capture;
+          if (!result?.uri) {
+            throw new Error('video_missing');
+          }
+          videoUri.current = result.uri;
+          setVideo({
+            uri: result.uri,
+            durationMs: Math.min(LIMIT_MS, Date.now() - startedAt.current),
+          });
+          setPhase('recorded');
+        } catch {
+          setError(td('record.video.captureError'));
+          setPhase('idle');
+        }
+      })();
+      recordingTask.current = task;
+      await task;
+      recordingTask.current = null;
     } catch {
       setError(td('record.video.captureError'));
       setPhase('idle');
@@ -181,6 +250,10 @@ export default function VideoRecordScreen() {
   };
 
   const discard = () => {
+    if (videoUri.current) {
+      discardMedia(videoUri.current);
+      videoUri.current = null;
+    }
     setVideo(null);
     setElapsed(0);
     setError(null);
@@ -205,6 +278,8 @@ export default function VideoRecordScreen() {
           },
         ],
       });
+      videoUri.current = null;
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -222,9 +297,16 @@ export default function VideoRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
+        {leaveGuard.dialog}
         <InstructionCard
           instruction={activity.instructions || td('record.noInstructions')}
           warnings={activity.warnings}
+        />
+        <CaptureTypeTabs
+          active="video"
+          activityId={activity.id}
+          promptId={activity.promptId}
+          types={activity.captureTypes}
         />
 
         {video ? (
@@ -272,7 +354,9 @@ export default function VideoRecordScreen() {
                 if (canAskAgain) {
                   void requestPermissions();
                 } else {
-                  void Linking.openSettings();
+                  void Linking.openSettings().catch(() =>
+                    setError(td('record.camera.error')),
+                  );
                 }
               }}
             />

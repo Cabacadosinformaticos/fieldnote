@@ -1,4 +1,5 @@
 import { td, type DailyTranslationKey } from '@/i18n/td';
+import { faceLevel, scaleMaximum } from '@/queue/scale';
 import type { OutboxEntry } from '@/queue/types';
 
 const MONTHS_SHORT = [
@@ -39,6 +40,14 @@ const WEEKDAYS = [
   'quinta-feira',
   'sexta-feira',
   'sábado',
+];
+
+const FACE_LABEL_KEYS: DailyTranslationKey[] = [
+  'scale.face.veryBad',
+  'scale.face.bad',
+  'scale.face.neutral',
+  'scale.face.good',
+  'scale.face.veryGood',
 ];
 
 function pad(value: number): string {
@@ -109,6 +118,65 @@ export function formatReceived(iso: string): string {
 
 export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
   return entry.entryType === 'choice' ? entry.payload.choice : null;
+}
+
+export function entriesForStudy<T extends Pick<OutboxEntry, 'studyId'>>(
+  entries: readonly T[],
+  studyId: string | null,
+  includeAll = false,
+): T[] {
+  // Examples: entriesForStudy(rows, 'study-a') keeps that study; includeAll returns every row.
+  return includeAll || studyId === null
+    ? [...entries]
+    : entries.filter((entry) => entry.studyId === studyId);
+}
+
+export function scaleAnswerOf(entry: OutboxEntry): {
+  value: string;
+  label: string | null;
+  faceLevel: ReturnType<typeof faceLevel> | null;
+  origin: string;
+} {
+  const scale = entry.payload.scaleShown;
+  const value = entry.payload.value;
+  const max = scaleMaximum(scale);
+  const position =
+    value === null
+      ? -1
+      : value - (scale?.scale_type === 'numbers' && scale.points === 11 ? 0 : 1);
+  const labels = scale?.labels ?? [];
+  let label = position >= 0 ? labels[position] || null : null;
+
+  if (!label && scale?.scale_type === 'faces' && position >= 0) {
+    if (position === 0) {
+      label = scale.start_label || td('scale.face.veryBad');
+    } else if (position === (scale.points ?? 0) - 1) {
+      label = scale.end_label || td('scale.face.veryGood');
+    } else if (
+      (scale.points ?? 0) % 2 === 1 &&
+      position === ((scale.points ?? 0) - 1) / 2
+    ) {
+      label = scale.middle_label || td('scale.face.neutral');
+    } else {
+      const level = faceLevel(position, scale.points ?? 5);
+      label = td(FACE_LABEL_KEYS[level]);
+    }
+  }
+
+  return {
+    value:
+      value === null
+        ? '–'
+        : td('entry.scaleValue', { value, max }),
+    label,
+    faceLevel:
+      scale?.scale_type === 'faces' && position >= 0
+        ? faceLevel(position, scale.points ?? 5)
+        : null,
+    origin: entry.promptId
+      ? td('entry.requestedAt', { time: clockOf(entry.recordedAt) })
+      : td('entry.freeRecord'),
+  };
 }
 
 export function groupIdOf(iso: string): string {

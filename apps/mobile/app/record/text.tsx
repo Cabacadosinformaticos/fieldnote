@@ -14,10 +14,19 @@ import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { saveEntry } from '@/queue/save';
+import {
+  clearRecordDraft,
+  getRecordDraft,
+  setRecordDraft,
+  shouldConfirmLeave,
+} from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 export default function TextRecordScreen() {
@@ -28,9 +37,14 @@ export default function TextRecordScreen() {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
-  const [answer, setAnswer] = useState('');
+  const [answer, setAnswer] = useState(() =>
+    getRecordDraft(activityId, promptId),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const leaveGuard = useRecordLeaveGuard(
+    shouldConfirmLeave({ text: answer }),
+  );
 
   if (loading) {
     return (
@@ -76,6 +90,8 @@ export default function TextRecordScreen() {
     setError(null);
     try {
       const entryId = await saveEntry({ activity, type: 'text', body: answer });
+      clearRecordDraft(activity.id, activity.promptId);
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -93,6 +109,7 @@ export default function TextRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
+        {leaveGuard.dialog}
         <InstructionCard
           instruction={activity.instructions || td('record.noInstructions')}
           warnings={activity.warnings}
@@ -111,7 +128,10 @@ export default function TextRecordScreen() {
             accessibilityLabel={td('record.text.label')}
             maxLength={100000}
             multiline
-            onChangeText={setAnswer}
+            onChangeText={(text) => {
+              setAnswer(text);
+              setRecordDraft(activity.id, activity.promptId, text);
+            }}
             placeholder={td('record.text.placeholder')}
             placeholderTextColor={colors.textMuted}
             style={styles.input}

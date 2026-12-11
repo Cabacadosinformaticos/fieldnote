@@ -4,10 +4,16 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeIcons } from '@/components/daily/captureType';
-import { entryAnswer, failureReason, formatRecorded } from '@/components/daily/entryFormat';
+import {
+  entryAnswer,
+  failureReason,
+  formatRecorded,
+  scaleAnswerOf,
+} from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import type { OutboxEntry } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
+import { ScaleFace } from './ScaleFace';
 
 type EntryRowProps = {
   entry: OutboxEntry;
@@ -16,8 +22,10 @@ type EntryRowProps = {
 export function EntryRow({ entry }: EntryRowProps) {
   const isPhoto = entry.entryType === 'photo';
   const failed = entry.state === 'failed';
-  const scaleValue = entry.payload.value;
-  const answer = entryAnswer(entry);
+  const scale = entry.entryType === 'scale' ? scaleAnswerOf(entry) : null;
+  const answer = scale
+    ? [scale.value, scale.label].filter(Boolean).join(' · ')
+    : entryAnswer(entry);
 
   return (
     <View style={[styles.card, failed && styles.cardFailed]}>
@@ -29,8 +37,11 @@ export function EntryRow({ entry }: EntryRowProps) {
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <View style={[styles.tile, isPhoto ? styles.tilePhoto : styles.tileLight]}>
-          {entry.entryType === 'scale' ? (
-            <Text style={styles.scaleValue}>{scaleValue ?? '–'}</Text>
+          {scale?.faceLevel !== null && scale?.faceLevel !== undefined ? (
+            <ScaleFace
+              color={colors.primaryDark}
+              level={scale.faceLevel}
+            />
           ) : (
             <Ionicons
               name={captureTypeIcons[entry.entryType]}
@@ -47,6 +58,11 @@ export function EntryRow({ entry }: EntryRowProps) {
           {answer ? (
             <Text numberOfLines={1} style={styles.answer}>
               {answer}
+            </Text>
+          ) : null}
+          {scale ? (
+            <Text numberOfLines={1} style={styles.when}>
+              {scale.origin}
             </Text>
           ) : null}
           <View style={styles.metaRow}>
@@ -103,12 +119,6 @@ const styles = StyleSheet.create({
   },
   tileLight: {
     backgroundColor: colors.primarySoft,
-  },
-  scaleValue: {
-    fontFamily: fonts.extrabold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: colors.primaryDark,
   },
   text: {
     flex: 1,

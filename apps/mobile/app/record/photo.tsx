@@ -5,11 +5,12 @@ import {
   type CameraCapturedPicture,
 } from 'expo-camera';
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Pressable,
   StyleSheet,
@@ -23,11 +24,14 @@ import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { clockOf } from '@/components/daily/entryFormat';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
-import { mimeTypeForUri, saveEntry } from '@/queue/save';
+import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 type Captured = {
@@ -43,7 +47,7 @@ export default function PhotoRecordScreen() {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
   const [photo, setPhoto] = useState<Captured | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -51,6 +55,33 @@ export default function PhotoRecordScreen() {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const photoUri = useRef<string | null>(null);
+  const captureTask = useRef<Promise<void> | null>(null);
+  const leaveGuard = useRecordLeaveGuard(
+    Boolean(photo || capturing),
+    async () => {
+      await captureTask.current;
+      if (photoUri.current) {
+        discardMedia(photoUri.current);
+        photoUri.current = null;
+      }
+    },
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const refresh = () => {
+        void getPermission().catch(() => setError(td('record.camera.error')));
+      };
+      refresh();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          refresh();
+        }
+      });
+      return () => subscription.remove();
+    }, [getPermission]),
+  );
 
   if (loading) {
     return (
@@ -94,19 +125,25 @@ export default function PhotoRecordScreen() {
     }
     setCapturing(true);
     setError(null);
-    try {
-      const result: CameraCapturedPicture | undefined =
-        await cameraRef.current.takePictureAsync({ quality: 0.7 });
-      if (!result?.uri) {
-        throw new Error('photo_missing');
+    const task = (async () => {
+      try {
+        const result: CameraCapturedPicture | undefined =
+          await cameraRef.current?.takePictureAsync({ quality: 0.7 });
+        if (!result?.uri) {
+          throw new Error('photo_missing');
+        }
+        photoUri.current = result.uri;
+        setPhoto({ uri: result.uri, capturedAt: new Date().toISOString() });
+        setCameraReady(false);
+      } catch {
+        setError(td('record.photo.captureError'));
+      } finally {
+        setCapturing(false);
       }
-      setPhoto({ uri: result.uri, capturedAt: new Date().toISOString() });
-      setCameraReady(false);
-    } catch {
-      setError(td('record.photo.captureError'));
-    } finally {
-      setCapturing(false);
-    }
+    })();
+    captureTask.current = task;
+    await task;
+    captureTask.current = null;
   };
 
   const save = async () => {
@@ -127,6 +164,7 @@ export default function PhotoRecordScreen() {
           },
         ],
       });
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -146,6 +184,7 @@ export default function PhotoRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
+        {leaveGuard.dialog}
         <InstructionCard
           instruction={activity.instructions || td('record.noInstructions')}
           warnings={activity.warnings}
@@ -177,6 +216,8 @@ export default function PhotoRecordScreen() {
             <Pressable
               accessibilityRole="button"
               onPress={() => {
+                discardMedia(photo.uri);
+                photoUri.current = null;
                 setPhoto(null);
                 setError(null);
               }}
@@ -209,9 +250,13 @@ export default function PhotoRecordScreen() {
               }
               onPress={() => {
                 if (permission.canAskAgain) {
-                  void requestPermission();
+                  void requestPermission().catch(() =>
+                    setError(td('record.camera.error')),
+                  );
                 } else {
-                  void Linking.openSettings();
+                  void Linking.openSettings().catch(() =>
+                    setError(td('record.camera.error')),
+                  );
                 }
               }}
             />

@@ -7,34 +7,38 @@ import {
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
-import { mimeTypeForUri, saveEntry } from '@/queue/save';
+import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
+import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const LIMIT_MS = 60_000;
 const METERS = Array.from({ length: 24 }, (_, index) => index);
 
 type Phase = 'idle' | 'recording' | 'stopping' | 'recorded';
-type Mode = 'audio' | 'text';
 
 type RecordedAudio = {
   uri: string;
@@ -68,73 +72,98 @@ export default function AudioRecordScreen() {
   });
   const recorderState = useAudioRecorderState(recorder, 200);
   const startedAt = useRef(0);
+  const stopTask = useRef<Promise<void> | null>(null);
+  const audioUri = useRef<string | null>(null);
+  const phaseRef = useRef<Phase>('idle');
   const [permission, setPermission] = useState<
     Awaited<ReturnType<typeof getRecordingPermissionsAsync>> | null
   >(null);
   const [permissionChecked, setPermissionChecked] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
-  const [mode, setMode] = useState<Mode>('audio');
   const [recording, setRecording] = useState<RecordedAudio | null>(null);
-  const [answer, setAnswer] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let mounted = true;
-    getRecordingPermissionsAsync()
-      .then((next) => {
-        if (mounted) {
-          setPermission(next);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          setError(td('record.microphone.error'));
-        }
-      })
-      .finally(() => {
-        if (mounted) {
-          setPermissionChecked(true);
+    phaseRef.current = phase;
+  }, [phase]);
+
+  const refreshPermission = useCallback(() => {
+    void getRecordingPermissionsAsync()
+      .then(setPermission)
+      .catch(() => setError(td('record.microphone.error')))
+      .finally(() => setPermissionChecked(true));
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshPermission();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          refreshPermission();
         }
       });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+      return () => subscription.remove();
+    }, [refreshPermission]),
+  );
 
   useEffect(
     () => () => {
+      if (phaseRef.current === 'recording') {
+        void recorder.stop().catch(() => undefined);
+      }
       void setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
     },
-    [],
+    [recorder],
   );
 
   const stopRecording = useCallback(async () => {
     if (phase !== 'recording') {
+      await stopTask.current;
       return;
     }
     setPhase('stopping');
-    try {
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (!uri) {
-        throw new Error('audio_missing');
+    const task = (async () => {
+      try {
+        await recorder.stop();
+        const uri = recorder.uri;
+        if (!uri) {
+          throw new Error('audio_missing');
+        }
+        audioUri.current = uri;
+        setRecording({
+          uri,
+          durationMs: Math.min(LIMIT_MS, Date.now() - startedAt.current),
+        });
+        setPhase('recorded');
+      } catch {
+        setError(td('record.audio.captureError'));
+        setPhase('idle');
+      } finally {
+        await setAudioModeAsync({ allowsRecording: false }).catch(
+          () => undefined,
+        );
       }
-      setRecording({
-        uri,
-        durationMs: Math.min(LIMIT_MS, Date.now() - startedAt.current),
-      });
-      setPhase('recorded');
-    } catch {
-      setError(td('record.audio.captureError'));
-      setPhase('idle');
-    } finally {
-      await setAudioModeAsync({ allowsRecording: false }).catch(
-        () => undefined,
-      );
-    }
+    })();
+    stopTask.current = task;
+    await task;
+    stopTask.current = null;
   }, [phase, recorder]);
+
+  const leaveGuard = useRecordLeaveGuard(
+    shouldConfirmLeave({
+      recording: phase === 'recording' || phase === 'stopping',
+      taken: recording !== null,
+    }),
+    async () => {
+      await stopRecording();
+      await stopTask.current;
+      if (audioUri.current) {
+        discardMedia(audioUri.current);
+        audioUri.current = null;
+      }
+    },
+  );
 
   useEffect(() => {
     if (phase !== 'recording' || recorderState.durationMillis < LIMIT_MS) {
@@ -183,8 +212,6 @@ export default function AudioRecordScreen() {
   }
 
   const granted = permission?.granted === true;
-  const canSwitchToText = activity.captureTypes.includes('text');
-
   const startRecording = async () => {
     if (!granted || phase !== 'idle') {
       return;
@@ -209,6 +236,10 @@ export default function AudioRecordScreen() {
   };
 
   const discard = () => {
+    if (recording?.uri) {
+      discardMedia(recording.uri);
+    }
+    audioUri.current = null;
     setRecording(null);
     setError(null);
     setPhase('idle');
@@ -231,21 +262,8 @@ export default function AudioRecordScreen() {
           },
         ],
       });
-      router.replace({ pathname: '/record/saved', params: { id: entryId } });
-    } catch {
-      setError(td('record.saveError'));
-      setSaving(false);
-    }
-  };
-
-  const saveText = async () => {
-    if (saving || !answer.trim()) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      const entryId = await saveEntry({ activity, type: 'text', body: answer });
+      audioUri.current = null;
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -265,9 +283,16 @@ export default function AudioRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
+        {leaveGuard.dialog}
         <InstructionCard
           instruction={activity.instructions || td('record.noInstructions')}
           warnings={activity.warnings}
+        />
+        <CaptureTypeTabs
+          active="audio"
+          activityId={activity.id}
+          promptId={activity.promptId}
+          types={activity.captureTypes}
         />
 
         {!permissionChecked ? (
@@ -297,39 +322,13 @@ export default function AudioRecordScreen() {
                     .then(setPermission)
                     .catch(() => setError(td('record.microphone.error')));
                 } else {
-                  void Linking.openSettings();
+                  void Linking.openSettings().catch(() =>
+                    setError(td('record.microphone.error')),
+                  );
                 }
               }}
             />
           </View>
-        ) : mode === 'text' ? (
-          <>
-            <View style={styles.field}>
-              <Text style={styles.label}>{td('record.text.label')}</Text>
-              <TextInput
-                accessibilityLabel={td('record.text.label')}
-                maxLength={100000}
-                multiline
-                onChangeText={setAnswer}
-                placeholder={td('record.text.placeholder')}
-                placeholderTextColor={colors.textMuted}
-                style={styles.input}
-                textAlignVertical="top"
-                value={answer}
-              />
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setMode('audio')}
-              style={({ pressed }) => [
-                styles.switchButton,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Ionicons name="mic-outline" size={18} color={colors.text} />
-              <Text style={styles.switchLabel}>{td('record.audio.toAudio')}</Text>
-            </Pressable>
-          </>
         ) : recording ? (
           <View style={styles.recordedCard}>
             <View style={styles.recordedIcon}>
@@ -345,7 +344,6 @@ export default function AudioRecordScreen() {
             </View>
           </View>
         ) : (
-          <>
             <View style={styles.recorder}>
               {phase === 'recording' || phase === 'stopping' ? (
                 <View style={styles.recordingRow}>
@@ -402,21 +400,6 @@ export default function AudioRecordScreen() {
 
               <Text style={styles.limit}>{td('record.audio.limit')}</Text>
             </View>
-
-            {canSwitchToText && phase === 'idle' ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setMode('text')}
-                style={({ pressed }) => [
-                  styles.switchButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Ionicons name="text-outline" size={18} color={colors.text} />
-                <Text style={styles.switchLabel}>{td('record.audio.toText')}</Text>
-              </Pressable>
-            ) : null}
-          </>
         )}
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -425,16 +408,7 @@ export default function AudioRecordScreen() {
       <View style={styles.spacer} />
 
       <View style={styles.footer}>
-        {mode === 'text' ? (
-          <Button
-            disabled={saving || !answer.trim()}
-            labelSize={17}
-            label={saving ? td('record.saving') : td('record.save')}
-            onPress={() => {
-              void saveText();
-            }}
-          />
-        ) : phase === 'recording' || phase === 'stopping' ? (
+        {phase === 'recording' || phase === 'stopping' ? (
           <Button
             disabled={phase === 'stopping'}
             icon={<Ionicons name="square" size={16} color={colors.white} />}
@@ -646,45 +620,6 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: 'center',
     color: colors.textBody,
-  },
-  switchButton: {
-    height: 48,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.divider,
-    backgroundColor: colors.surface,
-  },
-  switchLabel: {
-    fontFamily: fonts.extrabold,
-    fontSize: 15,
-    lineHeight: 21,
-    color: colors.text,
-  },
-  field: {
-    gap: 6,
-  },
-  label: {
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    lineHeight: 19,
-    color: colors.text,
-  },
-  input: {
-    minHeight: 330,
-    paddingVertical: spacing.md,
-    paddingHorizontal: 14,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: '#858EA1',
-    backgroundColor: colors.surface,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    lineHeight: 24,
-    color: colors.text,
   },
   error: {
     fontFamily: fonts.semibold,

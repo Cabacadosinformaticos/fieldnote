@@ -2,11 +2,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { Screen } from '@/components/Screen';
 import { EntryRow } from '@/components/daily/EntryRow';
-import { groupIdOf, groupLabelOf } from '@/components/daily/entryFormat';
+import {
+  entriesForStudy,
+  groupIdOf,
+  groupLabelOf,
+} from '@/components/daily/entryFormat';
 import { studyLineOf } from '@/components/daily/studyLine';
 import { td } from '@/i18n/td';
 import { useOutboxEntries } from '@/queue/hooks';
@@ -50,9 +60,7 @@ export default function EntriesScreen() {
   const { focusedStudyId } = useStudyFocus();
   const { entries, loading } = useOutboxEntries();
   const [participations, setParticipations] = useState<Participation[]>([]);
-  const summary = summaryOf(entries);
-  const failed = entries.filter((entry) => entry.state === 'failed');
-  const groups = dateGroups(entries);
+  const [showAllStudies, setShowAllStudies] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -71,6 +79,35 @@ export default function EntriesScreen() {
     ) ??
     active[0] ??
     participations[0];
+  const effectiveStudyId = focusedStudyId ?? currentParticipation?.studyId ?? null;
+  const focusedEntries = entriesForStudy(entries, effectiveStudyId);
+  const studyTitles = new Map(
+    participations.map((participation) => [
+      participation.studyId,
+      participation.title,
+    ]),
+  );
+  const otherCount = entries.length - focusedEntries.length;
+  const visibleEntries = entriesForStudy(entries, effectiveStudyId, showAllStudies);
+  const summary = summaryOf(visibleEntries);
+  const failed = visibleEntries.filter((entry) => entry.state === 'failed');
+  const groups = dateGroups(visibleEntries);
+
+  const studyGroups = showAllStudies
+    ? [...entries.reduce((groups, entry) => {
+        const group = groups.get(entry.studyId);
+        if (group) {
+          group.entries.push(entry);
+        } else {
+          groups.set(entry.studyId, {
+            id: entry.studyId,
+            title: studyTitles.get(entry.studyId) ?? entry.studyId,
+            entries: [entry],
+          });
+        }
+        return groups;
+      }, new Map<string, { id: string; title: string; entries: OutboxEntry[] }>()).values()]
+    : [];
 
   return (
     <Screen contentStyle={styles.content} edges={['top']}>
@@ -87,10 +124,31 @@ export default function EntriesScreen() {
         ) : null}
         <Text style={styles.title}>{td('entries.title')}</Text>
         <Text style={styles.subtitle}>
-          {entries.length === 1
+          {visibleEntries.length === 1
             ? td('entries.subtitleOne')
-            : td('entries.subtitle', { count: entries.length })}
+            : td('entries.subtitle', { count: visibleEntries.length })}
         </Text>
+        {otherCount > 0 ? (
+          <View style={styles.otherStudiesRow}>
+            <Text style={styles.otherStudiesText}>
+              {otherCount === 1
+                ? td('entries.otherStudiesOne')
+                : td('entries.otherStudies', { count: otherCount })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowAllStudies((current) => !current)}
+              style={({ pressed }) => [
+                styles.viewAllButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.viewAllLabel}>
+                {td(showAllStudies ? 'entries.viewFocused' : 'entries.viewAll')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       {summary.waiting > 0 ? (
@@ -113,7 +171,7 @@ export default function EntriesScreen() {
         </View>
       ) : null}
 
-      {!loading && entries.length === 0 ? (
+      {!loading && visibleEntries.length === 0 ? (
         <View style={styles.emptyCard}>
           <View style={styles.emptyIcon}>
             <Ionicons name="albums-outline" size={28} color={colors.primaryDark} />
@@ -123,7 +181,7 @@ export default function EntriesScreen() {
         </View>
       ) : null}
 
-      {failed.length > 0 ? (
+      {!showAllStudies && failed.length > 0 ? (
         <View style={styles.group}>
           <Text style={[styles.groupLabel, styles.groupLabelAttention]}>
             {td('entries.group.attention')}
@@ -134,14 +192,42 @@ export default function EntriesScreen() {
         </View>
       ) : null}
 
-      {groups.map((group) => (
+      {!showAllStudies ? groups.map((group) => (
         <View key={group.id} style={styles.group}>
           <Text style={styles.groupLabel}>{group.label}</Text>
           {group.entries.map((entry) => (
             <EntryRow entry={entry} key={entry.id} />
           ))}
         </View>
-      ))}
+      )) : null}
+
+      {studyGroups.map((study) => {
+        const studyFailed = study.entries.filter((entry) => entry.state === 'failed');
+        const studyDates = dateGroups(study.entries);
+        return (
+          <View key={study.id} style={styles.group}>
+            <Text style={styles.studyGroupTitle}>{study.title}</Text>
+            {studyFailed.length > 0 ? (
+              <View style={styles.group}>
+                <Text style={[styles.groupLabel, styles.groupLabelAttention]}>
+                  {td('entries.group.attention')}
+                </Text>
+                {studyFailed.map((entry) => (
+                  <EntryRow entry={entry} key={entry.id} />
+                ))}
+              </View>
+            ) : null}
+            {studyDates.map((group) => (
+              <View key={group.id} style={styles.group}>
+                <Text style={styles.groupLabel}>{group.label}</Text>
+                {group.entries.map((entry) => (
+                  <EntryRow entry={entry} key={entry.id} />
+                ))}
+              </View>
+            ))}
+          </View>
+        );
+      })}
     </Screen>
   );
 }
@@ -175,6 +261,33 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     color: colors.textMuted,
+  },
+  otherStudiesRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  otherStudiesText: {
+    flex: 1,
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 19,
+    color: colors.textMuted,
+  },
+  viewAllButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.primarySoft,
+  },
+  viewAllLabel: {
+    fontFamily: fonts.extrabold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.primaryDark,
   },
   waitingBanner: {
     flexDirection: 'row',
@@ -251,5 +364,14 @@ const styles = StyleSheet.create({
   },
   groupLabelAttention: {
     color: '#9B1C1C',
+  },
+  studyGroupTitle: {
+    fontFamily: fonts.extrabold,
+    fontSize: 17,
+    lineHeight: 23,
+    color: colors.text,
+  },
+  pressed: {
+    opacity: 0.75,
   },
 });

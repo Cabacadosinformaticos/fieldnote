@@ -133,6 +133,11 @@ const daily = {
     'Não foi possível guardar o registo neste telemóvel. Tente outra vez.',
   'record.offlineNote': 'Sem rede, fica guardado no telemóvel e é enviado depois.',
   'record.noInstructions': 'Sem instruções adicionais.',
+  'record.leave.title': 'Sair sem guardar?',
+  'record.leave.body':
+    'O que fez nesta atividade não será guardado como registo.',
+  'record.leave.confirm': 'Sair sem guardar',
+  'record.leave.cancel': 'Continuar',
 
   'record.camera.permissionTitle': 'Precisa de dar acesso à câmara',
   'record.camera.permissionBody':
@@ -220,6 +225,10 @@ const daily = {
   'entries.title': 'Os meus registos',
   'entries.subtitle': '{count} registos · só de leitura',
   'entries.subtitleOne': '1 registo · só de leitura',
+  'entries.otherStudies': '{count} registos noutros estudos',
+  'entries.otherStudiesOne': '1 registo noutro estudo',
+  'entries.viewAll': 'Ver todos',
+  'entries.viewFocused': 'Ver só este estudo',
   'entries.waitingTitle': '{count} registos à espera de rede',
   'entries.waitingTitleOne': '1 registo à espera de rede',
   'entries.waitingBody':
@@ -258,6 +267,8 @@ const daily = {
   'entry.audioSent':
     'O áudio foi enviado para a equipa do estudo. Já não está guardado neste telemóvel.',
   'entry.scaleValue': '{value} de {max}',
+  'entry.freeRecord': 'Registo livre',
+  'entry.requestedAt': 'Pedido das {time}',
   'entry.choiceValue': 'Opção escolhida',
   'entry.notFound': 'Registo não encontrado.',
   'entry.failedTitle': 'Problema no envio',

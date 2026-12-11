@@ -182,18 +182,29 @@ async function prepareMedia(
     `${entryId}-${Crypto.randomUUID()}${extension}`,
   );
 
-  await original.copy(target);
-  if (!target.exists) {
-    throw new Error('media_copy_failed');
+  try {
+    await original.move(target);
+  } catch (error) {
+    if (!target.exists || original.exists) {
+      if (!original.exists) {
+        throw error;
+      }
+      await original.copy(target);
+      if (!target.exists) {
+        throw new Error('media_copy_failed');
+      }
+      original.delete();
+    }
   }
-
-  const sizeBytes = target.info().size ?? target.size;
-  if (sizeBytes <= 0) {
-    target.delete();
-    throw new Error('media_empty');
+  if (!target.exists) {
+    throw new Error('media_move_failed');
   }
 
   try {
+    const sizeBytes = target.info().size ?? target.size;
+    if (sizeBytes <= 0) {
+      throw new Error('media_empty');
+    }
     const sha256 = await target.digest('SHA-256');
     return {
       localPath: target.uri,
@@ -202,8 +213,27 @@ async function prepareMedia(
       sha256,
     };
   } catch (error) {
-    target.delete();
+    if (!original.exists && target.exists) {
+      try {
+        await target.move(original);
+      } catch {
+        // Keep the only available copy if it cannot be restored to the cache.
+      }
+    } else if (target.exists) {
+      target.delete();
+    }
     throw error;
+  }
+}
+
+export function discardMedia(uri: string): void {
+  try {
+    const file = new File(uri);
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // Missing or already-removed cache media must not block a retake or discard.
   }
 }
 
@@ -218,14 +248,22 @@ async function prepareAllMedia(
     }
     return prepared;
   } catch (error) {
-    for (const media of prepared) {
+    for (let index = 0; index < prepared.length; index += 1) {
+      const media = prepared[index];
+      const source = sources[index];
+      if (!media || !source) {
+        continue;
+      }
       try {
         const file = new File(media.localPath);
-        if (file.exists) {
+        const original = new File(source.uri);
+        if (file.exists && !original.exists) {
+          await file.move(original);
+        } else if (file.exists) {
           file.delete();
         }
       } catch {
-        // Best effort cleanup for a partial copy.
+        // Keep the only available copy if it cannot be restored to the cache.
       }
     }
     throw error;
@@ -298,14 +336,22 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
       createdAt: recordedAt,
     });
   } catch (error) {
-    for (const item of media) {
+    for (let index = 0; index < media.length; index += 1) {
+      const item = media[index];
+      const source = sources[index];
+      if (!item || !source) {
+        continue;
+      }
       try {
         const file = new File(item.localPath);
-        if (file.exists) {
+        const original = new File(source.uri);
+        if (file.exists && !original.exists) {
+          await file.move(original);
+        } else if (file.exists) {
           file.delete();
         }
       } catch {
-        // The entry was not queued, so a leftover local file is only wasted space.
+        // Preserve the entry media if restoring it to the cache fails.
       }
     }
     throw error;

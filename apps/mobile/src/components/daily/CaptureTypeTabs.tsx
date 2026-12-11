@@ -14,14 +14,54 @@ type CaptureTypeTabsProps = {
   promptId?: string | null;
 };
 
+export function typeSwitcherMode(
+  types: readonly CaptureType[],
+): 'tabs' | 'switch' | 'none' {
+  // Examples: ['text'] => 'none'; ['text', 'photo'] => 'switch'; three types => 'tabs'.
+  return types.length >= 3 ? 'tabs' : types.length === 2 ? 'switch' : 'none';
+}
+
 export function CaptureTypeTabs({
   active,
   types,
   activityId,
   promptId,
 }: CaptureTypeTabsProps) {
-  if (types.length < 2) {
+  const mode = typeSwitcherMode(types);
+  if (mode === 'none') {
     return null;
+  }
+
+  const switchTarget = types.find((type) => type !== active) ?? types[0];
+  if (mode === 'switch' && switchTarget) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (switchTarget !== active) {
+            router.replace(
+              `/record/${switchTarget}?activityId=${encodeURIComponent(activityId)}${
+                promptId ? `&promptId=${encodeURIComponent(promptId)}` : ''
+              }`,
+            );
+          }
+        }}
+        style={({ pressed }) => [styles.switchButton, pressed && styles.pressed]}
+      >
+        <Ionicons
+          name={captureTypeIcons[switchTarget]}
+          size={18}
+          color={colors.text}
+        />
+        <Text style={styles.switchLabel}>
+          {switchTarget === 'text' && active === 'audio'
+            ? td('record.audio.toText')
+            : switchTarget === 'audio' && active === 'text'
+              ? td('record.text.toAudio')
+              : td(captureTypeLabelKeys[switchTarget])}
+        </Text>
+      </Pressable>
+    );
   }
 
   return (
@@ -80,6 +120,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
     borderRadius: radii.md,
+  },
+  switchButton: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    backgroundColor: colors.surface,
+  },
+  switchLabel: {
+    fontFamily: fonts.extrabold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.text,
   },
   tabActive: {
     backgroundColor: colors.surface,

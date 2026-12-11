@@ -13,7 +13,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
+import { InstructionCard } from '@/components/daily/InstructionCard';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { ScaleFace } from '@/components/daily/ScaleFace';
 import { ScaleSlider } from '@/components/daily/ScaleSlider';
 import { td } from '@/i18n/td';
@@ -25,6 +30,7 @@ import {
   scaleShownFor,
 } from '@/queue/scale';
 import { saveEntry } from '@/queue/save';
+import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 function faceFallbacks(count: number): string[] {
@@ -67,6 +73,9 @@ export default function ScaleRecordScreen() {
   const [sliderTouched, setSliderTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const leaveGuard = useRecordLeaveGuard(
+    shouldConfirmLeave({ taken: selected !== null || sliderTouched }),
+  );
 
   if (loading) {
     return (
@@ -131,6 +140,7 @@ export default function ScaleRecordScreen() {
         value,
         scaleShown: scaleShownFor(scale, labels),
       });
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -148,9 +158,17 @@ export default function ScaleRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
-        <Text style={styles.question}>
-          {activity.instructions || td('record.noInstructions')}
-        </Text>
+        {leaveGuard.dialog}
+        <InstructionCard
+          instruction={activity.instructions || td('record.noInstructions')}
+          warnings={activity.warnings}
+        />
+        <CaptureTypeTabs
+          active="scale"
+          activityId={activity.id}
+          promptId={activity.promptId}
+          types={activity.captureTypes}
+        />
 
         {scale.type === 'slider' ? (
           <ScaleSlider

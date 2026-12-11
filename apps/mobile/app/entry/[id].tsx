@@ -16,7 +16,9 @@ import {
   failureReason,
   formatFullRecorded,
   formatReceived,
+  scaleAnswerOf,
 } from '@/components/daily/entryFormat';
+import { ScaleFace } from '@/components/daily/ScaleFace';
 import { td } from '@/i18n/td';
 import { useOutboxEntry } from '@/queue/hooks';
 import { deleteOutboxEntry, requeueEntry } from '@/queue/outbox';
@@ -145,6 +147,7 @@ export default function EntryDetailScreen() {
   }
 
   const scaleMax = scaleMaximum(entry.payload.scaleShown);
+  const scaleAnswer = entry.entryType === 'scale' ? scaleAnswerOf(entry) : null;
   const body = entry.payload.body;
   const isMedia =
     entry.entryType === 'photo' ||
@@ -206,12 +209,25 @@ export default function EntryDetailScreen() {
         {entry.entryType === 'scale' ? (
           <View style={styles.contentCard}>
             <Text style={styles.contentLabel}>{td('entry.answer')}</Text>
-            <Text style={styles.scaleValue}>
-              {td('entry.scaleValue', {
-                value: entry.payload.value ?? '',
-                max: scaleMax,
-              })}
-            </Text>
+            <View style={styles.scaleAnswerRow}>
+              {scaleAnswer?.faceLevel !== null &&
+              scaleAnswer?.faceLevel !== undefined ? (
+                <ScaleFace
+                  color={colors.primaryDark}
+                  level={scaleAnswer.faceLevel}
+                />
+              ) : null}
+              <View style={styles.scaleAnswerText}>
+                <Text style={styles.scaleValue}>
+                  {td('entry.scaleValue', {
+                    value: entry.payload.value ?? '',
+                    max: scaleMax,
+                  })}
+                  {scaleAnswer?.label ? ` · ${scaleAnswer.label}` : ''}
+                </Text>
+                <Text style={styles.scaleEnds}>{scaleAnswer?.origin}</Text>
+              </View>
+            </View>
             {entry.payload.scaleShown?.start_label ||
             entry.payload.scaleShown?.end_label ? (
               <Text style={styles.scaleEnds}>
@@ -424,6 +440,15 @@ const styles = StyleSheet.create({
     fontSize: 28,
     lineHeight: 34,
     color: colors.primaryDark,
+  },
+  scaleAnswerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  scaleAnswerText: {
+    flex: 1,
+    gap: spacing.xs,
   },
   scaleEnds: {
     fontFamily: fonts.regular,

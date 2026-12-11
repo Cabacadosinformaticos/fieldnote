@@ -9,10 +9,14 @@ import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
-import { RecordHeader } from '@/components/daily/RecordHeader';
+import {
+  RecordHeader,
+  useRecordLeaveGuard,
+} from '@/components/daily/RecordHeader';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { saveEntry } from '@/queue/save';
+import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 export default function ChoiceRecordScreen() {
@@ -26,6 +30,9 @@ export default function ChoiceRecordScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const leaveGuard = useRecordLeaveGuard(
+    shouldConfirmLeave({ taken: selected !== null }),
+  );
 
   if (loading) {
     return (
@@ -45,6 +52,7 @@ export default function ChoiceRecordScreen() {
         <StatusBar style="dark" />
         <RecordHeader eyebrow={td('tabs.today')} title={td('record.notFound')} />
         <View style={styles.body}>
+          {leaveGuard.dialog}
           <Text style={styles.message}>{td('record.notFoundBody')}</Text>
         </View>
       </Screen>
@@ -72,6 +80,7 @@ export default function ChoiceRecordScreen() {
     setError(null);
     try {
       const entryId = await saveEntry({ activity, type: 'choice', choice: selected });
+      leaveGuard.allowLeave();
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
