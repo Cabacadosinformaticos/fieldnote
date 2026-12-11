@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatDate } from '@/components/join/format';
 import { StatusPill } from '@/components/more/StatusPill';
 import { tm } from '@/i18n/tm';
+import { isStudyEnded } from '@/state/actions';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 export type StudyCardState =
@@ -21,6 +22,8 @@ export type StudyCardModel = {
   state: StudyCardState;
   erasureDueAt?: string | null;
   endsOn?: string | null;
+  timezone?: string | null;
+  studyStatus?: string | null;
 };
 
 type StudyCardProps = {
@@ -60,6 +63,13 @@ export function StudyCard({
   onDetails,
 }: StudyCardProps) {
   const active = study.state === 'active';
+  const ended =
+    study.state === 'ended' ||
+    isStudyEnded({
+      studyStatus: study.studyStatus,
+      endsOn: study.endsOn,
+      timezone: study.timezone,
+    });
 
   return (
     <View style={styles.card}>
@@ -96,7 +106,9 @@ export function StudyCard({
             ) : null}
             {study.state === 'erasing' ? (
               <>
-                <StatusPill label={tm('studies.ended')} tone="ended" />
+                {ended ? (
+                  <StatusPill label={tm('studies.ended')} tone="ended" />
+                ) : null}
                 <StatusPill
                   label={tm('studies.erasing', {
                     date: study.erasureDueAt

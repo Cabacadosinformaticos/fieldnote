@@ -12,6 +12,10 @@ npx expo start
 
 Press `a` in the terminal to open the app in a running Android emulator. Press `r` to reload.
 
+## Build notes
+
+Repeat the Expo prebuild after changing `android.allowBackup` in `app.json`.
+
 ## API gateways
 
 `extra.apiBaseUrls` in `app.json` is the ordered list of gateways, each address ending in `/api/v1`. The app starts on the first one and, on a network error or an HTTP 502, 503 or 504, retries the request once on the next gateway. If that answers, it becomes the preferred gateway for later requests.

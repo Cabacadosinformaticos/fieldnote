@@ -156,9 +156,9 @@ export default function EraseScheduledScreen() {
         <Text style={styles.eyebrow}>
           {isAll
             ? tm('scheduled.eyebrowAll')
-            : tm('scheduled.eyebrow', {
-                study: study ?? '',
-              })}
+            : study
+              ? tm('scheduled.eyebrow', { study })
+              : tm('scheduled.eyebrowNoStudy')}
         </Text>
         <Text style={styles.title}>{tm('scheduled.title')}</Text>
       </View>

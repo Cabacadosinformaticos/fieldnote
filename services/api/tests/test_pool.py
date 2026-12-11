@@ -1,5 +1,6 @@
 """The volunteer pool: joining, the profile, recruitment and invitations."""
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -31,6 +32,7 @@ from app.models.enums import (
 from app.security import codes
 from app.services import participation as participation_service
 from app.services import pool as pool_service
+from app.services import push_notice
 
 BASE = "/api/v1/pool"
 PARTICIPATION_ME = "/api/v1/participation/me"
@@ -797,3 +799,53 @@ def test_pool_invitation_rejects_stale_consent_version_and_stores_updated_snapsh
     assert consent is not None
     assert consent.version == "2.0"
     assert consent.text == "Versão 2 revista"
+
+
+def test_send_invitations_pushes_neutral_notice_only_to_members_with_token(
+    client: TestClient,
+    session: Session,
+    make_study,
+    make_user,
+    bearer_headers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    study = make_study(title="Estudo Confidencial")
+    researcher = _add_researcher(session, study, make_user)
+    headers = bearer_headers(researcher)
+
+    _add_member(session, concelho="Lisboa", push_token="ExponentPushToken[one]")
+    _add_member(session, concelho="Lisboa", push_token="ExponentPushToken[two]")
+    for _ in range(3):
+        _add_member(session, concelho="Lisboa")
+
+    sent_payloads: list[dict[str, object]] = []
+
+    def fake_send(_url: str, _headers: dict[str, str], body: bytes, _timeout: float):
+        sent_payloads.append(json.loads(body))
+        return 200, b"{}"
+
+    monkeypatch.setattr(push_notice, "_send", fake_send)
+
+    # Disabled by default: nothing is sent over the push transport.
+    monkeypatch.setattr(push_notice.settings, "push_enabled", False)
+    first = _send(client, study, {"concelho": "Lisboa"}, headers)
+    assert first.status_code == 201, first.text
+    assert sent_payloads == []
+
+    # Enabled: one neutral push per member with a push token, never leaking the study title.
+    monkeypatch.setattr(push_notice.settings, "push_enabled", True)
+    second = _send(client, study, {"concelho": "Lisboa"}, headers)
+    assert second.status_code == 201, second.text
+    assert len(sent_payloads) == 2
+    assert {row["to"] for row in sent_payloads} == {
+        "ExponentPushToken[one]",
+        "ExponentPushToken[two]",
+    }
+    for payload in sent_payloads:
+        assert payload["title"] == "Fieldnote"
+        assert payload["body"] == "Há um novo estudo disponível."
+        data = payload["data"]
+        assert isinstance(data, dict)
+        assert data["kind"] == "pool_invitation"
+        assert uuid.UUID(str(data["invitation_id"]))
+        assert "Estudo Confidencial" not in json.dumps(payload)

@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 
 import { deviceClient } from '@/api/client';
-import { apiErrorMessage } from '@/api/errors';
+import { apiErrorMessage, readApiErrorCode } from '@/api/errors';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { BackLink } from '@/components/more/BackLink';
@@ -24,17 +24,19 @@ import { ta } from '@/i18n/ta';
 import { td } from '@/i18n/td';
 import {
   clearAccountToken,
+  clearPendingRecovery,
   clearPoolCredential,
   clearStudyQueue,
   createRecoveryAccount,
   deleteAccount,
   getAccount,
   getAccountToken,
+  getPendingAccountToken,
   linkAccount,
   linkableCredentials,
-  saveAccountToken,
+  loadPendingRecoveryCode,
+  savePendingRecovery,
   setErasureDue,
-  setPendingRecoveryCode,
   type AccountOut,
   type ParticipantStatus,
 } from '@/state/actions';
@@ -74,17 +76,26 @@ function statusLabel(status: ParticipantStatus): string {
 export default function AccountScreen() {
   const [account, setAccount] = useState<AccountOut | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [hasPendingCode, setHasPendingCode] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'create' | 'link' | 'delete' | null>(null);
+  const [busy, setBusy] = useState<'create' | 'restart' | 'link' | 'delete' | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [eraseStudies, setEraseStudies] = useState(true);
+  const [eraseStudies, setEraseStudies] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const stored = await getAccountToken().catch(() => null);
+    const confirmedToken = await getAccountToken().catch(() => null);
+    const pendingToken = confirmedToken
+      ? null
+      : await getPendingAccountToken().catch(() => null);
+    const stored = confirmedToken ?? pendingToken;
+    const pendingCode = await loadPendingRecoveryCode().catch(() => null);
+
     setToken(stored);
+    setHasPendingCode(Boolean(pendingCode));
+
     if (!stored) {
       setAccount(null);
       setLoadError(null);
@@ -97,6 +108,13 @@ export default function AccountScreen() {
       setAccount(data);
       setLoadError(null);
       setError(null);
+    } else if (!confirmedToken && readApiErrorCode(apiError) === 'invalid_account_token') {
+      // Stale unconfirmed token: drop it so the person can start fresh cleanly.
+      await clearPendingRecovery().catch(() => undefined);
+      setAccount(null);
+      setToken(null);
+      setHasPendingCode(false);
+      setLoadError(null);
     } else {
       setLoadError(apiErrorMessage(apiError));
     }
@@ -119,8 +137,48 @@ export default function AccountScreen() {
       return;
     }
 
-    await saveAccountToken(data.account_token);
-    setPendingRecoveryCode(data.recovery_code);
+    // Keep the token and code pending until the recovery code screen confirms them (AP-019).
+    await savePendingRecovery(data.account_token, data.recovery_code);
+    setToken(data.account_token);
+    setHasPendingCode(true);
+    setBusy(null);
+    router.push(accountHref('/account/code'));
+  };
+
+  const restartPending = async () => {
+    if (!token) {
+      await create();
+      return;
+    }
+
+    setBusy('restart');
+    setError(null);
+    const { error: deleteError } = await deleteAccount(token, false);
+    if (
+      deleteError !== null &&
+      readApiErrorCode(deleteError) !== 'invalid_account_token'
+    ) {
+      setError(apiErrorMessage(deleteError));
+      setBusy(null);
+      return;
+    }
+
+    await clearPendingRecovery().catch(() => undefined);
+    await clearAccountToken().catch(() => undefined);
+    setAccount(null);
+    setToken(null);
+    setHasPendingCode(false);
+
+    const { data, error: createError } = await createRecoveryAccount();
+    if (!data) {
+      setError(apiErrorMessage(createError));
+      setBusy(null);
+      return;
+    }
+
+    await savePendingRecovery(data.account_token, data.recovery_code);
+    setToken(data.account_token);
+    setHasPendingCode(true);
     setBusy(null);
     router.push(accountHref('/account/code'));
   };
@@ -218,10 +276,18 @@ export default function AccountScreen() {
 
       <View style={styles.intro}>
         <Text style={typography.title}>
-          {account ? ta('account.manageTitle') : ta('account.title')}
+          {account
+            ? account.confirmed
+              ? ta('account.manageTitle')
+              : ta('account.unconfirmedTitle')
+            : ta('account.title')}
         </Text>
         <Text style={styles.introBody}>
-          {account ? ta('account.manageBody') : ta('account.body')}
+          {account
+            ? account.confirmed
+              ? ta('account.manageBody')
+              : ta('account.unconfirmedBody')
+            : ta('account.body')}
         </Text>
       </View>
 
@@ -232,7 +298,41 @@ export default function AccountScreen() {
         </View>
       ) : null}
 
-      {!loading && account ? (
+      {!loading && account && !account.confirmed ? (
+        <>
+          <Note
+            body={ta('account.unconfirmedBody')}
+            icon="warning-outline"
+            tone="warning"
+          />
+
+          <View style={styles.spacer} />
+
+          <View style={styles.actions}>
+            {hasPendingCode ? (
+              <Button
+                disabled={busy !== null}
+                label={ta('account.unconfirmedContinue')}
+                onPress={() => router.push(accountHref('/account/code'))}
+              />
+            ) : null}
+            <Button
+              disabled={busy !== null}
+              label={
+                busy === 'restart'
+                  ? ta('account.unconfirmedRestarting')
+                  : ta('account.unconfirmedRestart')
+              }
+              onPress={() => {
+                void restartPending();
+              }}
+              variant={hasPendingCode ? 'secondary' : 'primary'}
+            />
+          </View>
+        </>
+      ) : null}
+
+      {!loading && account && account.confirmed ? (
         <>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{ta('account.methodsTitle')}</Text>
@@ -347,7 +447,10 @@ export default function AccountScreen() {
 
           <Pressable
             accessibilityRole="button"
-            onPress={() => setDeleting(true)}
+            onPress={() => {
+              setEraseStudies(false);
+              setDeleting(true);
+            }}
             style={({ pressed }) => [styles.delete, pressed && styles.pressed]}
           >
             <Ionicons name="trash-outline" size={18} color="#9B1C1C" />
@@ -520,7 +623,9 @@ export default function AccountScreen() {
                 <Text style={styles.dangerLabel}>
                   {busy === 'delete'
                     ? ta('account.deleting')
-                    : ta('account.deleteConfirm')}
+                    : eraseStudies
+                      ? ta('account.deleteConfirmErase')
+                      : ta('account.deleteConfirm')}
                 </Text>
               </Pressable>
               <Pressable

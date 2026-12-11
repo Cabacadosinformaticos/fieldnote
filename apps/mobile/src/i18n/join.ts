@@ -255,6 +255,8 @@ const join = {
     'Depois de criar ou recuperar a conta, volte a este convite para continuar.',
   'joinAccount.missing':
     'Ainda não há uma conta neste telemóvel. Crie uma ou entre numa que já tenha.',
+  'joinAccount.unconfirmed':
+    'A conta neste telemóvel ainda não foi confirmada. Guarde o código de recuperação ou recomece em Conta.',
   'joinAccount.study': 'Estudo: {title}',
 
   'error.network':
@@ -274,6 +276,26 @@ const join = {
     'Diga pelo menos um intervalo válido ou escolha «Qualquer altura».',
   'error.accountRequired':
     'Este código exige uma conta Fieldnote. Crie uma conta ou entre na sua e tente outra vez.',
+  'error.accountUnconfirmed':
+    'Confirme primeiro que guardou o código de recuperação da conta.',
+  'error.tooManyCodes':
+    'Pediu demasiados códigos para este e-mail. Aguarde antes de tentar outra vez.',
+  'error.codeRequestedTooSoon':
+    'Aguarde 60 segundos antes de pedir outro código.',
+  'error.invalidSignInCode':
+    'O código não é válido ou já expirou. Tente outra vez.',
+  'error.emailInUse':
+    'Este e-mail já está associado a outra conta.',
+  'error.mailUnavailable':
+    'Não foi possível enviar o e-mail agora. Tente mais tarde.',
+  'error.erasureAlreadyScheduled':
+    'O apagamento destes dados já está agendado.',
+  'error.erasureNotApplicable':
+    'Não existem dados para apagar nesta participação.',
+  'error.alreadyParticipating':
+    'Este telemóvel ou conta já participa neste estudo.',
+  'error.invitationExpired': 'Este convite já expirou.',
+  'error.invitationAlreadyAnswered': 'Este convite já foi respondido.',
   'error.participationRemoved':
     'A equipa do estudo removeu a sua participação neste telemóvel. Se quiser que os seus dados sejam apagados, peça-o à equipa do estudo.',
   'error.erasureScheduled':

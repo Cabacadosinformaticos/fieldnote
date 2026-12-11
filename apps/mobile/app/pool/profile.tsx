@@ -32,6 +32,7 @@ import {
   transportValue,
 } from '@/components/account/poolOptions';
 import { ta } from '@/i18n/ta';
+import { getExpoPushTokenSilently } from '@/notifications';
 import {
   getPoolCredential,
   getPoolMember,
@@ -121,6 +122,7 @@ export default function PoolProfileScreen() {
 
     setBusy(true);
     setError(null);
+    const pushToken = await getExpoPushTokenSilently().catch(() => null);
     const body = {
       concelho,
       freguesia: freguesia || null,
@@ -129,6 +131,7 @@ export default function PoolProfileScreen() {
       occupation: situationValue(situation),
       usual_transport: transportValue(transport),
       languages: languageValues(languages),
+      ...(pushToken ? { push_token: pushToken } : {}),
     };
     const result = credential
       ? await updatePoolMember(credential, body)

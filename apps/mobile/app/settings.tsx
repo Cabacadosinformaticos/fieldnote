@@ -11,8 +11,10 @@ import {
 } from 'react-native';
 
 import { deviceClient } from '@/api/client';
-import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
+import { readApiErrorCode } from '@/api/errors';
 import { Screen } from '@/components/Screen';
+import { ConfirmSheet } from '@/components/account/ConfirmSheet';
+import { ToggleSwitch } from '@/components/account/ToggleSwitch';
 import { BackLink } from '@/components/more/BackLink';
 import { Bullets } from '@/components/more/Bullets';
 import { SettingsRow } from '@/components/more/SettingsRow';
@@ -21,34 +23,45 @@ import { formatDate } from '@/components/join/format';
 import { tm } from '@/i18n/tm';
 import {
   clearAccountToken,
+  clearPendingRecovery,
   clearPoolCredential,
   clearStudyQueue,
   deleteAccount,
+  deleteParticipationLocal,
   getAccount,
   getAccountToken,
-  getErasureDue,
+  getPendingAccountToken,
   getPoolCredential,
   getPoolMember,
+  isErasableStatus,
   leavePool,
   setErasureDue,
+  summariseErasures,
   type AccountOut,
+  type ErasureAttemptResult,
 } from '@/state/actions';
+import { useJoinSession } from '@/state/join';
 import {
   getDeviceToken,
   listParticipations,
+  saveParticipation,
 } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 export default function SettingsScreen() {
+  const { setReturnToInvitation } = useJoinSession();
   const [confirmation, setConfirmation] = useState('');
   const [count, setCount] = useState(0);
   const [singleConsentStudyId, setSingleConsentStudyId] = useState<string | null>(
     null,
   );
   const [account, setAccount] = useState<AccountOut | null>(null);
+  const [hasAccountToken, setHasAccountToken] = useState(false);
   const [hasPool, setHasPool] = useState(false);
   const [poolSince, setPoolSince] = useState<string | null>(null);
   const [poolPaused, setPoolPaused] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleteAccountToo, setDeleteAccountToo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,13 +69,18 @@ export default function SettingsScreen() {
 
   const load = useCallback(async () => {
     const rows = await listParticipations().catch(() => []);
-    setCount(rows.length);
     const accepted = rows.filter((row) => row.status !== 'declined');
+    setCount(accepted.length);
     setSingleConsentStudyId(accepted.length === 1 ? accepted[0].studyId : null);
 
-    const accountToken = await getAccountToken().catch(() => null);
-    if (accountToken) {
-      const { data } = await getAccount(accountToken);
+    const confirmedToken = await getAccountToken().catch(() => null);
+    const pendingToken = confirmedToken
+      ? null
+      : await getPendingAccountToken().catch(() => null);
+    setHasAccountToken(Boolean(confirmedToken));
+    const displayToken = confirmedToken ?? pendingToken;
+    if (displayToken) {
+      const { data } = await getAccount(displayToken);
       setAccount(data);
     } else {
       setAccount(null);
@@ -76,6 +94,9 @@ export default function SettingsScreen() {
         setPoolSince(formatDate(data.joined_at));
         setPoolPaused(data.invitations_paused);
       }
+    } else {
+      setPoolSince(null);
+      setPoolPaused(false);
     }
   }, []);
 
@@ -85,110 +106,208 @@ export default function SettingsScreen() {
     }, [load]),
   );
 
-  const eraseAll = async () => {
-    if (!ready || busy) {
+  const fetchServerErasureDue = async (
+    studyId: string,
+    token: string,
+  ): Promise<string | null> => {
+    const { data } = await deviceClient(token).GET('/api/v1/participation/me');
+    if (!data) {
+      return null;
+    }
+
+    await saveParticipation({
+      studyId: data.study.id,
+      title: data.study.title,
+      status: data.status,
+      alias: data.alias,
+      startsOn: data.study.starts_on,
+      endsOn: data.study.ends_on,
+      timezone: data.study.timezone,
+    }).catch(() => undefined);
+    await setErasureDue(data.study.id, data.erasure_due_at).catch(
+      () => undefined,
+    );
+    return data.erasure_due_at;
+  };
+
+  const runEraseAll = async (shouldDeleteAccount: boolean) => {
+    if (busy) {
       return;
     }
 
     setBusy(true);
     setError(null);
     setNotice(null);
+
     const rows = await listParticipations().catch(() => []);
-    let firstDue: string | null = null;
+    const results: ErasureAttemptResult[] = [];
 
     for (const row of rows) {
-      if (row.status === 'erasure_scheduled') {
-        const due = await getErasureDue(row.studyId).catch(() => null);
-        if (!firstDue && due) {
-          firstDue = due;
-        }
-        try {
-          await clearStudyQueue(row.studyId);
-        } catch {
-          setBusy(false);
-          setError(tm('settings.eraseError'));
-          return;
-        }
+      // Declined entries keep no server data (409 erasure_not_applicable); remove locally only.
+      if (row.status === 'declined') {
+        await deleteParticipationLocal(row.studyId).catch(() => undefined);
+        continue;
+      }
+
+      if (row.status !== 'erasure_scheduled' && !isErasableStatus(row.status)) {
         continue;
       }
 
       const token = await getDeviceToken(row.studyId).catch(() => null);
       if (!token) {
+        results.push({ ok: false, dueAt: null });
         continue;
       }
 
       try {
+        if (row.status === 'erasure_scheduled') {
+          const dueAt = await fetchServerErasureDue(row.studyId, token);
+          if (!dueAt) {
+            results.push({ ok: false, dueAt: null });
+            continue;
+          }
+          try {
+            await clearStudyQueue(row.studyId);
+            results.push({ ok: true, dueAt });
+          } catch {
+            results.push({ ok: false, dueAt });
+          }
+          continue;
+        }
+
         const { data, error: apiError } = await deviceClient(token).POST(
           '/api/v1/participation/me/erasure',
           { body: { confirmation: 'APAGAR' } },
         );
-        if (!data) {
-          setBusy(false);
-          setError(apiErrorMessage(apiError));
-          return;
+
+        if (data) {
+          await saveParticipation({
+            studyId: data.study.id,
+            title: data.study.title,
+            status: data.status,
+            alias: data.alias,
+            startsOn: data.study.starts_on,
+            endsOn: data.study.ends_on,
+            timezone: data.study.timezone,
+          }).catch(() => undefined);
+          await setErasureDue(data.study.id, data.erasure_due_at).catch(
+            () => undefined,
+          );
+          try {
+            await clearStudyQueue(row.studyId);
+            results.push({ ok: true, dueAt: data.erasure_due_at });
+          } catch {
+            results.push({ ok: false, dueAt: data.erasure_due_at });
+          }
+          continue;
         }
 
-        // Store the due date first: if the queue wipe fails now, the scheduled purge retries it.
-        await setErasureDue(row.studyId, data.erasure_due_at).catch(
-          () => undefined,
-        );
-        if (!firstDue && data.erasure_due_at) {
-          firstDue = data.erasure_due_at;
+        const code = readApiErrorCode(apiError);
+        if (code === 'erasure_already_scheduled') {
+          // Retrying after a partial failure treats an already-scheduled study as success (AP-021).
+          const dueAt = await fetchServerErasureDue(row.studyId, token);
+          try {
+            await clearStudyQueue(row.studyId);
+            results.push({ ok: Boolean(dueAt), dueAt });
+          } catch {
+            results.push({ ok: false, dueAt });
+          }
+          continue;
         }
 
-        try {
-          await clearStudyQueue(row.studyId);
-        } catch {
-          setBusy(false);
-          setError(tm('settings.eraseError'));
-          return;
+        if (code === 'erasure_not_applicable') {
+          await deleteParticipationLocal(row.studyId).catch(() => undefined);
+          continue;
         }
+
+        results.push({ ok: false, dueAt: null });
       } catch {
-        setBusy(false);
-        setError(networkErrorMessage());
-        return;
+        results.push({ ok: false, dueAt: null });
       }
     }
 
+    let otherFailed = false;
     const credential = await getPoolCredential().catch(() => null);
     if (credential) {
       const { error: apiError } = await leavePool(credential);
-      if (apiError !== null) {
-        setBusy(false);
-        setError(apiErrorMessage(apiError));
-        return;
+      if (
+        apiError === null ||
+        readApiErrorCode(apiError) === 'invalid_pool_credential'
+      ) {
+        await clearPoolCredential().catch(() => undefined);
+      } else {
+        otherFailed = true;
       }
-      await clearPoolCredential().catch(() => undefined);
     }
 
-    const accountToken = await getAccountToken().catch(() => null);
-    if (accountToken) {
-      const { error: apiError } = await deleteAccount(accountToken, false);
-      if (apiError !== null) {
-        setBusy(false);
-        setError(apiErrorMessage(apiError));
-        return;
+    if (shouldDeleteAccount) {
+      const accountToken = await getAccountToken().catch(() => null);
+      if (accountToken) {
+        const { error: apiError } = await deleteAccount(accountToken, false);
+        if (
+          apiError === null ||
+          readApiErrorCode(apiError) === 'invalid_account_token'
+        ) {
+          await clearAccountToken().catch(() => undefined);
+          await clearPendingRecovery().catch(() => undefined);
+        } else {
+          otherFailed = true;
+        }
       }
-      await clearAccountToken().catch(() => undefined);
     }
 
+    const summary = summariseErasures(results);
     setBusy(false);
-    setConfirmation('');
+    setConfirmOpen(false);
     await load();
 
-    if (rows.length === 0) {
-      setNotice(tm('settings.eraseDone'));
+    if (summary.failed > 0 || otherFailed) {
+      if (summary.total > 0 && summary.failed > 0) {
+        setError(
+          tm('settings.erasePartial', {
+            scheduled: summary.scheduled,
+            total: summary.total,
+          }),
+        );
+      } else if (summary.total > 0) {
+        setError(tm('settings.erasePartialOther'));
+      } else {
+        setError(tm('settings.eraseError'));
+      }
       return;
     }
 
-    router.push({
-      pathname: '/erase/scheduled',
-      params: {
-        scope: 'all',
-        due: firstDue ?? '',
-        requested: new Date().toISOString(),
-      },
-    });
+    setConfirmation('');
+
+    if (summary.scheduled > 0 && summary.latestDueAt) {
+      router.push({
+        pathname: '/erase/scheduled',
+        params: {
+          scope: 'all',
+          due: summary.latestDueAt,
+          requested: new Date().toISOString(),
+        },
+      });
+      return;
+    }
+
+    // No studies remain to schedule: send the person back to the welcome screen (AP-021).
+    router.dismissAll();
+    router.replace('/');
+  };
+
+  const startEraseAll = () => {
+    if (!ready || busy) {
+      return;
+    }
+
+    if (hasAccountToken) {
+      setDeleteAccountToo(false);
+      setConfirmOpen(true);
+      return;
+    }
+
+    void runEraseAll(false);
   };
 
   const accountSubtitle = account
@@ -217,7 +336,10 @@ export default function SettingsScreen() {
         <SettingsRow
           divider
           icon="person-outline"
-          onPress={() => router.push(moreHref('/account'))}
+          onPress={() => {
+            setReturnToInvitation(false);
+            router.push(moreHref('/account'));
+          }}
           subtitle={accountSubtitle}
           title={tm('settings.account')}
         />
@@ -296,9 +418,7 @@ export default function SettingsScreen() {
           accessibilityRole="button"
           accessibilityState={{ disabled: !ready || busy }}
           disabled={!ready || busy}
-          onPress={() => {
-            void eraseAll();
-          }}
+          onPress={startEraseAll}
           style={({ pressed }) => [
             styles.eraseButton,
             ready ? styles.eraseButtonOn : styles.eraseButtonOff,
@@ -322,6 +442,46 @@ export default function SettingsScreen() {
       <View style={styles.spacer} />
 
       <Text style={styles.version}>{tm('settings.version')}</Text>
+
+      <ConfirmSheet
+        body={tm('settings.eraseConfirmBody')}
+        cancelLabel={tm('common.cancel')}
+        confirmLabel={
+          busy
+            ? tm('settings.erasing')
+            : deleteAccountToo
+              ? tm('settings.eraseConfirmWithAccount')
+              : tm('settings.eraseConfirmKeepAccount')
+        }
+        disabled={busy}
+        onCancel={() => {
+          if (!busy) {
+            setConfirmOpen(false);
+          }
+        }}
+        onConfirm={() => {
+          void runEraseAll(deleteAccountToo);
+        }}
+        title={tm('settings.eraseConfirmTitle')}
+        tone="danger"
+        visible={confirmOpen}
+      >
+        <View style={styles.sheetToggleRow}>
+          <Text style={styles.sheetToggleLabel}>
+            {tm('settings.eraseDeleteAccount')}
+          </Text>
+          <ToggleSwitch
+            label={tm('settings.eraseDeleteAccount')}
+            onChange={setDeleteAccountToo}
+            value={deleteAccountToo}
+          />
+        </View>
+        <Text style={styles.sheetHint}>
+          {deleteAccountToo
+            ? tm('settings.eraseDeleteAccountBody')
+            : tm('settings.eraseKeepAccountBody')}
+        </Text>
+      </ConfirmSheet>
     </Screen>
   );
 }
@@ -437,5 +597,26 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.82,
+  },
+  sheetToggleRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  sheetToggleLabel: {
+    minWidth: 0,
+    flex: 1,
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.text,
+  },
+  sheetHint: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textMuted,
   },
 });

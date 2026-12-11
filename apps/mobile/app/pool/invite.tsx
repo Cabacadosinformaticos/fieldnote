@@ -5,6 +5,7 @@ import type { ComponentProps } from 'react';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { deviceClient } from '@/api/client';
 import { apiErrorMessage } from '@/api/errors';
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
@@ -12,7 +13,6 @@ import { Screen } from '@/components/Screen';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { Note } from '@/components/account/Note';
 import { accountHref } from '@/components/account/navigation';
-import { ConsentText } from '@/components/join/ConsentText';
 import {
   formatDate,
   formatEntryTypes,
@@ -22,33 +22,161 @@ import {
 import { ta } from '@/i18n/ta';
 import { tj } from '@/i18n/tj';
 import {
-  acceptPoolInvitation,
   declinePoolInvitation,
+  getAccount,
+  getAccountToken,
+  getErasureDue,
   getPoolCredential,
   getPoolInvitation,
+  type ParticipantStatus,
   type PoolInvitation,
 } from '@/state/actions';
+import { useJoinSession, type InvitationLookup } from '@/state/join';
 import {
-  saveDeviceToken,
-  saveParticipation,
+  getDeviceToken,
+  getParticipation,
 } from '@/state/participations';
+import { focusStudyOutsideReact } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
+type ExistingState = {
+  status: ParticipantStatus;
+  erasureDueAt: string | null;
+};
+
+function existingStateCard(
+  existing: ExistingState,
+  studyId: string,
+): {
+  icon: IoniconName;
+  title: string;
+  body: string;
+  primaryLabel?: string;
+  onPrimary?: () => void;
+} {
+  switch (existing.status) {
+    case 'active':
+      return {
+        icon: 'checkmark-circle-outline',
+        title: ta('poolInvite.alreadyActiveTitle'),
+        body: ta('poolInvite.alreadyActiveBody'),
+        primaryLabel: ta('poolInvite.openStudy'),
+        onPrimary: () => {
+          focusStudyOutsideReact(studyId);
+          router.replace('/(tabs)');
+        },
+      };
+    case 'pending_approval':
+      return {
+        icon: 'time-outline',
+        title: ta('poolInvite.alreadyPendingTitle'),
+        body: ta('poolInvite.alreadyPendingBody'),
+        primaryLabel: ta('poolInvite.openWaiting'),
+        onPrimary: () => {
+          router.replace({ pathname: '/join/waiting', params: { studyId } });
+        },
+      };
+    case 'withdrawn':
+      return {
+        icon: 'return-down-back-outline',
+        title: ta('poolInvite.alreadyWithdrawnTitle'),
+        body: ta('poolInvite.alreadyWithdrawnBody'),
+        primaryLabel: ta('poolInvite.openDetails'),
+        onPrimary: () => {
+          router.replace({ pathname: '/study/[id]', params: { id: studyId } });
+        },
+      };
+    case 'removed':
+      return {
+        icon: 'remove-circle-outline',
+        title: tj('invitation.removedTitle'),
+        body: tj('invitation.removedBody'),
+      };
+    case 'erasure_scheduled': {
+      const dueDate = existing.erasureDueAt ? formatDate(existing.erasureDueAt) : '';
+      return {
+        icon: 'trash-outline',
+        title: tj('invitation.erasureTitle'),
+        body: dueDate
+          ? tj('invitation.erasureBody', { date: dueDate })
+          : tj('invitation.erasureBodyNoDate'),
+      };
+    }
+    case 'declined':
+      return {
+        icon: 'close-circle-outline',
+        title: tj('invitation.declinedTitle'),
+        body: tj('invitation.declinedBody'),
+      };
+  }
+}
+
+async function detectExistingParticipation(
+  studyId: string,
+): Promise<ExistingState | null> {
+  const token = await getDeviceToken(studyId).catch(() => null);
+  if (token) {
+    try {
+      const { data } = await deviceClient(token).GET('/api/v1/participation/me');
+      if (data) {
+        return {
+          status: data.status,
+          erasureDueAt: data.erasure_due_at,
+        };
+      }
+    } catch {
+      // Fall back to cached local card below when offline.
+    }
+  }
+
+  const cached = await getParticipation(studyId).catch(() => null);
+  if (cached) {
+    const due = await getErasureDue(studyId).catch(() => null);
+    return { status: cached.status, erasureDueAt: due };
+  }
+
+  const accountToken = await getAccountToken().catch(() => null);
+  if (accountToken) {
+    const { data } = await getAccount(accountToken);
+    const matched = data?.participations.find((row) => row.study.id === studyId);
+    if (matched) {
+      return {
+        status: matched.status,
+        erasureDueAt: matched.erasure_due_at,
+      };
+    }
+  }
+
+  return null;
+}
+
 export default function PoolInviteScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
-  const invitationId = typeof params.id === 'string' ? params.id : '';
+  const params = useLocalSearchParams<{ id?: string; invitationId?: string }>();
+  const invitationId =
+    typeof params.invitationId === 'string' && params.invitationId.length > 0
+      ? params.invitationId
+      : typeof params.id === 'string'
+        ? params.id
+        : '';
+  const { startPoolJoin } = useJoinSession();
   const [credential, setCredential] = useState<string | null>(null);
   const [invitation, setInvitation] = useState<PoolInvitation | null>(null);
+  const [existing, setExisting] = useState<ExistingState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showDecline, setShowDecline] = useState(false);
   const [showLater, setShowLater] = useState(false);
 
   useEffect(() => {
+    let active = true;
+
     const load = async () => {
       const stored = await getPoolCredential().catch(() => null);
+      if (!active) {
+        return;
+      }
       if (!stored || !invitationId) {
         setError(ta('poolInvite.loadError'));
         return;
@@ -56,56 +184,52 @@ export default function PoolInviteScreen() {
 
       setCredential(stored);
       const { data } = await getPoolInvitation(stored, invitationId);
+      if (!active) {
+        return;
+      }
       if (!data) {
         setError(ta('poolInvite.loadError'));
         return;
       }
 
       setInvitation(data);
+      const found = await detectExistingParticipation(data.study.id);
+      if (active) {
+        setExisting(found);
+      }
     };
 
     void load();
+
+    return () => {
+      active = false;
+    };
   }, [invitationId]);
 
-  const accept = async () => {
-    if (!credential || !invitation) {
+  const startJoinFlow = () => {
+    if (!invitation) {
       return;
     }
 
-    setBusy(true);
-    setError(null);
-    const { data, error: apiError } = await acceptPoolInvitation(
-      credential,
-      invitation.id,
-      {
-        consent_version: invitation.consent_version,
-        locale: 'pt',
-        android_id: null,
-      },
-    );
-    setBusy(false);
+    // Feed the standard join flow (consent -> questions -> hours -> notifications) with this
+    // pool invitation so pool acceptance follows the exact same steps as code acceptance (AP-022).
+    const maybeQuestions = (
+      invitation as PoolInvitation & {
+        questions?: InvitationLookup['questions'];
+      }
+    ).questions;
+    const lookup: InvitationLookup = {
+      code_kind: 'personal',
+      study: invitation.study,
+      requires_approval: false,
+      requires_account: false,
+      consent_version: invitation.consent_version,
+      questions: Array.isArray(maybeQuestions) ? maybeQuestions : [],
+      existing_participation: null,
+    };
 
-    if (!data) {
-      setError(apiErrorMessage(apiError));
-      return;
-    }
-
-    const study = data.participant.study;
-    await saveDeviceToken(study.id, data.device_token);
-    await saveParticipation({
-      studyId: study.id,
-      title: study.title,
-      description: study.description,
-      team: study.team,
-      maxPromptsPerDay: study.max_prompts_per_day,
-      todayFreeEntryDisplay: study.today_free_entry_display,
-      status: data.participant.status,
-      alias: data.participant.alias,
-      startsOn: study.starts_on,
-      endsOn: study.ends_on,
-      timezone: study.timezone,
-    });
-    router.replace(accountHref(`/study/${study.id}`));
+    startPoolJoin(invitation.id, lookup);
+    router.push('/join/consent');
   };
 
   const decline = async () => {
@@ -145,6 +269,67 @@ export default function PoolInviteScreen() {
   }
 
   const study = invitation.study;
+
+  if (existing) {
+    const stateCard = existingStateCard(existing, study.id);
+    return (
+      <Screen contentStyle={styles.content}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <BackButton onPress={() => router.back()} />
+        </View>
+        <Text style={styles.title}>{stateCard.title}</Text>
+        <View style={styles.stateCard}>
+          <Ionicons name={stateCard.icon} size={28} color={colors.primaryDark} />
+          <Text style={styles.stateTitle}>{study.title}</Text>
+          <Text style={styles.stateText}>{stateCard.body}</Text>
+        </View>
+        <View style={styles.spacer} />
+        <View style={styles.actions}>
+          {stateCard.primaryLabel && stateCard.onPrimary ? (
+            <Button
+              label={stateCard.primaryLabel}
+              onPress={stateCard.onPrimary}
+            />
+          ) : null}
+          <Button
+            label={ta('common.back')}
+            onPress={() => router.back()}
+            variant={stateCard.primaryLabel ? 'secondary' : 'primary'}
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (invitation.status !== 'sent') {
+    const expired = invitation.status === 'expired';
+    return (
+      <Screen contentStyle={styles.content}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <BackButton onPress={() => router.back()} />
+        </View>
+        <Text style={styles.title}>
+          {expired ? ta('poolInvite.expiredTitle') : ta('poolInvite.answeredTitle')}
+        </Text>
+        <View style={styles.stateCard}>
+          <Ionicons
+            name={expired ? 'time-outline' : 'checkmark-circle-outline'}
+            size={28}
+            color={colors.primaryDark}
+          />
+          <Text style={styles.stateTitle}>{study.title}</Text>
+          <Text style={styles.stateText}>
+            {expired ? ta('poolInvite.expiredBody') : ta('poolInvite.answeredBody')}
+          </Text>
+        </View>
+        <View style={styles.spacer} />
+        <Button label={ta('common.back')} onPress={() => router.back()} />
+      </Screen>
+    );
+  }
+
   const details: { icon: IoniconName; label: string; value: string }[] = [
     {
       icon: 'person-outline',
@@ -190,7 +375,11 @@ export default function PoolInviteScreen() {
 
       <Text style={styles.title}>{ta('poolInvite.title')}</Text>
 
-      <Note body={invitation.reason} icon="information-circle-outline" tone="info" />
+      <Note
+        body={ta('poolInvite.reason', { concelho: invitation.concelho })}
+        icon="information-circle-outline"
+        tone="info"
+      />
 
       <View style={styles.card}>
         <View style={styles.studyIntro}>
@@ -227,17 +416,6 @@ export default function PoolInviteScreen() {
         </View>
       </View>
 
-      <View style={styles.consentCard}>
-        <Text style={styles.consentTitle}>{tj('consent.title')}</Text>
-        <Text style={styles.consentMeta}>
-          {tj('consent.subtitle', {
-            title: study.title,
-            version: invitation.consent_version,
-          })}
-        </Text>
-        <ConsentText study={study} />
-      </View>
-
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <View style={styles.spacer} />
@@ -245,14 +423,12 @@ export default function PoolInviteScreen() {
       <View style={styles.actions}>
         <Button
           disabled={busy}
-          label={busy ? ta('poolInvite.acceptBusy') : ta('poolInvite.accept')}
-          onPress={() => {
-            void accept();
-          }}
+          label={ta('poolInvite.accept')}
+          onPress={startJoinFlow}
         />
         <Button
           disabled={busy}
-          label={ta('poolInvite.decline')}
+          label={busy ? ta('poolInvite.declining') : ta('poolInvite.decline')}
           onPress={() => setShowDecline(true)}
           variant="secondary"
         />
@@ -317,6 +493,30 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.textBody,
   },
+  stateCard: {
+    alignItems: 'center',
+    gap: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    borderRadius: radii.card,
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.xl,
+    backgroundColor: colors.surface,
+  },
+  stateTitle: {
+    fontFamily: fonts.extrabold,
+    fontSize: 18,
+    lineHeight: 24,
+    textAlign: 'center',
+    color: colors.text,
+  },
+  stateText: {
+    fontFamily: fonts.regular,
+    fontSize: 15,
+    lineHeight: 22,
+    textAlign: 'center',
+    color: colors.textBody,
+  },
   card: {
     gap: spacing.md,
     borderWidth: 1,
@@ -346,27 +546,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: 13,
     lineHeight: 18,
-    color: colors.textMuted,
-  },
-  consentCard: {
-    gap: 10,
-    borderWidth: 1,
-    borderColor: colors.divider,
-    borderRadius: radii.card,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.xl,
-    backgroundColor: colors.surface,
-  },
-  consentTitle: {
-    fontFamily: fonts.extrabold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: colors.text,
-  },
-  consentMeta: {
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    lineHeight: 20,
     color: colors.textMuted,
   },
   divider: {

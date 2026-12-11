@@ -33,7 +33,7 @@ from app.schemas.pool import (
 )
 from app.security import codes
 from app.security.audit import record
-from app.services import outbox
+from app.services import outbox, push_notice
 from app.services import participation as participation_service
 
 INVITATION_DAYS = 7
@@ -156,6 +156,7 @@ def send_invitations(
 
     now = datetime.now(UTC)
     expires_at = now + timedelta(days=INVITATION_DAYS)
+    pending_pushes: list[tuple[str, str]] = []
     for member in members:
         invitation = PoolInvitation(
             study_id=study.id,
@@ -176,6 +177,7 @@ def send_invitations(
                     "text": POOL_INVITATION_TEXT,
                 },
             )
+            pending_pushes.append((member.push_token, str(invitation.id)))
     record(
         session,
         user,
@@ -188,6 +190,9 @@ def send_invitations(
         },
     )
     session.commit()
+    # Best-effort pushes run after commit so the invitations already exist if tapped at once.
+    for push_token, invitation_id in pending_pushes:
+        push_notice.notify_pool_invitation(push_token, invitation_id)
     return len(members), expires_at
 
 

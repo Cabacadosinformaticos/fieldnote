@@ -4,7 +4,7 @@ import { File, Paths } from 'expo-file-system';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { apiErrorMessage } from '@/api/errors';
@@ -15,23 +15,53 @@ import { Note } from '@/components/account/Note';
 import { accountHref } from '@/components/account/navigation';
 import { ta } from '@/i18n/ta';
 import {
-  clearPendingRecoveryCode,
+  clearPendingRecovery,
   confirmAccount,
   getAccountToken,
-  getPendingRecoveryCode,
+  getPendingAccountToken,
+  getPendingRecoveryCodeSync,
   linkableCredentials,
+  loadPendingRecoveryCode,
+  saveAccountToken,
 } from '@/state/actions';
+import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const tips = ['accountCode.tip1', 'accountCode.tip2', 'accountCode.tip3'] as const;
 
 export default function RecoveryCodeScreen() {
+  const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const code = getPendingRecoveryCode();
+  const [code, setCode] = useState<string | null>(() => getPendingRecoveryCodeSync());
+  const [loadingCode, setLoadingCode] = useState(() => !getPendingRecoveryCodeSync());
+
+  useEffect(() => {
+    if (code) {
+      return;
+    }
+
+    let active = true;
+    void loadPendingRecoveryCode()
+      .then((stored) => {
+        if (active) {
+          setCode(stored);
+          setLoadingCode(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setLoadingCode(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [code]);
 
   const copy = async () => {
     if (!code) {
@@ -74,7 +104,9 @@ export default function RecoveryCodeScreen() {
   };
 
   const finish = async () => {
-    const token = await getAccountToken().catch(() => null);
+    const token =
+      (await getPendingAccountToken().catch(() => null)) ??
+      (await getAccountToken().catch(() => null));
     if (!token) {
       setError(ta('accountCode.confirmError'));
       return;
@@ -90,9 +122,29 @@ export default function RecoveryCodeScreen() {
       return;
     }
 
-    clearPendingRecoveryCode();
+    await saveAccountToken(token);
+    await clearPendingRecovery();
+    if (returnToInvitation) {
+      // Clear lookup so /join/invitation re-runs it with the newly confirmed account token.
+      setLookup(null);
+      setReturnToInvitation(false);
+      router.dismissTo('/join/invitation');
+      return;
+    }
     router.replace(accountHref('/settings'));
   };
+
+  if (loadingCode) {
+    return (
+      <Screen contentStyle={styles.content}>
+        <StatusBar style="dark" />
+        <View style={styles.header}>
+          <BackButton onPress={() => router.back()} />
+        </View>
+        <Text style={styles.body}>{ta('account.loading')}</Text>
+      </Screen>
+    );
+  }
 
   if (!code) {
     return (
@@ -105,7 +157,7 @@ export default function RecoveryCodeScreen() {
         <Text style={styles.body}>{ta('accountCode.missing')}</Text>
         <View style={styles.spacer} />
         <Button
-          label={ta('common.back')}
+          label={ta('accountCode.restart')}
           onPress={() => router.replace(accountHref('/account'))}
         />
       </Screen>

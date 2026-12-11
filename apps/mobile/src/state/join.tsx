@@ -2,18 +2,26 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 
 import { accountClient, api, deviceClient } from '@/api/client';
 import { getAndroidId } from '@/api/device';
-import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
+import { apiErrorMessage, networkErrorMessage, readApiErrorCode } from '@/api/errors';
 import type { components } from '@/api/schema';
+import { ta } from '@/i18n/ta';
 import { tj } from '@/i18n/tj';
-import { getAccountToken } from '@/state/actions';
+import {
+  acceptPoolInvitation,
+  getAccount,
+  getAccountToken,
+  getPoolCredential,
+} from '@/state/actions';
 import { emitParticipationChanged } from '@/state/participationEvents';
 import {
   getDeviceToken,
+  getParticipation,
   participationFromMe,
   saveDeviceToken,
   saveParticipation,
   type ConsentSnapshot,
   type ParticipantMe,
+  type ParticipationStatus,
 } from '@/state/participations';
 import { focusStudyOutsideReact } from '@/state/studyFocus';
 
@@ -61,15 +69,129 @@ export type AcceptInvitationResult =
       network: boolean;
     };
 
-type ApiErrorBody = {
-  error?: {
-    code?: string;
-  };
-};
+// Tracks the active pool invitation for acceptInvitation without changing app/join/availability.tsx.
+let activePoolInvitation: { invitationId: string; studyId: string } | null = null;
 
-function readApiErrorCode(error: unknown): string | null {
-  const code = (error as ApiErrorBody | undefined)?.error?.code;
-  return typeof code === 'string' && code.length > 0 ? code : null;
+async function statusMessageForExistingStudy(studyId: string): Promise<string> {
+  let status: ParticipationStatus | null = null;
+  const cached = await getParticipation(studyId).catch(() => null);
+  if (cached) {
+    status = cached.status;
+  } else {
+    const accountToken = await getAccountToken().catch(() => null);
+    if (accountToken) {
+      const { data } = await getAccount(accountToken);
+      const matched = data?.participations.find((row) => row.study.id === studyId);
+      status = matched?.status ?? null;
+    }
+  }
+
+  switch (status) {
+    case 'removed':
+      return tj('error.participationRemoved');
+    case 'erasure_scheduled':
+      return tj('error.erasureScheduled');
+    case 'declined':
+      return tj('error.entryDeclined');
+    case 'withdrawn':
+      return ta('poolInvite.alreadyWithdrawnBody');
+    case 'pending_approval':
+      return ta('poolInvite.alreadyPendingBody');
+    default:
+      return ta('poolInvite.alreadyParticipating');
+  }
+}
+
+async function acceptPoolInvitationInFlow(
+  lookup: InvitationLookup,
+  invitationId: string,
+  answers: StudyAnswer[],
+): Promise<AcceptInvitationResult> {
+  const credential = await getPoolCredential().catch(() => null);
+  if (!credential) {
+    return {
+      ok: false,
+      error: ta('poolInvite.acceptError'),
+      errorCode: 'invalid_pool_credential',
+      network: false,
+    };
+  }
+
+  const studyId = lookup.study.id;
+  const accepted = await acceptPoolInvitation(credential, invitationId, {
+    android_id: getAndroidId() ?? null,
+    locale: 'pt',
+    consent_version: lookup.consent_version,
+    answers,
+  });
+
+  if (!accepted.data) {
+    const errorCode = readApiErrorCode(accepted.error);
+    if (errorCode === 'already_participating') {
+      return {
+        ok: false,
+        error: await statusMessageForExistingStudy(studyId),
+        errorCode,
+        network: false,
+      };
+    }
+    const isNetwork =
+      typeof accepted.error === 'object' &&
+      accepted.error !== null &&
+      'network' in accepted.error;
+    return {
+      ok: false,
+      error: isNetwork ? networkErrorMessage() : apiErrorMessage(accepted.error),
+      errorCode,
+      network: isNetwork,
+    };
+  }
+
+  const deviceToken = accepted.data.device_token;
+  await saveDeviceToken(studyId, deviceToken);
+
+  const authed = deviceClient(deviceToken);
+  let participant: ParticipantMe = {
+    id: accepted.data.participant.id,
+    study: accepted.data.participant.study,
+    status: accepted.data.participant.status,
+    alias: accepted.data.participant.alias,
+    locale: 'pt',
+    entered_at: new Date().toISOString(),
+    left_at: null,
+    availability_any_time: false,
+    has_consent: accepted.data.participant.has_consent,
+    push_token_registered: false,
+    erasure_requested_at: null,
+    erasure_due_at: null,
+    status_before_erasure: null,
+  };
+  try {
+    const me = await authed.GET('/api/v1/participation/me');
+    if (me.data) {
+      participant = me.data;
+    }
+  } catch {
+    // Keep the summary returned by the pool accept route when /me fails transiently.
+  }
+
+  const consentSnapshot: ConsentSnapshot = {
+    consentText: lookup.study.consent_text,
+    consentVersion: lookup.consent_version,
+    consentedAt: new Date().toISOString(),
+  };
+
+  await saveParticipation(participationFromMe(participant, consentSnapshot));
+  emitParticipationChanged();
+  focusStudyOutsideReact(participant.study.id);
+  activePoolInvitation = null;
+
+  return {
+    ok: true,
+    outcome: accepted.data.outcome,
+    deviceToken,
+    participant,
+  };
 }
 
 /**
@@ -84,6 +206,18 @@ export async function acceptInvitation(
   answers: StudyAnswer[] = [],
   options?: { recordConsent?: boolean },
 ): Promise<AcceptInvitationResult> {
+  if (
+    !code &&
+    activePoolInvitation &&
+    activePoolInvitation.studyId === lookup.study.id
+  ) {
+    return acceptPoolInvitationInFlow(
+      lookup,
+      activePoolInvitation.invitationId,
+      answers,
+    );
+  }
+
   const studyId = lookup.study.id;
   const body = {
     code,
@@ -196,7 +330,11 @@ export async function acceptInvitation(
   }
 }
 
+type JoinSource = 'code' | 'pool';
+
 type JoinSession = {
+  source: JoinSource;
+  invitationId: string | null;
   code: string | null;
   lookup: InvitationLookup | null;
   answers: StudyAnswer[];
@@ -210,6 +348,7 @@ type JoinSession = {
    */
   returnToInvitation: boolean;
   startJoin: (code: string) => void;
+  startPoolJoin: (invitationId: string, lookup: InvitationLookup) => void;
   setLookup: (lookup: InvitationLookup | null) => void;
   setAnswers: (answers: StudyAnswer[]) => void;
   setAvailability: (availability: AvailabilityInput | null) => void;
@@ -220,6 +359,8 @@ type JoinSession = {
 const JoinSessionContext = createContext<JoinSession | null>(null);
 
 export function JoinProvider({ children }: { children: ReactNode }) {
+  const [source, setSource] = useState<JoinSource>('code');
+  const [invitationId, setInvitationId] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [lookup, setLookupState] = useState<InvitationLookup | null>(null);
   const [answers, setAnswersState] = useState<StudyAnswer[]>([]);
@@ -228,14 +369,32 @@ export function JoinProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<JoinSession>(
     () => ({
+      source,
+      invitationId,
       code,
       lookup,
       answers,
       availability,
       returnToInvitation,
       startJoin: (nextCode) => {
+        activePoolInvitation = null;
+        setSource('code');
+        setInvitationId(null);
         setCode(nextCode);
         setLookupState(null);
+        setAnswersState([]);
+        setAvailabilityState(null);
+        setReturnToInvitationState(false);
+      },
+      startPoolJoin: (nextInvitationId, nextLookup) => {
+        activePoolInvitation = {
+          invitationId: nextInvitationId,
+          studyId: nextLookup.study.id,
+        };
+        setSource('pool');
+        setInvitationId(nextInvitationId);
+        setCode(null);
+        setLookupState(nextLookup);
         setAnswersState([]);
         setAvailabilityState(null);
         setReturnToInvitationState(false);
@@ -245,6 +404,9 @@ export function JoinProvider({ children }: { children: ReactNode }) {
       setAvailability: setAvailabilityState,
       setReturnToInvitation: setReturnToInvitationState,
       reset: () => {
+        activePoolInvitation = null;
+        setSource('code');
+        setInvitationId(null);
         setCode(null);
         setLookupState(null);
         setAnswersState([]);
@@ -252,7 +414,7 @@ export function JoinProvider({ children }: { children: ReactNode }) {
         setReturnToInvitationState(false);
       },
     }),
-    [answers, availability, code, lookup, returnToInvitation],
+    [answers, availability, code, invitationId, lookup, returnToInvitation, source],
   );
 
   return <JoinSessionContext.Provider value={value}>{children}</JoinSessionContext.Provider>;

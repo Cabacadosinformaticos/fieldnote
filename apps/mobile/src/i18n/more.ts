@@ -62,10 +62,35 @@ const more = {
   'study.cancelErasure': 'Cancelar o apagamento',
   'study.cancelErasureBody': 'Repõe a participação e os dados voltam a ser visíveis.',
   'study.pendingBody': 'A equipa ainda tem de aprovar a sua entrada.',
+  'study.cancelRequest': 'Cancelar pedido de entrada',
+  'study.cancelRequestBody':
+    'Cancela o pedido de entrada e agenda o apagamento dos dados enviados.',
+  'study.cancelRequestTitle': 'Cancelar pedido de entrada?',
+  'study.cancelRequestConfirmBody':
+    'A equipa deixa de ver o seu pedido de entrada e os dados enviados são agendados para apagamento definitivo ao fim de 7 dias.',
+  'study.cancelRequestConfirm': 'Cancelar pedido de entrada',
+  'study.cancellingRequest': 'A cancelar…',
+  'study.cancelRequestError':
+    'Não foi possível cancelar o pedido de entrada. Tente outra vez.',
+  'study.openRemoved': 'Ver estado da remoção',
+  'study.openRemovedBody':
+    'A equipa retirou a sua participação. Pode ver os detalhes ou apagar os seus dados.',
+  'study.removeLocal': 'Remover do telemóvel',
+  'study.removeLocalBody':
+    'Como a entrada não foi aprovada, pode remover este estudo da lista neste telemóvel.',
+  'study.removeLocalTitle': 'Remover este estudo do telemóvel?',
+  'study.removeLocalConfirmBody':
+    'O cartão deste estudo desaparece da sua lista neste telemóvel.',
+  'study.removeLocalConfirm': 'Remover do telemóvel',
+  'study.removingLocal': 'A remover…',
+  'study.offline': 'Sem ligação. A mostrar a última informação guardada.',
+  'study.leaveConfirmBody': 'Se mudar de ideias, pode voltar enquanto o estudo estiver em curso.',
 
   'hours.eyebrow': '{study} · Dia {day} de {total}',
   'hours.title': 'As minhas horas',
   'hours.body': 'Só recebe pedidos dentro destas horas.',
+  'hours.pendingNotice':
+    'A sua entrada ainda não foi aprovada. Pode escolher as horas desde já; só começam depois da aprovação.',
   'hours.save': 'Guardar horas',
   'hours.saved': 'Horas guardadas',
   'hours.saving': 'A guardar…',
@@ -106,11 +131,25 @@ const more = {
   'settings.eraseB3':
     'Os registos ainda por enviar são apagados do telemóvel de imediato. As exportações já feitas não podem ser recolhidas.',
   'settings.eraseB4':
-    'Até lá, pode cancelar e tudo volta ao que era. Depois, a app volta ao início.',
+    'Até lá, pode cancelar o apagamento dos estudos e tudo volta ao que era. A conta mantém-se, salvo se escolher apagá-la.',
   'settings.confirmLabel': 'Para confirmar, escreva APAGAR',
   'settings.confirmPlaceholder': 'APAGAR',
   'settings.eraseCta': 'Apagar todos os meus dados',
   'settings.erasing': 'A apagar…',
+  'settings.eraseConfirmTitle': 'Apagar todos os seus dados?',
+  'settings.eraseConfirmBody':
+    'O apagamento dos seus estudos fica agendado para daqui a 7 dias e o perfil da bolsa é apagado de imediato.',
+  'settings.eraseDeleteAccount': 'Apagar também a conta',
+  'settings.eraseKeepAccountBody':
+    'A conta mantém-se para que possa cancelar o apagamento nos próximos 7 dias, mesmo noutro telemóvel.',
+  'settings.eraseDeleteAccountBody':
+    'A conta é apagada de imediato. O apagamento dos estudos continua a poder ser cancelado neste telemóvel durante 7 dias.',
+  'settings.eraseConfirmKeepAccount': 'Apagar os dados e manter a conta',
+  'settings.eraseConfirmWithAccount': 'Apagar os dados e a conta',
+  'settings.erasePartial':
+    '{scheduled} de {total} estudos agendados. Pode tentar outra vez.',
+  'settings.erasePartialOther':
+    'Os estudos foram agendados, mas não foi possível concluir tudo. Pode tentar outra vez.',
   'settings.eraseError':
     'Não foi possível apagar todos os dados. Tente outra vez.',
   'settings.eraseDone': 'Os seus dados foram apagados.',
@@ -141,7 +180,8 @@ const more = {
   'erase.cta': 'Apagar os meus dados',
   'erase.cancel': 'Cancelar',
 
-  'scheduled.eyebrow': '{study} · Terminado',
+  'scheduled.eyebrow': '{study} · Apagamento agendado',
+  'scheduled.eyebrowNoStudy': 'Apagamento agendado',
   'scheduled.eyebrowAll': 'Todos os estudos',
   'scheduled.title': 'Apagamento agendado',
   'scheduled.requestedAt': 'Pedido hoje às {time}',

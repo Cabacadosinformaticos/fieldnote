@@ -11,9 +11,14 @@ import { Screen } from '@/components/Screen';
 import { CodeInput } from '@/components/account/CodeInput';
 import { Note } from '@/components/account/Note';
 import { accountHref } from '@/components/account/navigation';
+import {
+  formatCountdown,
+  useResendCountdown,
+} from '@/components/account/resendCountdown';
 import { ta } from '@/i18n/ta';
 import {
   applySignIn,
+  clearPendingRecovery,
   linkableCredentials,
   requestEmailCode,
   signInWithRecovery,
@@ -38,13 +43,18 @@ export default function RestoreAccountScreen() {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isCode = method === 'code';
   const isMail = method === 'mail';
   const isGoogle = method === 'google';
+  const { secondsLeft, restart, stop } = useResendCountdown(
+    isMail && step === 'code',
+  );
 
   const choose = (next: SignInMethod) => {
+    stop();
     setMethod(next);
     setStep('email');
     setCode('');
@@ -69,6 +79,7 @@ export default function RestoreAccountScreen() {
     }
 
     await applySignIn(data);
+    await clearPendingRecovery().catch(() => undefined);
     router.replace(accountHref('/account/restored'));
   };
 
@@ -89,7 +100,27 @@ export default function RestoreAccountScreen() {
     }
 
     setCode('');
+    restart();
     setStep('code');
+  };
+
+  const resendCode = async () => {
+    const address = email.trim();
+    if (!address.includes('@') || secondsLeft > 0 || resending || busy) {
+      return;
+    }
+
+    setResending(true);
+    setError(null);
+    const { error: apiError } = await requestEmailCode(address);
+    setResending(false);
+    if (apiError !== null) {
+      setError(apiErrorMessage(apiError));
+      return;
+    }
+
+    setCode('');
+    restart();
   };
 
   const verify = async () => {
@@ -113,6 +144,7 @@ export default function RestoreAccountScreen() {
 
     if ('account_token' in data) {
       await applySignIn(data);
+      await clearPendingRecovery().catch(() => undefined);
       router.replace(accountHref('/account/restored'));
       return;
     }
@@ -238,6 +270,49 @@ export default function RestoreAccountScreen() {
                   value={code}
                 />
                 <Text style={styles.fieldHelp}>{ta('restore.codeHelp')}</Text>
+                <View style={styles.resendRow}>
+                  {secondsLeft > 0 ? (
+                    <Text style={styles.resend}>
+                      {ta('accountEmail.resend', {
+                        time: formatCountdown(secondsLeft),
+                      })}
+                    </Text>
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: resending || busy }}
+                      disabled={resending || busy}
+                      onPress={() => {
+                        void resendCode();
+                      }}
+                      style={({ pressed }) => [
+                        styles.linkButton,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text style={styles.change}>
+                        {resending
+                          ? ta('accountEmail.resending')
+                          : ta('accountEmail.resendNow')}
+                      </Text>
+                    </Pressable>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      stop();
+                      setStep('email');
+                      setCode('');
+                      setError(null);
+                    }}
+                    style={({ pressed }) => [
+                      styles.linkButton,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text style={styles.change}>{ta('accountEmail.change')}</Text>
+                  </Pressable>
+                </View>
               </View>
             ) : null}
           </View>
@@ -273,7 +348,12 @@ export default function RestoreAccountScreen() {
       <View style={styles.spacer} />
 
       <Button
-        disabled={busy || (!isCode && !isMail)}
+        disabled={
+          busy ||
+          resending ||
+          (!isCode && !isMail) ||
+          (isMail && step === 'code' && code.length !== 6)
+        }
         label={busy ? ta('restore.busy') : submitLabel}
         onPress={submit}
       />
@@ -412,6 +492,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     color: colors.textMuted,
+  },
+  resendRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  resend: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textMuted,
+  },
+  linkButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  change: {
+    paddingHorizontal: spacing.xs,
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    lineHeight: 20,
+    textDecorationLine: 'underline',
+    color: colors.primaryDark,
+  },
+  pressed: {
+    opacity: 0.75,
   },
   googleIcon: {
     width: 36,

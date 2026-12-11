@@ -7,7 +7,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { deviceClient } from '@/api/client';
 import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
 import { Screen } from '@/components/Screen';
+import { Note } from '@/components/account/Note';
 import { SelectSheet } from '@/components/account/SelectSheet';
+import { studyLineOf } from '@/components/daily/studyLine';
 import {
   AvailabilitySheet,
   type AvailabilityDraft,
@@ -53,36 +55,6 @@ function rangeLabel(from: number, to: number): string {
   });
 }
 
-function studyDay(participation: Participation | undefined): {
-  day: number;
-  total: number;
-} | null {
-  if (!participation?.startsOn || !participation.endsOn) {
-    return null;
-  }
-
-  const start = new Date(`${participation.startsOn}T00:00:00`);
-  const end = new Date(`${participation.endsOn}T00:00:00`);
-  const now = new Date();
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    return null;
-  }
-
-  const total = Math.max(
-    1,
-    Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) + 1,
-  );
-  const day = Math.max(
-    1,
-    Math.min(
-      total,
-      Math.round((now.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)) + 1,
-    ),
-  );
-
-  return { day, total };
-}
-
 export default function HoursScreen() {
   const { focusedStudyId } = useStudyFocus();
   const [participations, setParticipations] = useState<Participation[]>([]);
@@ -98,7 +70,10 @@ export default function HoursScreen() {
   const nextId = useRef(1);
 
   const selected = participations.find((item) => item.studyId === selectedId);
-  const meta = studyDay(selected);
+  const isPending = selected?.status === 'pending_approval';
+  const eyebrow = selected
+    ? studyLineOf(selected, selected.status === 'active')
+    : tm('hours.title');
   const requestsPerDay = selected?.maxPromptsPerDay ?? null;
 
   const loadAvailability = useCallback(async (studyId: string) => {
@@ -364,18 +339,18 @@ export default function HoursScreen() {
       <StatusBar style="dark" />
 
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>
-          {selected
-            ? tm('hours.eyebrow', {
-                study: selected.title,
-                day: meta?.day ?? 1,
-                total: meta?.total ?? 1,
-              })
-            : tm('hours.title')}
-        </Text>
+        <Text style={styles.eyebrow}>{eyebrow}</Text>
         <Text style={styles.title}>{tm('hours.title')}</Text>
         <Text style={styles.body}>{tm('hours.body')}</Text>
       </View>
+
+      {isPending ? (
+        <Note
+          body={tm('hours.pendingNotice')}
+          icon="information-circle-outline"
+          tone="info"
+        />
+      ) : null}
 
       {participations.length > 1 ? (
         <View style={styles.studyPicker}>

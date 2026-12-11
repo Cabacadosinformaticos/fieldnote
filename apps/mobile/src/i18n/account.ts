@@ -54,7 +54,14 @@ const account = {
   'account.deleteKeepBody':
     'Os dados dos estudos ficam guardados com o pseudónimo. Só a conta é apagada.',
   'account.deleteConfirm': 'Apagar a conta',
+  'account.deleteConfirmErase': 'Apagar a conta e os dados dos estudos',
   'account.deleting': 'A apagar…',
+  'account.unconfirmedTitle': 'Conta por confirmar',
+  'account.unconfirmedBody':
+    'Ainda não confirmou que guardou o código de recuperação. Até lá, a conta não pode ligar estudos nem adicionar um e-mail.',
+  'account.unconfirmedContinue': 'Continuar',
+  'account.unconfirmedRestart': 'Recomeçar',
+  'account.unconfirmedRestarting': 'A criar nova conta…',
   'account.busy': 'A guardar…',
   'account.error': 'Não foi possível concluir o pedido. Tente outra vez.',
   'account.active': 'Em curso',
@@ -66,7 +73,8 @@ const account = {
   'account.ended': 'Terminado',
 
   'accountCode.missing':
-    'O código já não está disponível. Crie a conta outra vez.',
+    'O código já não está disponível. Recomece para criar um novo código.',
+  'accountCode.restart': 'Recomeçar',
   'accountCode.confirmError':
     'Não foi possível confirmar a conta. Tente outra vez.',
   'accountCode.confirming': 'A confirmar…',
@@ -102,7 +110,9 @@ const account = {
   'accountEmail.codeBodyAfter': '. Escreva-o aqui em baixo.',
   'accountEmail.codeLabel': 'Código de 6 dígitos',
   'accountEmail.codeHelp': 'O código vale 10 minutos e tem 5 tentativas.',
-  'accountEmail.resend': 'Reenviar daqui a 0:42',
+  'accountEmail.resend': 'Reenviar daqui a {time}',
+  'accountEmail.resendNow': 'Reenviar código',
+  'accountEmail.resending': 'A reenviar…',
   'accountEmail.change': 'Mudar o e-mail',
   'accountEmail.spam':
     'Não chegou? Veja também a pasta de lixo eletrónico. O e-mail serve só para entrar na conta e as equipas dos estudos nunca o veem.',
@@ -231,6 +241,29 @@ const account = {
   'poolInvite.laterBody':
     'O convite fica neste telemóvel até expirar, a {date}. Quando voltar a abrir o Fieldnote, encontra-o no mesmo sítio. Depois dessa data, deixa de valer.',
   'poolInvite.laterOk': 'Entendido',
+  'poolInvite.notificationTitle': 'Há um novo estudo disponível',
+  'poolInvite.notificationBody':
+    'Recebeu um convite através da bolsa de voluntários.',
+  'poolInvite.notificationView': 'Ver',
+  'poolInvite.expiredTitle': 'Este convite já expirou',
+  'poolInvite.expiredBody':
+    'O prazo para responder a este convite terminou. Continua na bolsa e pode receber outros convites.',
+  'poolInvite.answeredTitle': 'Este convite já foi respondido',
+  'poolInvite.answeredBody': 'Já respondeu a este convite anteriormente.',
+  'poolInvite.alreadyActiveTitle': 'Já participa neste estudo',
+  'poolInvite.alreadyActiveBody':
+    'Este telemóvel ou conta já participa neste estudo, por isso não precisa de aceitar o convite outra vez.',
+  'poolInvite.openStudy': 'Abrir o estudo',
+  'poolInvite.alreadyPendingTitle': 'Entrada à espera de aprovação',
+  'poolInvite.alreadyPendingBody':
+    'Já pediu entrada neste estudo e está à espera de confirmação da equipa.',
+  'poolInvite.openWaiting': 'Ver estado da entrada',
+  'poolInvite.alreadyWithdrawnTitle': 'Saiu deste estudo',
+  'poolInvite.alreadyWithdrawnBody':
+    'Já participou neste estudo anteriormente e saiu. Pode voltar a partir dos detalhes do estudo.',
+  'poolInvite.openDetails': 'Abrir detalhes do estudo',
+  'poolInvite.alreadyParticipating':
+    'Este telemóvel ou conta já participa neste estudo.',
 
 } as const;
 

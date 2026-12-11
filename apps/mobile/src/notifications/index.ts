@@ -5,6 +5,7 @@ import { Linking } from 'react-native';
 
 import { deviceClientForStudy } from '@/api/client';
 import { showTopBanner } from '@/components/TopBanner';
+import { ta } from '@/i18n/ta';
 import { td } from '@/i18n/td';
 import { listAnsweredPromptIds } from '@/queue/outbox';
 import { recordPromptShown } from '@/queue/promptEvents';
@@ -12,6 +13,7 @@ import {
   cachedActivityForPrompt,
   refreshPromptCache,
 } from '@/queue/prompts';
+import { getPoolCredential, updatePoolMember } from '@/state/actions';
 import { emitParticipationChanged } from '@/state/participationEvents';
 import {
   listParticipations,
@@ -40,6 +42,7 @@ let started = false;
 let navigationReady = false;
 let pendingPromptId: string | null = null;
 let pendingDecisionStudyId: string | null = null;
+let pendingPoolInvitationId: string | null = null;
 const handledNotifications = new Set<string>();
 // Tracks prompts already announced in the foreground this session so a push arriving right after
 // a local notification (or vice versa) never flashes a second banner for the same prompt.
@@ -66,26 +69,31 @@ async function registerForParticipation(
     .catch(() => undefined);
 }
 
-/**
- * Registers the phone silently. The OS dialog is only shown from the explicit "Permitir avisos"
- * action, so a participant who has not granted permission is never asked at launch.
- */
-async function registerPushTokens(): Promise<void> {
+/** Reads the Expo push token without ever showing an OS permission prompt. */
+export async function getExpoPushTokenSilently(): Promise<string | null> {
   const id = projectId();
   if (!id) {
-    return;
+    return null;
   }
 
   const permission = await Notifications.getPermissionsAsync().catch(
     () => null,
   );
   if (!permission?.granted) {
-    return;
+    return null;
   }
 
-  const token = await Notifications.getExpoPushTokenAsync({ projectId: id })
+  return Notifications.getExpoPushTokenAsync({ projectId: id })
     .then((result) => result.data)
     .catch(() => null);
+}
+
+/**
+ * Registers the phone silently. The OS dialog is only shown from the explicit "Permitir avisos"
+ * action, so a participant who has not granted permission is never asked at launch.
+ */
+async function registerPushTokens(): Promise<void> {
+  const token = await getExpoPushTokenSilently();
   if (!token) {
     return;
   }
@@ -93,6 +101,13 @@ async function registerPushTokens(): Promise<void> {
   const participations = await listParticipations().catch(() => []);
   for (const participation of participations) {
     await registerForParticipation(participation.studyId, token);
+  }
+
+  const poolCredential = await getPoolCredential().catch(() => null);
+  if (poolCredential) {
+    await updatePoolMember(poolCredential, { push_token: token }).catch(
+      () => undefined,
+    );
   }
 }
 
@@ -141,6 +156,11 @@ export function notificationNavigationReady(): void {
   pendingDecisionStudyId = null;
   if (studyId) {
     void openParticipationDecision(studyId);
+  }
+  const poolInvitationId = pendingPoolInvitationId;
+  pendingPoolInvitationId = null;
+  if (poolInvitationId) {
+    openPoolInvitation(poolInvitationId);
   }
   // A response that launched the app is not readable this early at the root layout; it only
   // becomes available once the first screen is mounted. Ask again here, where it is.
@@ -226,6 +246,35 @@ function decisionStudyIdFrom(data: unknown): string | null {
     typeof record.study_id === 'string'
     ? record.study_id
     : null;
+}
+
+function poolInvitationIdFrom(data: unknown): string | null {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  const record = data as Record<string, unknown>;
+  if (record.kind !== 'pool_invitation') {
+    return null;
+  }
+  if (typeof record.invitation_id === 'string' && record.invitation_id.length > 0) {
+    return record.invitation_id;
+  }
+  if (typeof record.invitationId === 'string' && record.invitationId.length > 0) {
+    return record.invitationId;
+  }
+  return null;
+}
+
+function openPoolInvitation(invitationId: string): void {
+  if (!navigationReady) {
+    pendingPoolInvitationId = invitationId;
+    return;
+  }
+
+  router.push({
+    pathname: '/pool/invite',
+    params: { invitationId },
+  });
 }
 
 async function openParticipationDecision(studyId: string): Promise<void> {
@@ -346,16 +395,21 @@ async function handleResponse(
   }
   handledNotifications.add(request.identifier);
 
-  const studyId = decisionStudyIdFrom(request.content.data);
-  if (studyId) {
-    await openParticipationDecision(studyId);
+  const poolInvitationId = poolInvitationIdFrom(request.content.data);
+  if (poolInvitationId) {
+    openPoolInvitation(poolInvitationId);
   } else {
-    const promptId = promptIdFrom(request.content.data);
-    if (promptId) {
-      void cancelLocalNotification(promptId, {
-        excludeNotificationId: request.identifier,
-      });
-      await openPrompt(promptId);
+    const studyId = decisionStudyIdFrom(request.content.data);
+    if (studyId) {
+      await openParticipationDecision(studyId);
+    } else {
+      const promptId = promptIdFrom(request.content.data);
+      if (promptId) {
+        void cancelLocalNotification(promptId, {
+          excludeNotificationId: request.identifier,
+        });
+        await openPrompt(promptId);
+      }
     }
   }
   await Notifications.clearLastNotificationResponseAsync().catch(
@@ -393,6 +447,23 @@ export function startNotifications(): void {
     const data = notification.request.content.data;
     if (isReplanNotification(data)) {
       void syncLocalPlan({ force: true });
+      return;
+    }
+
+    const poolInvitationId = poolInvitationIdFrom(data);
+    if (poolInvitationId) {
+      showTopBanner({
+        icon: 'mail-outline',
+        title: ta('poolInvite.notificationTitle'),
+        body: ta('poolInvite.notificationBody'),
+        action: {
+          label: ta('poolInvite.notificationView'),
+          onPress: () => {
+            openPoolInvitation(poolInvitationId);
+          },
+        },
+        key: `pool:${poolInvitationId}`,
+      });
       return;
     }
 

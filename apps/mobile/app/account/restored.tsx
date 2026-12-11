@@ -18,6 +18,7 @@ import {
   getPoolMember,
   type AccountParticipation,
 } from '@/state/actions';
+import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 type Row = {
@@ -56,6 +57,7 @@ function toRow(item: AccountParticipation): Row {
 }
 
 export default function AccountRestoredScreen() {
+  const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [rows, setRows] = useState<Row[]>([]);
   const [poolSince, setPoolSince] = useState<string | null>(null);
 
@@ -165,7 +167,15 @@ export default function AccountRestoredScreen() {
 
       <Button
         label={ta('restored.continue')}
-        onPress={() => router.replace(accountHref('/(tabs)'))}
+        onPress={() => {
+          if (returnToInvitation) {
+            setLookup(null);
+            setReturnToInvitation(false);
+            router.dismissTo('/join/invitation');
+            return;
+          }
+          router.replace(accountHref('/(tabs)'));
+        }}
       />
     </Screen>
   );

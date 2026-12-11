@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   Modal,
   Pressable,
@@ -17,9 +18,12 @@ const tones: Record<ConfirmTone, string> = {
 };
 
 type ConfirmSheetProps = {
-  body: string;
+  body?: string;
   cancelLabel?: string;
+  children?: ReactNode;
   confirmLabel: string;
+  disabled?: boolean;
+  error?: string | null;
   onCancel: () => void;
   onConfirm: () => void;
   title: string;
@@ -30,7 +34,10 @@ type ConfirmSheetProps = {
 export function ConfirmSheet({
   body,
   cancelLabel,
+  children,
   confirmLabel,
+  disabled = false,
+  error = null,
   onCancel,
   onConfirm,
   title,
@@ -54,15 +61,20 @@ export function ConfirmSheet({
         />
         <View accessibilityViewIsModal style={styles.card}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.body}>{body}</Text>
+          {body ? <Text style={styles.body}>{body}</Text> : null}
+          {children}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ disabled }}
+              disabled={disabled}
               onPress={onConfirm}
               style={({ pressed }) => [
                 styles.confirm,
                 { backgroundColor: tones[tone] },
-                pressed && styles.pressed,
+                disabled && styles.disabled,
+                pressed && !disabled && styles.pressed,
               ]}
             >
               <Text style={styles.confirmLabel}>{confirmLabel}</Text>
@@ -70,10 +82,11 @@ export function ConfirmSheet({
             {cancelLabel ? (
               <Pressable
                 accessibilityRole="button"
+                disabled={disabled}
                 onPress={onCancel}
                 style={({ pressed }) => [
                   styles.cancel,
-                  pressed && styles.pressed,
+                  pressed && !disabled && styles.pressed,
                 ]}
               >
                 <Text style={styles.cancelLabel}>{cancelLabel}</Text>
@@ -119,24 +132,32 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.textBody,
   },
+  error: {
+    fontFamily: fonts.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#9B1C1C',
+  },
   actions: {
     gap: 10,
     marginTop: spacing.sm,
   },
   confirm: {
-    height: 52,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.xl,
+    paddingHorizontal: spacing.md,
   },
   confirmLabel: {
     fontFamily: fonts.extrabold,
     fontSize: 16,
     lineHeight: 22,
+    textAlign: 'center',
     color: colors.white,
   },
   cancel: {
-    height: 52,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
@@ -149,6 +170,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 22,
     color: colors.text,
+  },
+  disabled: {
+    opacity: 0.6,
   },
   pressed: {
     opacity: 0.82,

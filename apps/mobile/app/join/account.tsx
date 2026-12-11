@@ -10,21 +10,43 @@ import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { accountHref } from '@/components/account/navigation';
 import { tj } from '@/i18n/tj';
-import { getAccountToken } from '@/state/actions';
+import {
+  getAccount,
+  getAccountToken,
+  getPendingAccountToken,
+} from '@/state/actions';
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 export default function JoinAccountScreen() {
   const { lookup, reset, setReturnToInvitation } = useJoinSession();
-  const [missing, setMissing] = useState(false);
+  const [missingReason, setMissingReason] = useState<'missing' | 'unconfirmed' | null>(
+    null,
+  );
+
+  const checkConfirmedAccount = useCallback(async (): Promise<
+    'confirmed' | 'unconfirmed' | 'missing'
+  > => {
+    const token = await getAccountToken().catch(() => null);
+    if (!token) {
+      const pending = await getPendingAccountToken().catch(() => null);
+      return pending ? 'unconfirmed' : 'missing';
+    }
+
+    const { data } = await getAccount(token);
+    if (data?.confirmed) {
+      return 'confirmed';
+    }
+    return data && !data.confirmed ? 'unconfirmed' : 'missing';
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       let active = true;
 
-      getAccountToken()
-        .then((token) => {
-          if (active && token) {
+      void checkConfirmedAccount()
+        .then((state) => {
+          if (active && state === 'confirmed') {
             setReturnToInvitation(true);
             router.replace(accountHref('/join/invitation'));
           }
@@ -34,13 +56,13 @@ export default function JoinAccountScreen() {
       return () => {
         active = false;
       };
-    }, [setReturnToInvitation]),
+    }, [checkConfirmedAccount, setReturnToInvitation]),
   );
 
   const continueJoining = async () => {
-    const token = await getAccountToken().catch(() => null);
-    if (!token) {
-      setMissing(true);
+    const state = await checkConfirmedAccount().catch(() => 'missing' as const);
+    if (state !== 'confirmed') {
+      setMissingReason(state);
       return;
     }
 
@@ -77,10 +99,16 @@ export default function JoinAccountScreen() {
         <Text style={styles.hint}>{tj('joinAccount.hint')}</Text>
       </Card>
 
-      {missing ? (
+      {missingReason ? (
         <View style={styles.errorCard}>
           <Ionicons name="alert-circle-outline" size={20} color={colors.primaryDark} />
-          <Text style={styles.errorText}>{tj('joinAccount.missing')}</Text>
+          <Text style={styles.errorText}>
+            {tj(
+              missingReason === 'unconfirmed'
+                ? 'joinAccount.unconfirmed'
+                : 'joinAccount.missing',
+            )}
+          </Text>
         </View>
       ) : null}
 

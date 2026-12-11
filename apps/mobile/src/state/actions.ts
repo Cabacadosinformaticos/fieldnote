@@ -22,6 +22,8 @@ import {
 } from '@/state/participations';
 
 const ACCOUNT_TOKEN_KEY = 'fieldnote.account.token';
+const PENDING_ACCOUNT_TOKEN_KEY = 'fieldnote.account.pendingToken';
+const PENDING_RECOVERY_CODE_KEY = 'fieldnote.account.pendingCode';
 const POOL_CREDENTIAL_KEY = 'fieldnote.pool.credential';
 const ERASURE_DUES_KEY = 'fieldnote.erasure.dues';
 const DATABASE_NAME = 'fieldnote-participations.db';
@@ -76,8 +78,60 @@ async function settle<T>(call: TypedCall<T>): Promise<ApiResult<T>> {
 }
 
 let pendingRecoveryCode: string | null = null;
+let pendingAccountToken: string | null = null;
 
-/** The recovery code returned by the API is shown once; it is kept in memory, never on disk. */
+/**
+ * Keeps an unconfirmed recovery account (token + recovery code) in SecureStore until the
+ * participant confirms they saved the code, then clears both (AP-019). The confirmed
+ * `ACCOUNT_TOKEN_KEY` is only written once confirmation succeeds.
+ */
+export async function savePendingRecovery(
+  token: string,
+  code: string,
+): Promise<void> {
+  pendingAccountToken = token;
+  pendingRecoveryCode = code;
+  await Promise.all([
+    SecureStore.setItemAsync(PENDING_ACCOUNT_TOKEN_KEY, token),
+    SecureStore.setItemAsync(PENDING_RECOVERY_CODE_KEY, code),
+  ]);
+}
+
+export function getPendingRecoveryCodeSync(): string | null {
+  return pendingRecoveryCode;
+}
+
+export async function loadPendingRecoveryCode(): Promise<string | null> {
+  if (pendingRecoveryCode) {
+    return pendingRecoveryCode;
+  }
+  const stored = await SecureStore.getItemAsync(PENDING_RECOVERY_CODE_KEY).catch(
+    () => null,
+  );
+  pendingRecoveryCode = stored;
+  return stored;
+}
+
+export async function getPendingAccountToken(): Promise<string | null> {
+  if (pendingAccountToken) {
+    return pendingAccountToken;
+  }
+  const stored = await SecureStore.getItemAsync(PENDING_ACCOUNT_TOKEN_KEY).catch(
+    () => null,
+  );
+  pendingAccountToken = stored;
+  return stored;
+}
+
+export async function clearPendingRecovery(): Promise<void> {
+  pendingRecoveryCode = null;
+  pendingAccountToken = null;
+  await Promise.all([
+    SecureStore.deleteItemAsync(PENDING_ACCOUNT_TOKEN_KEY).catch(() => undefined),
+    SecureStore.deleteItemAsync(PENDING_RECOVERY_CODE_KEY).catch(() => undefined),
+  ]);
+}
+
 export function setPendingRecoveryCode(code: string): void {
   pendingRecoveryCode = code;
 }
@@ -306,16 +360,143 @@ export async function deleteAllParticipationsLocal(): Promise<void> {
   await SecureStore.deleteItemAsync(ERASURE_DUES_KEY).catch(() => undefined);
 }
 
+const ERASABLE_STATUSES: readonly ParticipantStatus[] = [
+  'active',
+  'pending_approval',
+  'withdrawn',
+  'removed',
+];
+
+/**
+ * Participation states whose data can be scheduled for erasure on the server (AP-021, AP-047).
+ * `declined` keeps no data (409 `erasure_not_applicable`) and `erasure_scheduled` is already set.
+ *
+ * // Examples:
+ * // erasableStatuses() -> ['active', 'pending_approval', 'withdrawn', 'removed']
+ * // isErasableStatus('pending_approval') -> true
+ * // isErasableStatus('declined') -> false
+ */
+export function erasableStatuses(): readonly ParticipantStatus[] {
+  return ERASABLE_STATUSES;
+}
+
+export function isErasableStatus(status: ParticipantStatus): boolean {
+  return ERASABLE_STATUSES.includes(status);
+}
+
+export type ErasureAttemptResult = {
+  ok: boolean;
+  dueAt: string | null;
+};
+
+export type ErasureBatchSummary = {
+  scheduled: number;
+  total: number;
+  failed: number;
+  latestDueAt: string | null;
+};
+
+/**
+ * Summarises a batch of per-study erasure attempts so partial failures keep going and report
+ * honest counts plus the latest server-provided due date (AP-021).
+ *
+ * // Examples:
+ * // summariseErasures([{ ok: true, dueAt: '2026-10-16T10:00:00Z' }, { ok: true, dueAt: '2026-10-17T10:00:00Z' }])
+ * //   -> { scheduled: 2, total: 2, failed: 0, latestDueAt: '2026-10-17T10:00:00Z' }
+ * // summariseErasures([{ ok: true, dueAt: '2026-10-16T10:00:00Z' }, { ok: false, dueAt: null }])
+ * //   -> { scheduled: 1, total: 2, failed: 1, latestDueAt: '2026-10-16T10:00:00Z' }
+ */
+export function summariseErasures(
+  results: readonly ErasureAttemptResult[],
+): ErasureBatchSummary {
+  let scheduled = 0;
+  let latestDueAt: string | null = null;
+  let latestMs = -Infinity;
+
+  for (const item of results) {
+    if (item.ok) {
+      scheduled += 1;
+    }
+    if (item.dueAt) {
+      const parsed = Date.parse(item.dueAt);
+      if (!Number.isNaN(parsed) && parsed > latestMs) {
+        latestMs = parsed;
+        latestDueAt = item.dueAt;
+      }
+    }
+  }
+
+  return {
+    scheduled,
+    total: results.length,
+    failed: results.length - scheduled,
+    latestDueAt,
+  };
+}
+
+function calendarDateInTimeZone(
+  timeZone: string | null | undefined,
+  now: Date,
+): string {
+  try {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone || 'Europe/Lisbon',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const parts = formatter.formatToParts(now);
+    const year = parts.find((part) => part.type === 'year')?.value;
+    const month = parts.find((part) => part.type === 'month')?.value;
+    const day = parts.find((part) => part.type === 'day')?.value;
+    if (year && month && day) {
+      return `${year}-${month}-${day}`;
+    }
+  } catch {
+    // Unknown IANA timezone on this device: fall back to local calendar date.
+  }
+
+  const year = String(now.getFullYear());
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * True when a study is closed or its `endsOn` date is strictly before today in the study's
+ * time zone (AP-042).
+ *
+ * // Examples:
+ * // isStudyEnded({ studyStatus: 'closed', endsOn: '2099-01-01', timezone: 'Europe/Lisbon' }) -> true
+ * // isStudyEnded({ studyStatus: 'running', endsOn: '2026-10-10', timezone: 'Europe/Lisbon' }, new Date('2026-10-11T01:00:00Z')) -> true
+ * // isStudyEnded({ studyStatus: 'running', endsOn: '2026-10-11', timezone: 'Europe/Lisbon' }, new Date('2026-10-11T12:00:00Z')) -> false
+ */
+export function isStudyEnded(
+  study: {
+    studyStatus?: string | null;
+    endsOn?: string | null;
+    timezone?: string | null;
+  },
+  now = new Date(),
+): boolean {
+  if (study.studyStatus === 'closed') {
+    return true;
+  }
+  if (!study.endsOn || !/^\d{4}-\d{2}-\d{2}$/.test(study.endsOn)) {
+    return false;
+  }
+
+  return study.endsOn < calendarDateInTimeZone(study.timezone, now);
+}
+
 export function isEndedParticipation(
   participation: Participation,
   now = new Date(),
 ): boolean {
-  if (!participation.endsOn) {
-    return false;
-  }
-
-  const end = new Date(`${participation.endsOn}T23:59:59`);
-  return !Number.isNaN(end.getTime()) && end.getTime() < now.getTime();
+  return isStudyEnded(
+    { endsOn: participation.endsOn, timezone: participation.timezone },
+    now,
+  );
 }
 
 /* Account --------------------------------------------------------------------------------- */

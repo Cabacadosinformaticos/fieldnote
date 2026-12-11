@@ -10,15 +10,21 @@ import { Screen } from '@/components/Screen';
 import { CodeInput } from '@/components/account/CodeInput';
 import { Note } from '@/components/account/Note';
 import { accountHref } from '@/components/account/navigation';
+import {
+  formatCountdown,
+  useResendCountdown,
+} from '@/components/account/resendCountdown';
 import { ta } from '@/i18n/ta';
 import {
   applyAccountParticipations,
   applySignIn,
+  clearPendingRecovery,
   getAccountToken,
   linkableCredentials,
   requestEmailCode,
   verifyEmailCode,
 } from '@/state/actions';
+import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 function maskEmail(address: string): string {
@@ -32,12 +38,15 @@ function maskEmail(address: string): string {
 }
 
 export default function AccountEmailScreen() {
+  const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { secondsLeft, restart, stop } = useResendCountdown(step === 'code');
 
   useEffect(() => {
     void getAccountToken().then(setToken).catch(() => undefined);
@@ -60,7 +69,27 @@ export default function AccountEmailScreen() {
     }
 
     setCode('');
+    restart();
     setStep('code');
+  };
+
+  const resend = async () => {
+    const address = email.trim();
+    if (!address.includes('@') || secondsLeft > 0 || resending || busy) {
+      return;
+    }
+
+    setResending(true);
+    setError(null);
+    const { error: apiError } = await requestEmailCode(address, token);
+    setResending(false);
+    if (apiError !== null) {
+      setError(apiErrorMessage(apiError));
+      return;
+    }
+
+    setCode('');
+    restart();
   };
 
   const verify = async () => {
@@ -85,11 +114,18 @@ export default function AccountEmailScreen() {
 
     if ('account_token' in data) {
       await applySignIn(data);
+      await clearPendingRecovery().catch(() => undefined);
       router.replace(accountHref('/account/restored'));
       return;
     }
 
     await applyAccountParticipations(data);
+    if (returnToInvitation) {
+      setLookup(null);
+      setReturnToInvitation(false);
+      router.dismissTo('/join/invitation');
+      return;
+    }
     router.replace(accountHref('/settings'));
   };
 
@@ -99,7 +135,12 @@ export default function AccountEmailScreen() {
         <StatusBar style="dark" />
 
         <View style={styles.header}>
-          <BackButton onPress={() => setStep('email')} />
+          <BackButton
+            onPress={() => {
+              stop();
+              setStep('email');
+            }}
+          />
         </View>
 
         <Text style={styles.title}>{ta('accountEmail.codeTitle')}</Text>
@@ -117,14 +158,42 @@ export default function AccountEmailScreen() {
         <Text style={styles.help}>{ta('accountEmail.codeHelp')}</Text>
 
         <View style={styles.resendRow}>
-          <Text style={styles.resend}>{ta('accountEmail.resend')}</Text>
+          {secondsLeft > 0 ? (
+            <Text style={styles.resend}>
+              {ta('accountEmail.resend', { time: formatCountdown(secondsLeft) })}
+            </Text>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: resending || busy }}
+              disabled={resending || busy}
+              onPress={() => {
+                void resend();
+              }}
+              style={({ pressed }) => [
+                styles.linkButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.change}>
+                {resending
+                  ? ta('accountEmail.resending')
+                  : ta('accountEmail.resendNow')}
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             accessibilityRole="button"
             onPress={() => {
+              stop();
               setStep('email');
               setCode('');
               setError(null);
             }}
+            style={({ pressed }) => [
+              styles.linkButton,
+              pressed && styles.pressed,
+            ]}
           >
             <Text style={styles.change}>{ta('accountEmail.change')}</Text>
           </Pressable>
@@ -136,7 +205,7 @@ export default function AccountEmailScreen() {
         <View style={styles.spacer} />
 
         <Button
-          disabled={code.length !== 6 || busy}
+          disabled={code.length !== 6 || busy || resending}
           label={ta('accountEmail.confirm')}
           onPress={() => {
             void verify();
@@ -262,6 +331,10 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: colors.textMuted,
   },
+  linkButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+  },
   change: {
     paddingHorizontal: spacing.xs,
     fontFamily: fonts.bold,
@@ -269,6 +342,9 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     textDecorationLine: 'underline',
     color: colors.primaryDark,
+  },
+  pressed: {
+    opacity: 0.75,
   },
   error: {
     fontFamily: fonts.regular,

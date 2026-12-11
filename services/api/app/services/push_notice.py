@@ -1,4 +1,4 @@
-"""Best-effort neutral push notices for participation decisions."""
+"""Best-effort neutral push notices for participation decisions and pool invitations."""
 
 import json
 import logging
@@ -31,19 +31,23 @@ def _send(
         return response.status, response.read()
 
 
-def notify_participation_decided(
+def _send_notice(
     push_token: str | None,
-    study_id: str,
+    *,
+    body: str,
+    data: dict[str, str],
+    log_label: str,
     send: PushSender | None = None,
 ) -> None:
+    """Send one neutral Expo push payload when enabled; never raises to callers."""
     if not settings.push_enabled or not push_token:
         return
 
     payload = {
         "to": push_token,
         "title": "Fieldnote",
-        "body": "Há novidades sobre a sua entrada num estudo.",
-        "data": {"kind": "participation_decision", "study_id": str(study_id)},
+        "body": body,
+        "data": data,
         "sound": "default",
         "priority": "high",
     }
@@ -59,6 +63,35 @@ def notify_participation_decided(
             settings.push_timeout_seconds,
         )
         if not 200 <= status < 300:
-            logger.warning("Participation decision push returned HTTP %s", status)
+            logger.warning("%s returned HTTP %s", log_label, status)
     except Exception:
-        logger.warning("Participation decision push failed", exc_info=True)
+        logger.warning("%s failed", log_label, exc_info=True)
+
+
+def notify_participation_decided(
+    push_token: str | None,
+    study_id: str,
+    send: PushSender | None = None,
+) -> None:
+    _send_notice(
+        push_token,
+        body="Há novidades sobre a sua entrada num estudo.",
+        data={"kind": "participation_decision", "study_id": str(study_id)},
+        log_label="Participation decision push",
+        send=send,
+    )
+
+
+def notify_pool_invitation(
+    push_token: str | None,
+    invitation_id: str,
+    send: PushSender | None = None,
+) -> None:
+    """Send a neutral push for a new volunteer-pool invitation (no study title, NFR-52)."""
+    _send_notice(
+        push_token,
+        body="Há um novo estudo disponível.",
+        data={"kind": "pool_invitation", "invitation_id": str(invitation_id)},
+        log_label="Pool invitation push",
+        send=send,
+    )

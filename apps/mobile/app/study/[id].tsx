@@ -4,7 +4,6 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -13,19 +12,36 @@ import {
 
 import { deviceClient, type components } from '@/api/client';
 import { apiErrorMessage, networkErrorMessage } from '@/api/errors';
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { ConfirmSheet } from '@/components/account/ConfirmSheet';
+import { Note } from '@/components/account/Note';
 import { StudyDetailsTabBar } from '@/components/daily/DailyTabBar';
+import {
+  formatDate,
+  formatPeriod,
+  teamMembers,
+  type TeamMemberLike,
+} from '@/components/join/format';
 import { BackLink } from '@/components/more/BackLink';
 import { Bullets } from '@/components/more/Bullets';
 import { SettingsRow } from '@/components/more/SettingsRow';
 import { StatusPill, type StatusTone } from '@/components/more/StatusPill';
 import { moreHref } from '@/components/more/navigation';
-import { formatDate, formatPeriod, teamMembers } from '@/components/join/format';
 import { tm } from '@/i18n/tm';
-import { setErasureDue } from '@/state/actions';
+import {
+  clearStudyQueue,
+  deleteParticipationLocal,
+  getErasureDue,
+  isStudyEnded,
+  setErasureDue,
+  type ParticipantStatus,
+} from '@/state/actions';
 import {
   getDeviceToken,
+  getParticipation,
   saveParticipation,
+  type Participation,
   type ParticipationInput,
 } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -34,39 +50,124 @@ type ParticipantMe = components['schemas']['ParticipantMeOut'];
 
 type StatusView = { label: string; tone: StatusTone };
 
-function statusView(me: ParticipantMe): StatusView {
-  switch (me.status) {
-    case 'pending_approval':
-      return { label: tm('studies.pending'), tone: 'now' };
+export type StudyDetailAction =
+  | 'leave'
+  | 'return'
+  | 'cancel_request'
+  | 'erase'
+  | 'remove_local'
+  | 'open_removed'
+  | 'open_erasure';
+
+/**
+ * Single action table by participation state for the study detail screen (AP-047).
+ *
+ * // Examples:
+ * // actionsFor('active', false) -> ['leave', 'erase']
+ * // actionsFor('active', true) -> ['erase']
+ * // actionsFor('withdrawn', false) -> ['return', 'erase']
+ * // actionsFor('pending_approval', false) -> ['cancel_request', 'erase']
+ * // actionsFor('declined', false) -> ['remove_local']
+ * // actionsFor('removed', false) -> ['open_removed']
+ * // actionsFor('erasure_scheduled', false) -> ['open_erasure']
+ */
+export function actionsFor(
+  status: ParticipantStatus,
+  ended = false,
+): StudyDetailAction[] {
+  switch (status) {
+    case 'active':
+      return ended ? ['erase'] : ['leave', 'erase'];
     case 'withdrawn':
-      return { label: tm('studies.withdrawn'), tone: 'ended' };
-    case 'removed':
-      return { label: tm('studies.removed'), tone: 'erasing' };
+      return ended ? ['erase'] : ['return', 'erase'];
+    case 'pending_approval':
+      return ended ? ['erase'] : ['cancel_request', 'erase'];
     case 'declined':
-      return { label: tm('studies.declined'), tone: 'ended' };
+      return ['remove_local'];
+    case 'removed':
+      return ['open_removed'];
     case 'erasure_scheduled':
-      return {
-        label: tm('studies.erasing', {
-          date: formatDate(me.erasure_due_at),
-        }),
-        tone: 'erasing',
-      };
-    default:
-      return { label: tm('studies.active'), tone: 'active' };
+      return ['open_erasure'];
   }
 }
 
-function isEnded(me: ParticipantMe): boolean {
-  if (me.study.status === 'closed') {
-    return true;
-  }
+type StudyDetailModel = {
+  studyId: string;
+  title: string;
+  description: string | null;
+  team: TeamMemberLike[];
+  startsOn: string | null;
+  endsOn: string | null;
+  timezone: string | null;
+  studyStatus: string | null;
+  status: ParticipantStatus;
+  erasureDueAt: string | null;
+  erasureRequestedAt: string | null;
+};
 
-  if (!me.study.ends_on) {
-    return false;
-  }
+function detailFromMe(me: ParticipantMe): StudyDetailModel {
+  return {
+    studyId: me.study.id,
+    title: me.study.title,
+    description: me.study.description,
+    team: me.study.team,
+    startsOn: me.study.starts_on,
+    endsOn: me.study.ends_on,
+    timezone: me.study.timezone,
+    studyStatus: me.study.status,
+    status: me.status,
+    erasureDueAt: me.erasure_due_at,
+    erasureRequestedAt: me.erasure_requested_at,
+  };
+}
 
-  const end = new Date(`${me.study.ends_on}T23:59:59`);
-  return !Number.isNaN(end.getTime()) && end.getTime() < Date.now();
+function detailFromCache(
+  cached: Participation,
+  erasureDueAt: string | null,
+): StudyDetailModel {
+  return {
+    studyId: cached.studyId,
+    title: cached.title,
+    description: cached.description,
+    team: cached.team,
+    startsOn: cached.startsOn,
+    endsOn: cached.endsOn,
+    timezone: cached.timezone,
+    studyStatus: null,
+    status: erasureDueAt ? 'erasure_scheduled' : cached.status,
+    erasureDueAt,
+    erasureRequestedAt: null,
+  };
+}
+
+function statusPillsFor(detail: StudyDetailModel, ended: boolean): StatusView[] {
+  switch (detail.status) {
+    case 'pending_approval':
+      return [{ label: tm('studies.pending'), tone: 'now' }];
+    case 'withdrawn':
+      return [{ label: tm('studies.withdrawn'), tone: 'ended' }];
+    case 'removed':
+      return [{ label: tm('studies.removed'), tone: 'erasing' }];
+    case 'declined':
+      return [{ label: tm('studies.declined'), tone: 'ended' }];
+    case 'erasure_scheduled': {
+      const pills: StatusView[] = [];
+      if (ended) {
+        pills.push({ label: tm('studies.ended'), tone: 'ended' });
+      }
+      pills.push({
+        label: tm('studies.erasing', {
+          date: detail.erasureDueAt ? formatDate(detail.erasureDueAt) : '',
+        }),
+        tone: 'erasing',
+      });
+      return pills;
+    }
+    default:
+      return ended
+        ? [{ label: tm('studies.ended'), tone: 'ended' }]
+        : [{ label: tm('studies.active'), tone: 'active' }];
+  }
 }
 
 function rowModel(me: ParticipantMe): ParticipationInput {
@@ -86,6 +187,8 @@ function rowModel(me: ParticipantMe): ParticipationInput {
   };
 }
 
+type SheetKind = 'leave' | 'cancel_request' | 'remove_local' | null;
+
 export default function StudyDetailsRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
@@ -97,11 +200,13 @@ export default function StudyDetailsRoute() {
 }
 
 function StudyDetailsScreen({ id }: { id: string | undefined }) {
-  const [me, setMe] = useState<ParticipantMe | null>(null);
+  const [detail, setDetail] = useState<StudyDetailModel | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [sheet, setSheet] = useState<SheetKind>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -110,10 +215,24 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
       return;
     }
 
-    const deviceToken = await getDeviceToken(id).catch(() => null);
+    const [cached, cachedDue, deviceToken] = await Promise.all([
+      getParticipation(id).catch(() => null),
+      getErasureDue(id).catch(() => null),
+      getDeviceToken(id).catch(() => null),
+    ]);
+
+    if (cached) {
+      setDetail(detailFromCache(cached, cachedDue));
+      setLoading(false);
+    }
+
     setToken(deviceToken);
     if (!deviceToken) {
-      setError(tm('study.loadError'));
+      if (cached) {
+        setOffline(true);
+      } else {
+        setError(tm('study.loadError'));
+      }
       setLoading(false);
       return;
     }
@@ -123,18 +242,27 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
         '/api/v1/participation/me',
       );
       if (!data) {
-        setError(tm('study.loadError'));
+        if (cached) {
+          setOffline(true);
+        } else {
+          setError(tm('study.loadError'));
+        }
         return;
       }
 
-      setMe(data);
+      setDetail(detailFromMe(data));
+      setOffline(false);
       setError(null);
       await saveParticipation(rowModel(data)).catch(() => undefined);
       await setErasureDue(data.study.id, data.erasure_due_at).catch(
         () => undefined,
       );
     } catch {
-      setError(networkErrorMessage());
+      if (cached) {
+        setOffline(true);
+      } else {
+        setError(networkErrorMessage());
+      }
     } finally {
       setLoading(false);
     }
@@ -147,33 +275,104 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
   );
 
   const apply = async (next: ParticipantMe) => {
-    setMe(next);
+    setDetail(detailFromMe(next));
+    setOffline(false);
     await saveParticipation(rowModel(next)).catch(() => undefined);
     await setErasureDue(next.study.id, next.erasure_due_at).catch(
       () => undefined,
     );
   };
 
+  const openSheet = (kind: Exclude<SheetKind, null>) => {
+    setSheetError(null);
+    setSheet(kind);
+  };
+
+  const closeSheet = () => {
+    if (!busy) {
+      setSheet(null);
+      setSheetError(null);
+    }
+  };
+
   const leave = async () => {
     if (!token) {
+      setSheetError(tm('study.leaveError'));
       return;
     }
 
     setBusy(true);
-    setError(null);
+    setSheetError(null);
     try {
       const { data, error: apiError } = await deviceClient(token).POST(
         '/api/v1/participation/me/leave',
       );
       if (!data) {
-        setError(apiErrorMessage(apiError));
+        setSheetError(apiErrorMessage(apiError));
         return;
       }
 
       await apply(data);
-      setLeaving(false);
+      setSheet(null);
     } catch {
-      setError(tm('study.leaveError'));
+      setSheetError(tm('study.leaveError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelPendingRequest = async () => {
+    if (!token || !detail) {
+      setSheetError(tm('study.cancelRequestError'));
+      return;
+    }
+
+    // The API only allows /me/leave on active participations; pending_approval uses /me/erasure.
+    setBusy(true);
+    setSheetError(null);
+    try {
+      const { data, error: apiError } = await deviceClient(token).POST(
+        '/api/v1/participation/me/erasure',
+        { body: { confirmation: 'APAGAR' } },
+      );
+      if (!data) {
+        setSheetError(apiErrorMessage(apiError));
+        return;
+      }
+
+      await apply(data);
+      await clearStudyQueue(data.study.id).catch(() => undefined);
+      setSheet(null);
+      router.replace({
+        pathname: '/erase/scheduled',
+        params: {
+          scope: 'study',
+          studyId: data.study.id,
+          study: data.study.title,
+          due: data.erasure_due_at ?? '',
+          requested: data.erasure_requested_at ?? '',
+        },
+      });
+    } catch {
+      setSheetError(tm('study.cancelRequestError'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeFromPhone = async () => {
+    if (!detail) {
+      return;
+    }
+
+    setBusy(true);
+    setSheetError(null);
+    try {
+      await deleteParticipationLocal(detail.studyId);
+      setSheet(null);
+      router.replace('/(tabs)/studies');
+    } catch {
+      setSheetError(tm('study.loadError'));
     } finally {
       setBusy(false);
     }
@@ -213,7 +412,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     );
   }
 
-  if (!me) {
+  if (!detail) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
         <StatusBar style="dark" />
@@ -228,15 +427,15 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     );
   }
 
-  const status = statusView(me);
-  const ended = isEnded(me);
-  const canLeave =
-    (me.status === 'active' || me.status === 'pending_approval') && !ended;
-  const canReturn = me.status === 'withdrawn' && !ended;
-  const erasureAllowed =
-    me.status !== 'declined' &&
-    me.status !== 'pending_approval' &&
-    me.status !== 'erasure_scheduled';
+  const ended = isStudyEnded({
+    studyStatus: detail.studyStatus,
+    endsOn: detail.endsOn,
+    timezone: detail.timezone,
+  });
+  const pills = statusPillsFor(detail, ended);
+  const actions = actionsFor(detail.status, ended);
+  const sectionActions = actions.filter((action) => action !== 'remove_local');
+  const canRemoveLocal = actions.includes('remove_local');
 
   return (
     <Screen contentStyle={styles.content} edges={['top']}>
@@ -247,26 +446,41 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
         <Text style={styles.title}>{tm('study.title')}</Text>
       </View>
 
+      {offline ? (
+        <Note
+          body={tm('study.offline')}
+          icon="cloud-offline-outline"
+          tone="warning"
+        />
+      ) : null}
+
       <View style={styles.card}>
         <View style={styles.studyTop}>
-          <Text style={styles.studyName}>{me.study.title}</Text>
-          <StatusPill label={status.label} tone={status.tone} />
+          <Text style={styles.studyName}>{detail.title}</Text>
+          <View style={styles.pills}>
+            {pills.map((pill) => (
+              <StatusPill key={pill.label} label={pill.label} tone={pill.tone} />
+            ))}
+          </View>
         </View>
-        {me.study.description ? (
-          <Text style={styles.body}>{me.study.description}</Text>
+        {detail.description ? (
+          <Text style={styles.body}>{detail.description}</Text>
         ) : null}
         <Text style={styles.period}>
-          {formatPeriod(me.study.starts_on, me.study.ends_on)}
+          {formatPeriod(detail.startsOn, detail.endsOn)}
         </Text>
-        {me.status === 'pending_approval' ? (
+        {detail.status === 'pending_approval' ? (
           <Text style={styles.body}>{tm('study.pendingBody')}</Text>
         ) : null}
       </View>
 
       <View style={styles.teamCard}>
         <Text style={styles.sectionLabel}>{tm('study.team')}</Text>
-        {teamMembers(me.study.team).map((member, index) => (
-          <View key={`${member.email ?? member.name ?? index}`} style={styles.teamMember}>
+        {teamMembers(detail.team).map((member, index) => (
+          <View
+            key={`${member.email ?? member.name ?? index}`}
+            style={styles.teamMember}
+          >
             <Text style={styles.teamValue}>{member.name || member.email}</Text>
             {member.name && member.email ? (
               <Text style={styles.teamEmail}>{member.email}</Text>
@@ -280,7 +494,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
         accessibilityRole="button"
         onPress={() =>
           router.push(
-            moreHref(`/study/consent?studyId=${encodeURIComponent(me.study.id)}`),
+            moreHref(`/study/consent?studyId=${encodeURIComponent(detail.studyId)}`),
           )
         }
         style={({ pressed }) => [styles.consentRow, pressed && styles.pressed]}
@@ -298,122 +512,183 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
         />
       </Pressable>
 
-      <View style={styles.leaveSection}>
-        <Text style={styles.sectionLabel}>{tm('study.leaveOrErase')}</Text>
-        <View style={styles.actionsCard}>
-          {canReturn ? (
-            <SettingsRow
-              divider={erasureAllowed}
-              icon="return-down-back-outline"
-              onPress={() => {
-                void returnToStudy();
-              }}
-              subtitle={
-                busy ? tm('study.returning') : tm('study.returnBody')
+      {sectionActions.length > 0 ? (
+        <View style={styles.leaveSection}>
+          <Text style={styles.sectionLabel}>{tm('study.leaveOrErase')}</Text>
+          <View style={styles.actionsCard}>
+            {sectionActions.map((action, index) => {
+              const divider = index < sectionActions.length - 1;
+              switch (action) {
+                case 'return':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      divider={divider}
+                      icon="return-down-back-outline"
+                      onPress={() => {
+                        void returnToStudy();
+                      }}
+                      subtitle={
+                        busy ? tm('study.returning') : tm('study.returnBody')
+                      }
+                      title={tm('study.return')}
+                    />
+                  );
+                case 'leave':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      divider={divider}
+                      icon="log-out-outline"
+                      onPress={() => openSheet('leave')}
+                      subtitle={tm('study.leaveBody')}
+                      title={tm('study.leave')}
+                    />
+                  );
+                case 'cancel_request':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      divider={divider}
+                      icon="close-circle-outline"
+                      onPress={() => openSheet('cancel_request')}
+                      subtitle={tm('study.cancelRequestBody')}
+                      title={tm('study.cancelRequest')}
+                    />
+                  );
+                case 'open_removed':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      divider={divider}
+                      icon="person-remove-outline"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/study/removed',
+                          params: { id: detail.studyId },
+                        })
+                      }
+                      subtitle={tm('study.openRemovedBody')}
+                      title={tm('study.openRemoved')}
+                    />
+                  );
+                case 'open_erasure':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      divider={divider}
+                      icon="refresh-outline"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/erase/scheduled',
+                          params: {
+                            scope: 'study',
+                            studyId: detail.studyId,
+                            study: detail.title,
+                            due: detail.erasureDueAt ?? '',
+                            requested: detail.erasureRequestedAt ?? '',
+                          },
+                        })
+                      }
+                      subtitle={tm('study.cancelErasureBody')}
+                      title={tm('study.cancelErasure')}
+                    />
+                  );
+                case 'erase':
+                  return (
+                    <SettingsRow
+                      key={action}
+                      danger
+                      divider={divider}
+                      icon="trash-outline"
+                      onPress={() =>
+                        router.push(moreHref(`/erase/${detail.studyId}`))
+                      }
+                      subtitle={tm('study.eraseBody')}
+                      title={tm('study.erase')}
+                    />
+                  );
+                default:
+                  return null;
               }
-              title={tm('study.return')}
-            />
-          ) : null}
-
-          {canLeave ? (
-            <SettingsRow
-              divider={erasureAllowed}
-              icon="log-out-outline"
-              onPress={() => setLeaving(true)}
-              subtitle={tm('study.leaveBody')}
-              title={tm('study.leave')}
-            />
-          ) : null}
-
-          {me.status === 'erasure_scheduled' ? (
-            <SettingsRow
-              icon="refresh-outline"
-              onPress={() =>
-                router.push({
-                  pathname: '/erase/scheduled',
-                  params: {
-                    scope: 'study',
-                    studyId: me.study.id,
-                    study: me.study.title,
-                    due: me.erasure_due_at ?? '',
-                    requested: me.erasure_requested_at ?? '',
-                  },
-                })
-              }
-              subtitle={tm('study.cancelErasureBody')}
-              title={tm('study.cancelErasure')}
-            />
-          ) : null}
-
-          {erasureAllowed ? (
-            <SettingsRow
-              danger
-              icon="trash-outline"
-              onPress={() => router.push(moreHref(`/erase/${me.study.id}`))}
-              subtitle={tm('study.eraseBody')}
-              title={tm('study.erase')}
-            />
-          ) : null}
+            })}
+          </View>
         </View>
-      </View>
+      ) : null}
+
+      {canRemoveLocal ? (
+        <View style={styles.card}>
+          <Text style={styles.body}>{tm('study.removeLocalBody')}</Text>
+          <Button
+            label={tm('study.removeLocal')}
+            onPress={() => openSheet('remove_local')}
+            variant="secondary"
+          />
+        </View>
+      ) : null}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       <Text style={styles.version}>{tm('settings.version')}</Text>
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setLeaving(false)}
-        transparent
-        visible={leaving}
+      <ConfirmSheet
+        body={tm('study.leaveConfirmBody')}
+        cancelLabel={tm('common.cancel')}
+        confirmLabel={busy ? tm('study.leaving') : tm('study.leaveConfirm')}
+        disabled={busy}
+        error={sheetError}
+        onCancel={closeSheet}
+        onConfirm={() => {
+          void leave();
+        }}
+        title={tm('study.leaveTitle')}
+        tone="danger"
+        visible={sheet === 'leave'}
       >
-        <View style={styles.overlay}>
-          <Pressable
-            accessibilityLabel={tm('common.cancel')}
-            accessibilityRole="button"
-            onPress={() => setLeaving(false)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View accessibilityViewIsModal style={styles.dialog}>
-            <Text style={styles.dialogTitle}>{tm('study.leaveTitle')}</Text>
-            <Bullets
-              items={[
-                tm('study.leaveB1'),
-                tm('study.leaveB2'),
-                tm('study.leaveB3'),
-              ]}
-            />
-            <View style={styles.dialogActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
-                onPress={() => {
-                  void leave();
-                }}
-                style={({ pressed }) => [
-                  styles.leaveButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.leaveLabel}>
-                  {busy ? tm('study.leaving') : tm('study.leaveConfirm')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setLeaving(false)}
-                style={({ pressed }) => [
-                  styles.cancelButton,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.cancelLabel}>{tm('common.cancel')}</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        <Bullets
+          items={[
+            tm('study.leaveB1'),
+            tm('study.leaveB2'),
+            tm('study.leaveB3'),
+          ]}
+        />
+      </ConfirmSheet>
+
+      <ConfirmSheet
+        body={tm('study.cancelRequestConfirmBody')}
+        cancelLabel={tm('common.cancel')}
+        confirmLabel={
+          busy
+            ? tm('study.cancellingRequest')
+            : tm('study.cancelRequestConfirm')
+        }
+        disabled={busy}
+        error={sheetError}
+        onCancel={closeSheet}
+        onConfirm={() => {
+          void cancelPendingRequest();
+        }}
+        title={tm('study.cancelRequestTitle')}
+        tone="danger"
+        visible={sheet === 'cancel_request'}
+      />
+
+      <ConfirmSheet
+        body={tm('study.removeLocalConfirmBody')}
+        cancelLabel={tm('common.cancel')}
+        confirmLabel={
+          busy ? tm('study.removingLocal') : tm('study.removeLocalConfirm')
+        }
+        disabled={busy}
+        error={sheetError}
+        onCancel={closeSheet}
+        onConfirm={() => {
+          void removeFromPhone();
+        }}
+        title={tm('study.removeLocalTitle')}
+        tone="dark"
+        visible={sheet === 'remove_local'}
+      />
     </Screen>
   );
 }
@@ -472,6 +747,12 @@ const styles = StyleSheet.create({
     fontSize: 20,
     lineHeight: 26,
     color: colors.text,
+  },
+  pills: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 6,
   },
   period: {
     fontFamily: fonts.regular,
@@ -558,56 +839,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
     color: colors.textMuted,
-  },
-  overlay: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xl,
-    backgroundColor: colors.overlay,
-  },
-  dialog: {
-    gap: spacing.md,
-    borderRadius: radii.card,
-    padding: spacing.xl,
-    backgroundColor: colors.surface,
-  },
-  dialogTitle: {
-    fontFamily: fonts.extrabold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: colors.text,
-  },
-  dialogActions: {
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  leaveButton: {
-    minHeight: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.lg,
-    backgroundColor: '#9B1C1C',
-  },
-  leaveLabel: {
-    fontFamily: fonts.extrabold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: colors.white,
-  },
-  cancelButton: {
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  cancelLabel: {
-    fontFamily: fonts.extrabold,
-    fontSize: 16,
-    lineHeight: 22,
-    color: colors.text,
   },
   pressed: {
     opacity: 0.8,
