@@ -235,6 +235,7 @@ const kindIcons: Record<Exclude<TimelineKind, 'request'>, ComponentType<IconProp
   text: TextIcon,
   scale: ScaleIcon,
   choice: ChoiceIcon,
+  drawing: PhotoIcon,
 }
 
 export function ChoiceIcon(props: IconProps) {

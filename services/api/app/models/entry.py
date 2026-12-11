@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -23,6 +24,15 @@ from app.models.enums import EntryType, MediaStatus, entry_type, media_status
 class Entry(Base):
     __tablename__ = "entry"
     __table_args__ = (
+        CheckConstraint(
+            "route IS NULL OR "
+            "(jsonb_typeof(route) = 'array' AND jsonb_array_length(route) <= 2000)",
+            name="route_valid",
+        ),
+        CheckConstraint(
+            "weather IS NULL OR jsonb_typeof(weather) = 'object'",
+            name="weather_valid",
+        ),
         CheckConstraint(
             "scale_shown IS NULL OR NOT scale_shown ? 'scale_type' OR "
             "scale_shown->>'scale_type' IN ('numbers', 'faces', 'text', 'slider')",
@@ -52,6 +62,10 @@ class Entry(Base):
     choice: Mapped[str | None] = mapped_column(Text)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
+    route: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
+    weather: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    from_gallery: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EntryTag(Base):

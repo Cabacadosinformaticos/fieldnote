@@ -4,10 +4,12 @@ from app.models.account import (
     AccountParticipation,
     ParticipantAccount,
 )
+from app.models.activity_template import ActivityTemplate
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.entry import Entry, EntryTag, MediaObject
 from app.models.erasure import ErasureFileDeletion, ErasureRequest
+from app.models.field_note import FieldNote, FieldNoteMedia
 from app.models.outbox import OutboxEvent
 from app.models.participant import (
     Availability,
@@ -28,6 +30,7 @@ __all__ = [
     "AccountEmailCode",
     "AccountParticipation",
     "Activity",
+    "ActivityTemplate",
     "AuditLog",
     "Availability",
     "Base",
@@ -36,6 +39,8 @@ __all__ = [
     "EntryTag",
     "ErasureFileDeletion",
     "ErasureRequest",
+    "FieldNote",
+    "FieldNoteMedia",
     "InviteAttempt",
     "InviteCode",
     "LeaderLease",

@@ -52,6 +52,7 @@ const entryTypeKeys: Record<EntryType, StudiesKey> = {
   audio: 'overview.entryType.audio',
   scale: 'overview.entryType.scale',
   choice: 'overview.entryType.choice',
+  drawing: 'overview.entryType.photo',
 }
 
 const typeNameKeys: Record<EntryType, StudiesKey> = {
@@ -61,6 +62,7 @@ const typeNameKeys: Record<EntryType, StudiesKey> = {
   audio: 'overview.type.audio',
   scale: 'overview.type.scale',
   choice: 'overview.type.choice',
+  drawing: 'overview.type.photo',
 }
 
 const typeColors: Record<EntryType, string> = {
@@ -70,6 +72,7 @@ const typeColors: Record<EntryType, string> = {
   video: '#9A5700',
   scale: '#8A93A8',
   choice: '#4A72EC',
+  drawing: '#1E3FB0',
 }
 
 const entryTypeOrder: EntryType[] = ['photo', 'text', 'audio', 'video', 'scale', 'choice']

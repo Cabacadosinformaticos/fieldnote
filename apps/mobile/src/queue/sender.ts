@@ -212,6 +212,8 @@ async function sendEntry(
         choice: entry.payload.choice,
         content_sha256: entry.contentSha256,
         entry_type: entry.payload.entryType,
+        // nothing picks from the gallery yet; the gallery lot sends the real flag
+        from_gallery: false,
         id: entry.id,
         latitude: entry.payload.latitude ?? null,
         longitude: entry.payload.longitude ?? null,

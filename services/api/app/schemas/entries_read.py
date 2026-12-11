@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.models.enums import EntryType, MediaStatus, PromptStatus
+from app.schemas.entry_context import RoutePoint, Weather
 
 
 class TagOut(BaseModel):
@@ -45,6 +46,11 @@ class EntryOut(BaseModel):
     choice: str | None
     latitude: float | None
     longitude: float | None
+    weather: Weather | None = None
+    from_gallery: bool = False
+    captured_at: datetime | None = None
+    route_point_count: int | None = None
+    route: list[RoutePoint] | None = None
     recorded_at: datetime
     received_at: datetime
     tags: list[TagOut] = Field(default_factory=list)

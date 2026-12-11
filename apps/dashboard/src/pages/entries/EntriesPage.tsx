@@ -83,6 +83,7 @@ const kindCountKeys: Record<EntryType, EntriesKey> = {
   video: 'count.video',
   scale: 'count.scale',
   choice: 'count.choice',
+  drawing: 'count.drawing',
 }
 
 export default function EntriesPage() {

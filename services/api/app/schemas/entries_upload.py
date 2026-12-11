@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.models.enums import EntryType
+from app.schemas.entry_context import RouteIn, Weather
 
 SHA256_PATTERN = r"^[0-9a-fA-F]{64}$"
 
@@ -40,6 +41,11 @@ class EntrySubmitRequest(BaseModel):
     media_object_ids: list[uuid.UUID] = Field(default_factory=list)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    # Accepted and ignored for now; storing and checking them comes next.
+    route: RouteIn | None = None
+    weather: Weather | None = None
+    from_gallery: bool = False
+    captured_at: AwareDatetime | None = None
 
 
 class EntrySubmitResponse(BaseModel):

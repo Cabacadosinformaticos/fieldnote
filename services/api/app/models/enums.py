@@ -87,6 +87,7 @@ class EntryType(StrEnum):
     AUDIO = "audio"
     SCALE = "scale"
     CHOICE = "choice"
+    DRAWING = "drawing"
 
 
 class MediaStatus(StrEnum):

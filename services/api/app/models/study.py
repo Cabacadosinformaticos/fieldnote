@@ -77,7 +77,8 @@ class Activity(Base):
     __table_args__ = (
         CheckConstraint(
             "cardinality(entry_types) >= 1 AND "
-            "entry_types <@ ARRAY['text', 'photo', 'video', 'audio', 'scale', 'choice']::text[]",
+            "entry_types <@ "
+            "ARRAY['text', 'photo', 'video', 'audio', 'scale', 'choice', 'drawing']::text[]",
             name="entry_types_valid",
         ),
         CheckConstraint(
@@ -100,6 +101,7 @@ class Activity(Base):
     window_end: Mapped[time] = mapped_column(Time)
     min_gap_minutes: Mapped[int] = mapped_column(Integer)
     capture_location: Mapped[bool] = mapped_column(Boolean, server_default=sa_text("false"))
+    track_route: Mapped[bool] = mapped_column(Boolean, server_default=sa_text("false"))
     allow_free_entries: Mapped[bool] = mapped_column(Boolean, server_default=sa_text("false"))
     max_free_entries_per_day: Mapped[int | None] = mapped_column(Integer)
     expected_minutes: Mapped[int] = mapped_column(Integer)

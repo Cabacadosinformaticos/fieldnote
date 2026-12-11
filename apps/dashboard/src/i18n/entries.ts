@@ -7,6 +7,7 @@ const pt = {
   'kind.text': 'Texto',
   'kind.scale': 'Escala',
   'kind.choice': 'Escolha',
+  'kind.drawing': 'Desenho',
   'kind.request': 'Pedido sem resposta',
   'count.photo': 'Fotos',
   'count.video': 'Vídeo',
@@ -14,6 +15,7 @@ const pt = {
   'count.text': 'Texto',
   'count.scale': 'Escala',
   'count.choice': 'Escolhas',
+  'count.drawing': 'Desenhos',
 
   'status.ready': 'Pronto',
   'status.processing': 'Em processamento',

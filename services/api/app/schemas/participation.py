@@ -206,6 +206,7 @@ class OpenPromptOut(BaseModel):
     options: dict[str, object] | None
     expected_minutes: int
     capture_location: bool
+    track_route: bool = False
     status: PromptStatus
     scheduled_at: datetime | None
     sent_at: datetime | None
@@ -244,6 +245,7 @@ class FreeEntryActivityOut(BaseModel):
     entry_types: list[str]
     options: dict[str, object] | None
     capture_location: bool
+    track_route: bool = False
     allow_free_entries: bool
     max_free_entries_per_day: int | None
     free_entries_used_today: int

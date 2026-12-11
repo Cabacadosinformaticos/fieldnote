@@ -16,6 +16,7 @@ export const entryKindMeta: Record<
   audio: { labelKey: 'kind.audio', color: '#0E7C66', tint: '#E3F4EC' },
   scale: { labelKey: 'kind.scale', color: '#B96A00', tint: '#FFF3D6' },
   choice: { labelKey: 'kind.choice', color: '#6B3FA0', tint: '#F1EAFB' },
+  drawing: { labelKey: 'kind.drawing', color: '#8B5CF6', tint: '#F1EAFE' },
 }
 
 export const entryStatusMeta: Record<EntryStatus, { labelKey: EntriesKey; tone: string }> = {

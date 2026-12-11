@@ -82,6 +82,7 @@ def test_create_an_activity_with_an_entry_type_list_and_no_scale(
     assert body["window_start"] == "09:00:00"
     assert body["min_gap_minutes"] == 60
     assert body["expected_minutes"] == 5
+    assert body["track_route"] is False
 
     activity = session.get(Activity, uuid.UUID(body["id"]))
     assert activity is not None

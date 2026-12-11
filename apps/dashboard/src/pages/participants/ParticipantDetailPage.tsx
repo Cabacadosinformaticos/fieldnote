@@ -52,6 +52,7 @@ const entryKindKeys: Record<EntryType, ParticipantsKey> = {
   video: 'entryKind.video',
   scale: 'entryKind.scale',
   choice: 'entryKind.choice',
+  drawing: 'entryKind.photo',
 }
 
 function todayInput(): string {

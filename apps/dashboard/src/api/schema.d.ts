@@ -354,9 +354,7 @@ export interface paths {
          * Erase Participant
          * @description FR-44 and UC17: erase one participant from the live system, immediately.
          *
-         *     The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in
-         *     account with the same helper as the sign-in. A wrong code erases nothing and leaves
-         *     an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
+         *     The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in account with the same helper as the sign-in. A wrong code erases nothing and leaves an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
          */
         post: operations["erase_participant_api_v1_admin_participants__participant_id__erasure_post"];
         delete?: never;
@@ -1909,6 +1907,11 @@ export interface components {
             /** Title */
             title: string;
             /**
+             * Track Route
+             * @default false
+             */
+            track_route: boolean;
+            /**
              * Window End
              * Format: time
              */
@@ -1968,6 +1971,8 @@ export interface components {
             study_id: string;
             /** Title */
             title: string;
+            /** Track Route */
+            track_route: boolean;
             /**
              * Window End
              * Format: time
@@ -2000,6 +2005,8 @@ export interface components {
             prompts_per_day?: number | null;
             /** Title */
             title?: string | null;
+            /** Track Route */
+            track_route?: boolean | null;
             /** Window End */
             window_end?: string | null;
             /** Window Start */
@@ -2414,9 +2421,16 @@ export interface components {
             activity_title: string | null;
             /** Body */
             body: string | null;
+            /** Captured At */
+            captured_at?: string | null;
             /** Choice */
             choice: string | null;
             entry_type: components["schemas"]["EntryType"];
+            /**
+             * From Gallery
+             * @default false
+             */
+            from_gallery: boolean;
             /**
              * Id
              * Format: uuid
@@ -2459,6 +2473,10 @@ export interface components {
              * Format: date-time
              */
             recorded_at: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
+            /** Route Point Count */
+            route_point_count?: number | null;
             /** Scale Shown */
             scale_shown: {
                 [key: string]: unknown;
@@ -2467,6 +2485,7 @@ export interface components {
             tags?: components["schemas"]["TagOut"][];
             /** Value */
             value: number | null;
+            weather?: components["schemas"]["Weather"] | null;
         };
         /** EntrySubmitRequest */
         EntrySubmitRequest: {
@@ -2477,11 +2496,18 @@ export interface components {
             activity_id: string;
             /** Body */
             body?: string | null;
+            /** Captured At */
+            captured_at?: string | null;
             /** Choice */
             choice?: string | null;
             /** Content Sha256 */
             content_sha256: string;
             entry_type: components["schemas"]["EntryType"];
+            /**
+             * From Gallery
+             * @default false
+             */
+            from_gallery: boolean;
             /**
              * Id
              * Format: uuid
@@ -2500,12 +2526,15 @@ export interface components {
              * Format: date-time
              */
             recorded_at: string;
+            /** Route */
+            route?: components["schemas"]["RoutePoint"][] | null;
             /** Scale Shown */
             scale_shown?: {
                 [key: string]: unknown;
             } | null;
             /** Value */
             value?: number | null;
+            weather?: components["schemas"]["Weather"] | null;
         };
         /** EntrySubmitResponse */
         EntrySubmitResponse: {
@@ -2541,7 +2570,7 @@ export interface components {
          * EntryType
          * @enum {string}
          */
-        EntryType: "text" | "photo" | "video" | "audio" | "scale" | "choice";
+        EntryType: "text" | "photo" | "video" | "audio" | "scale" | "choice" | "drawing";
         /** ErasureConfirmRequest */
         ErasureConfirmRequest: {
             /** Totp Code */
@@ -2801,6 +2830,11 @@ export interface components {
             } | null;
             /** Title */
             title: string;
+            /**
+             * Track Route
+             * @default false
+             */
+            track_route: boolean;
         };
         /**
          * Gender
@@ -2996,6 +3030,11 @@ export interface components {
             status: components["schemas"]["PromptStatus"];
             /** Title */
             title: string;
+            /**
+             * Track Route
+             * @default false
+             */
+            track_route: boolean;
         };
         /** OpenPromptsOut */
         OpenPromptsOut: {
@@ -3832,6 +3871,20 @@ export interface components {
             /** Pool Credential */
             pool_credential?: string | null;
         };
+        /** RoutePoint */
+        RoutePoint: {
+            /** Acc */
+            acc: number | null;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /**
+             * T
+             * Format: date-time
+             */
+            t: string;
+        };
         /**
          * ScheduleStyle
          * @enum {string}
@@ -4496,6 +4549,27 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Weather */
+        Weather: {
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /** Precipitation Mm */
+            precipitation_mm: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "open-meteo";
+            /** Temperature C */
+            temperature_c: number;
+            /** Weather Code */
+            weather_code: number;
+            /** Wind Kmh */
+            wind_kmh: number;
         };
         /** AccountOut */
         app__schemas__account__AccountOut: {

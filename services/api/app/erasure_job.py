@@ -84,7 +84,8 @@ def _audit_missing_requests(session: Session, now: datetime) -> int:
 
     A restore from a backup made during the seven days leaves no participant row for a pending
     erasure (NFR-13), so the job has nothing to delete and only records that the erasure is done
-    (UC20, 5c). A transaction advisory lock serializes replicas without requiring UPDATE on audit_log.
+    (UC20, 5c). A transaction advisory lock serializes replicas without needing UPDATE on
+    audit_log.
     A participant whose files are still pending is skipped: its ``participant_erased`` row is
     written when the files are actually gone.
     """

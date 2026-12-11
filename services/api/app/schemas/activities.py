@@ -108,6 +108,7 @@ class ActivityCreate(BaseModel):
     window_end: time
     min_gap_minutes: int = Field(ge=0)
     capture_location: bool = False
+    track_route: bool = False
     allow_free_entries: bool = False
     max_free_entries_per_day: int | None = Field(default=None, ge=1)
     expected_minutes: int = Field(ge=1)
@@ -149,6 +150,7 @@ class ActivityUpdate(BaseModel):
     window_end: time | None = None
     min_gap_minutes: int | None = None
     capture_location: bool | None = None
+    track_route: bool | None = None
     allow_free_entries: bool | None = None
     max_free_entries_per_day: int | None = None
     expected_minutes: int | None = None
@@ -168,6 +170,7 @@ class ActivityOut(BaseModel):
     window_end: time
     min_gap_minutes: int
     capture_location: bool
+    track_route: bool
     allow_free_entries: bool
     max_free_entries_per_day: int | None
     expected_minutes: int

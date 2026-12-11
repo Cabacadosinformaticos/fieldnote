@@ -430,6 +430,11 @@
             "title": "Title",
             "type": "string"
           },
+          "track_route": {
+            "default": false,
+            "title": "Track Route",
+            "type": "boolean"
+          },
           "window_end": {
             "format": "time",
             "title": "Window End",
@@ -611,6 +616,10 @@
             "title": "Title",
             "type": "string"
           },
+          "track_route": {
+            "title": "Track Route",
+            "type": "boolean"
+          },
           "window_end": {
             "format": "time",
             "title": "Window End",
@@ -634,6 +643,7 @@
           "window_end",
           "min_gap_minutes",
           "capture_location",
+          "track_route",
           "allow_free_entries",
           "max_free_entries_per_day",
           "expected_minutes"
@@ -754,6 +764,17 @@
               }
             ],
             "title": "Title"
+          },
+          "track_route": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Route"
           },
           "window_end": {
             "anyOf": [
@@ -2043,6 +2064,18 @@
             ],
             "title": "Body"
           },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "choice": {
             "anyOf": [
               {
@@ -2056,6 +2089,11 @@
           },
           "entry_type": {
             "$ref": "#/components/schemas/EntryType"
+          },
+          "from_gallery": {
+            "default": false,
+            "title": "From Gallery",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -2200,6 +2238,31 @@
             "title": "Recorded At",
             "type": "string"
           },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "route_point_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Point Count"
+          },
           "scale_shown": {
             "anyOf": [
               {
@@ -2229,6 +2292,16 @@
               }
             ],
             "title": "Value"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2270,6 +2343,18 @@
             ],
             "title": "Body"
           },
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "choice": {
             "anyOf": [
               {
@@ -2289,6 +2374,11 @@
           },
           "entry_type": {
             "$ref": "#/components/schemas/EntryType"
+          },
+          "from_gallery": {
+            "default": false,
+            "title": "From Gallery",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -2346,6 +2436,22 @@
             "title": "Recorded At",
             "type": "string"
           },
+          "route": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RoutePoint"
+                },
+                "maxItems": 2000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
           "scale_shown": {
             "anyOf": [
               {
@@ -2368,6 +2474,16 @@
               }
             ],
             "title": "Value"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Weather"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2447,7 +2563,8 @@
           "video",
           "audio",
           "scale",
-          "choice"
+          "choice",
+          "drawing"
         ],
         "title": "EntryType",
         "type": "string"
@@ -3095,6 +3212,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "track_route": {
+            "default": false,
+            "title": "Track Route",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3621,6 +3743,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "track_route": {
+            "default": false,
+            "title": "Track Route",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6069,6 +6196,48 @@
         "title": "RecoverySignInRequest",
         "type": "object"
       },
+      "RoutePoint": {
+        "properties": {
+          "acc": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acc"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "t": {
+            "format": "date-time",
+            "title": "T",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "t",
+          "acc"
+        ],
+        "title": "RoutePoint",
+        "type": "object"
+      },
       "ScheduleStyle": {
         "enum": [
           "fixed",
@@ -8013,6 +8182,55 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "Weather": {
+        "additionalProperties": false,
+        "properties": {
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "precipitation_mm": {
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Precipitation Mm",
+            "type": "number"
+          },
+          "source": {
+            "const": "open-meteo",
+            "title": "Source",
+            "type": "string"
+          },
+          "temperature_c": {
+            "maximum": 70.0,
+            "minimum": -90.0,
+            "title": "Temperature C",
+            "type": "number"
+          },
+          "weather_code": {
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Weather Code",
+            "type": "integer"
+          },
+          "wind_kmh": {
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Wind Kmh",
+            "type": "number"
+          }
+        },
+        "required": [
+          "temperature_c",
+          "precipitation_mm",
+          "wind_kmh",
+          "weather_code",
+          "source",
+          "fetched_at"
+        ],
+        "title": "Weather",
+        "type": "object"
+      },
       "app__schemas__account__AccountOut": {
         "properties": {
           "confirmed": {
@@ -9231,7 +9449,7 @@
     },
     "/api/v1/admin/participants/{participant_id}/erasure": {
       "post": {
-        "description": "FR-44 and UC17: erase one participant from the live system, immediately.\n\nThe administrator confirms with a fresh TOTP code, verified against the secret of the signed-in\naccount with the same helper as the sign-in. A wrong code erases nothing and leaves\nan ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).",
+        "description": "FR-44 and UC17: erase one participant from the live system, immediately.\n\nThe administrator confirms with a fresh TOTP code, verified against the secret of the signed-in account with the same helper as the sign-in. A wrong code erases nothing and leaves an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).",
         "operationId": "erase_participant_api_v1_admin_participants__participant_id__erasure_post",
         "parameters": [
           {

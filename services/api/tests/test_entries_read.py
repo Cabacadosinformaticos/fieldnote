@@ -159,6 +159,7 @@ def test_list_entries_filters_and_cursor_pagination(
         "audio": 0,
         "scale": 1,
         "choice": 0,
+        "drawing": 0,
     }
 
     second_page = client.get(
@@ -192,6 +193,7 @@ def test_list_entries_filters_and_cursor_pagination(
         "audio": 0,
         "scale": 1,
         "choice": 0,
+        "drawing": 0,
     }
     assert by_participant.json()["type_totals"] == {
         "text": 1,
@@ -200,6 +202,7 @@ def test_list_entries_filters_and_cursor_pagination(
         "audio": 0,
         "scale": 1,
         "choice": 0,
+        "drawing": 0,
     }
 
     by_tag = client.get(url, params={"tag_id": str(tag.id)}, headers=headers)

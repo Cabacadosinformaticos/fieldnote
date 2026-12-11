@@ -249,6 +249,7 @@ export function draftToBody(draft: ActivityDraft): ActivityCreate {
     window_end: apiTime(draft.windowEnd),
     min_gap_minutes: draft.minGapMinutes,
     capture_location: draft.locationRequested,
+    track_route: false,
     allow_free_entries: draft.freeEntriesEnabled,
     max_free_entries_per_day: draft.freeEntriesEnabled ? draft.freeEntriesPerDay : null,
     expected_minutes: draft.effortMinutes,
