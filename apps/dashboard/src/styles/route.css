@@ -1,0 +1,79 @@
+.rt-map {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-8);
+  color: var(--fn-color-text);
+}
+
+.rt-summary {
+  margin: 0;
+  color: var(--fn-color-text-soft);
+  font-size: var(--fn-text-13);
+  line-height: 20px;
+}
+
+.rt-svg {
+  width: 100%;
+  max-height: 280px;
+  color: var(--fn-color-primary-strong);
+  border: 1px solid var(--fn-color-border);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-bg);
+}
+
+.rt-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rt-start {
+  fill: var(--fn-color-success-text);
+  stroke: var(--fn-color-surface);
+  stroke-width: 2;
+}
+
+.rt-end {
+  fill: var(--fn-color-warning-text);
+  stroke: var(--fn-color-surface);
+  stroke-width: 2;
+}
+
+.rt-scale {
+  color: var(--fn-color-text);
+  font-size: 11px;
+}
+
+.rt-scale line {
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.rt-scale text {
+  fill: currentColor;
+  font-size: 11px;
+}
+
+.rt-points {
+  color: var(--fn-color-text-soft);
+  font-size: var(--fn-text-13);
+}
+
+.rt-points summary {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.rt-points ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-6);
+  margin: var(--fn-space-8) 0 0;
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}

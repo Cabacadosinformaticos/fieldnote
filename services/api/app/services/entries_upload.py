@@ -18,6 +18,7 @@ from app.errors import ApiError
 from app.models import Activity, Entry, MediaObject, Participant, Prompt, Study
 from app.models.enums import EntryType, MediaStatus, ParticipantStatus, PromptStatus
 from app.schemas.entries_upload import EntrySubmitRequest, MediaUploadRequest
+from app.schemas.entry_context import route_to_json
 from app.security.audit import record
 from app.services import outbox, storage
 
@@ -47,6 +48,7 @@ MIME_PREFIX_BY_ENTRY_TYPE = {
     EntryType.PHOTO: "image/",
     EntryType.AUDIO: "audio/",
     EntryType.VIDEO: "video/",
+    EntryType.DRAWING: "image/",
 }
 SCALE_TYPES = frozenset({"numbers", "faces", "text", "slider"})
 MAX_MEDIA_PER_ENTRY = 10
@@ -172,6 +174,11 @@ def submit_entry(
             choice=payload.choice,
             latitude=payload.latitude,
             longitude=payload.longitude,
+            **(
+                {"route": route_to_json(payload.route)}
+                if payload.route is not None
+                else {}
+            ),
         )
         .on_conflict_do_nothing(index_elements=[Entry.id])
         .returning(Entry.id, Entry.received_at)
@@ -308,6 +315,24 @@ def _validate_fields(payload: EntrySubmitRequest, activity: Activity) -> None:
         _validate_choice(payload, activity)
 
     _validate_location(payload, activity)
+    _validate_route(payload, activity)
+
+
+def _validate_route(payload: EntrySubmitRequest, activity: Activity) -> None:
+    if payload.route is None:
+        return
+    if not activity.track_route:
+        raise ApiError(422, "route_not_requested", "The activity does not request a route.")
+
+    recorded_at = payload.recorded_at
+    earliest = recorded_at - timedelta(hours=6)
+    latest = recorded_at + timedelta(minutes=2)
+    if any(point.t < earliest or point.t > latest for point in payload.route):
+        raise ApiError(
+            422,
+            "route_out_of_window",
+            "Route points must be within six hours before or two minutes after recording.",
+        )
 
 
 def _validate_scale(payload: EntrySubmitRequest, activity: Activity) -> None:
@@ -457,10 +482,26 @@ def _validate_media(
             raise ApiError(409, "media_object_attached", "A media object belongs to another entry.")
         if media.status == MediaStatus.FAILED:
             raise ApiError(409, "media_processing_failed", "The media file could not be processed.")
-        if expected_prefix is None or not media.mime_type.startswith(expected_prefix):
+        if expected_prefix is None or (
+            payload.entry_type != EntryType.DRAWING
+            and not media.mime_type.startswith(expected_prefix)
+        ):
             raise ApiError(
                 422, "media_type_mismatch", "A media file does not match the entry type."
             )
         if not storage.object_exists(media.object_key):
             raise ApiError(409, "media_not_uploaded", "The media file has not been uploaded.")
+
+    if payload.entry_type == EntryType.DRAWING:
+        mime_types = [by_id[media_id].mime_type.lower() for media_id in ids]
+        if (
+            len(mime_types) not in (1, 2)
+            or mime_types.count("image/png") != 1
+            or any(not mime_type.startswith("image/") for mime_type in mime_types)
+        ):
+            raise ApiError(
+                422,
+                "drawing_media_invalid",
+                "A drawing needs one PNG and may include one additional image.",
+            )
     return [by_id[media_id] for media_id in ids]

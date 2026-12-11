@@ -13,6 +13,7 @@ export const captureTypeLabelKeys: Record<CaptureType, DailyTranslationKey> = {
   audio: 'type.audio',
   scale: 'type.scale',
   choice: 'type.choice',
+  drawing: 'type.drawing',
 };
 
 export const captureTypeIcons: Record<CaptureType, IoniconName> = {
@@ -22,4 +23,5 @@ export const captureTypeIcons: Record<CaptureType, IoniconName> = {
   audio: 'mic-outline',
   scale: 'analytics-outline',
   choice: 'list-outline',
+  drawing: 'brush-outline',
 };

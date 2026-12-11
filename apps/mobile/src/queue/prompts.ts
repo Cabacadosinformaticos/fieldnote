@@ -42,6 +42,7 @@ type PromptSource = {
   options: Record<string, unknown> | null;
   expected_minutes: number;
   capture_location: boolean;
+  track_route?: boolean;
   scheduled_at: string | null;
   sent_at: string | null;
   closes_at: string;
@@ -120,13 +121,20 @@ function supportedCaptureTypes(
   return captureTypes.filter((type) => type !== 'scale' || scale !== null);
 }
 
-function warningsOf(captureTypes: CaptureType[], captureLocation: boolean): WarningId[] {
+function warningsOf(
+  captureTypes: CaptureType[],
+  captureLocation: boolean,
+  trackRoute: boolean,
+): WarningId[] {
   const warnings: WarningId[] = [];
 
   if (captureTypes.some((type) => type === 'photo' || type === 'video' || type === 'audio')) {
     warnings.push('privacy');
   }
   warnings.push(captureLocation ? 'locationOn' : 'locationOff');
+  if (trackRoute) {
+    warnings.push('routeOn');
+  }
 
   return warnings;
 }
@@ -148,9 +156,10 @@ export function activityFromPrompt(
     title: prompt.title,
     instructions: prompt.instructions?.trim() ?? '',
     captureTypes,
-    warnings: warningsOf(captureTypes, prompt.capture_location),
+    warnings: warningsOf(captureTypes, prompt.capture_location, prompt.track_route ?? false),
     expectedMinutes: prompt.expected_minutes,
     captureLocation: prompt.capture_location,
+    trackRoute: prompt.track_route ?? false,
     scale,
     choices,
     scheduledAt: prompt.scheduled_at,
@@ -167,6 +176,7 @@ type FreeEntrySource = {
   entry_types: string[];
   options: Record<string, unknown> | null;
   capture_location: boolean;
+  track_route?: boolean;
   max_free_entries_per_day: number | null;
   free_entries_used_today: number;
 };
@@ -186,8 +196,9 @@ export function activityFromFreeEntry(
     title: activity.title,
     instructions: activity.instructions?.trim() ?? '',
     captureTypes,
-    warnings: warningsOf(captureTypes, activity.capture_location),
+    warnings: warningsOf(captureTypes, activity.capture_location, activity.track_route ?? false),
     captureLocation: activity.capture_location,
+    trackRoute: activity.track_route ?? false,
     scale,
     choices,
     maxFreeEntriesPerDay: activity.max_free_entries_per_day,
@@ -207,6 +218,7 @@ export function promptActivityOf(free: FreeEntryActivity): PromptActivity {
     warnings: free.warnings,
     expectedMinutes: 0,
     captureLocation: free.captureLocation,
+    trackRoute: free.trackRoute ?? false,
     scale: free.scale,
     choices: free.choices,
     scheduledAt: null,

@@ -927,6 +927,8 @@ def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
         max_free_entries_per_day=2,
         options=scale,
     )
+    diary.track_route = True
+    session.commit()
     closed = _add_activity(session, study, title="Poster", allow_free_entries=False)
 
     today = datetime.now(LISBON)
@@ -947,6 +949,7 @@ def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
     assert row["entry_types"] == ["text", "scale"]
     assert row["options"] == scale
     assert row["capture_location"] is True
+    assert row["track_route"] is True
     assert row["allow_free_entries"] is True
     assert row["max_free_entries_per_day"] == 2
     assert row["free_entries_used_today"] == 1
@@ -1131,6 +1134,8 @@ def test_open_prompts_lists_only_todays_sent_prompts_of_this_participant(
     participant = _participant_with_token(session, make_participant, study, "prompt-token")
     other = make_participant(study, alias="P-02")
     activity = _add_activity(session, study)
+    activity.track_route = True
+    session.commit()
     today = datetime.now(LISBON).date()
 
     sent = _add_prompt(session, participant, activity, status=PromptStatus.SENT)
@@ -1157,6 +1162,7 @@ def test_open_prompts_lists_only_todays_sent_prompts_of_this_participant(
     assert prompt["entry_types"] == ["text", "photo"]
     assert prompt["expected_minutes"] == 5
     assert prompt["capture_location"] is True
+    assert prompt["track_route"] is True
     assert prompt["status"] == "sent"
     assert prompt["closes_at"]
 

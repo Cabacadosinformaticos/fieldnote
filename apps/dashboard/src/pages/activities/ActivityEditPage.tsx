@@ -462,6 +462,25 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                 </div>
                 <span className="ac-sub">{t('edit.locationHint')}</span>
               </div>
+
+              <div className="ac-field">
+                <span className="ac-label">{t('edit.route')}</span>
+                <div className="ac-switch-row">
+                  <Toggle
+                    checked={draft.trackRoute}
+                    onChange={(checked) => patch({ trackRoute: checked })}
+                    label={t('edit.routeToggle')}
+                  />
+                  <span className="ac-switch-label">{t('edit.routeToggle')}</span>
+                </div>
+                <span className="ac-sub">{t('edit.routeHint')}</span>
+                {draft.trackRoute ? (
+                  <p className="ac-info-box ac-route-consent">
+                    <InfoIcon width={16} height={16} />
+                    <span>{t('edit.routeConsentReminder')}</span>
+                  </p>
+                ) : null}
+              </div>
             </div>
           </section>
 

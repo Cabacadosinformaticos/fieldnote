@@ -1,6 +1,22 @@
-export type CaptureType = 'text' | 'photo' | 'video' | 'audio' | 'scale' | 'choice';
+export type CaptureType = 'text' | 'photo' | 'video' | 'audio' | 'scale' | 'choice' | 'drawing';
 export type ScaleType = 'numbers' | 'faces' | 'text' | 'slider';
-export type WarningId = 'privacy' | 'locationOn' | 'locationOff';
+export type WarningId = 'privacy' | 'locationOn' | 'locationOff' | 'routeOn';
+
+export type RoutePoint = {
+  lat: number;
+  lon: number;
+  t: string;
+  acc: number | null;
+};
+
+export type WeatherPayload = {
+  temperature_c: number;
+  precipitation_mm: number;
+  wind_kmh: number;
+  weather_code: number;
+  source: 'open-meteo';
+  fetched_at: string;
+};
 
 export type ScaleConfig = {
   type: ScaleType;
@@ -32,6 +48,7 @@ export type PromptActivity = {
   warnings: WarningId[];
   expectedMinutes: number;
   captureLocation: boolean;
+  trackRoute: boolean;
   scale: ScaleConfig | null;
   choices: string[] | null;
   scheduledAt: string | null;
@@ -50,6 +67,7 @@ export type FreeEntryActivity = {
   captureTypes: CaptureType[];
   warnings: WarningId[];
   captureLocation: boolean;
+  trackRoute: boolean;
   scale: ScaleConfig | null;
   choices: string[] | null;
   maxFreeEntriesPerDay: number | null;
@@ -67,6 +85,10 @@ export type EntryPayload = {
   choice: string | null;
   latitude: number | null;
   longitude: number | null;
+  route: RoutePoint[] | null;
+  weather: WeatherPayload | null;
+  fromGallery: boolean;
+  capturedAt: string | null;
 };
 
 export type MediaAttachment = {

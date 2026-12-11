@@ -84,6 +84,12 @@ const pt = {
   'edit.locationToggle': 'Pedir localização',
   'edit.locationHint':
     'O participante é avisado antes de gravar e a posição é guardada com o registo. Fica fora das exportações, a menos que escolha incluí-la.',
+  'edit.route': 'Percurso',
+  'edit.routeToggle': 'Gravar o percurso',
+  'edit.routeHint':
+    'Um ponto de 30 em 30 segundos enquanto o participante tem o ecrã do registo aberto, só com a localização ativada e nunca em segundo plano. Aparece no aviso de privacidade da aplicação.',
+  'edit.routeConsentReminder':
+    'Lembre-se de mencionar a recolha do percurso no texto de consentimento do estudo.',
   'edit.scale.section': 'Escala de resposta',
   'edit.scale.subtitle':
     'Não há uma escala ideal. Escolha o tipo e o número de pontos que melhor servem a pergunta e as pessoas do estudo.',

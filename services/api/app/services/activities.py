@@ -22,6 +22,7 @@ ACTIVITY_FIELDS = (
     "window_end",
     "min_gap_minutes",
     "capture_location",
+    "track_route",
     "allow_free_entries",
     "max_free_entries_per_day",
     "expected_minutes",
@@ -52,6 +53,7 @@ def _apply(activity: Activity, validated: ActivityCreate) -> None:
     activity.window_end = validated.window_end
     activity.min_gap_minutes = validated.min_gap_minutes
     activity.capture_location = validated.capture_location
+    activity.track_route = validated.track_route
     activity.allow_free_entries = validated.allow_free_entries
     activity.max_free_entries_per_day = validated.max_free_entries_per_day
     activity.expected_minutes = validated.expected_minutes

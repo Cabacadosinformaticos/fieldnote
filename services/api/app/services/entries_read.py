@@ -138,6 +138,7 @@ def _entry_dict(
     media: list[MediaObject],
     *,
     prompt: Prompt | None = None,
+    include_route: bool = False,
     urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
     thumbnail_urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
 ) -> dict[str, object]:
@@ -163,6 +164,8 @@ def _entry_dict(
         "choice": entry.choice,
         "latitude": entry.latitude,
         "longitude": entry.longitude,
+        "route_point_count": len(entry.route) if entry.route is not None else None,
+        "route": entry.route if include_route else None,
         "recorded_at": entry.recorded_at,
         "received_at": entry.received_at,
         "tags": tags,
@@ -466,6 +469,15 @@ def get_entry(
             details={"study_id": str(study_id)},
         )
         audited = True
+    if entry.route:
+        record(
+            session,
+            user,
+            "entry_route_read",
+            target=str(entry.id),
+            details={"study_id": str(study_id)},
+        )
+        audited = True
     if audited:
         session.commit()
 
@@ -476,6 +488,7 @@ def get_entry(
         tags.get(entry.id, []),
         media.get(entry.id, []),
         prompt=prompt,
+        include_route=True,
         urls=urls,
         thumbnail_urls=thumbnail_urls,
     )

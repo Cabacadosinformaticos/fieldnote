@@ -70,6 +70,7 @@ def _make_entry(
     choice: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
+    route: list[dict[str, object]] | None = None,
 ) -> Entry:
     entry = Entry(
         participant_id=participant.id,
@@ -84,6 +85,7 @@ def _make_entry(
         choice=choice,
         latitude=latitude,
         longitude=longitude,
+        **({"route": route} if route is not None else {}),
     )
     session.add(entry)
     session.commit()
@@ -286,6 +288,51 @@ def test_location_is_added_only_when_chosen(
 
     audit = session.scalars(select(AuditLog).where(AuditLog.action == "export")).one()
     assert audit.details["include_location"] is True
+
+
+def test_route_csv_is_included_only_with_location_option(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    member = make_user()
+    _add_member(session, study, member)
+    participant = make_participant(study, alias="P01")
+    activity = _make_activity(session, study)
+    _make_entry(
+        session,
+        participant,
+        activity,
+        route=[
+            {"lat": 38.7, "lon": -9.1, "t": "2026-01-05T09:00:00Z", "acc": 5},
+            {"lat": 38.71, "lon": -9.11, "t": "2026-01-05T09:00:30Z", "acc": None},
+        ],
+    )
+
+    without_location = _export(client, study, bearer_headers(member))
+    with_location = _export(
+        client, study, bearer_headers(member), include_location="true"
+    )
+
+    with zipfile.ZipFile(io.BytesIO(without_location.content)) as archive:
+        assert "routes.csv" not in archive.namelist()
+    with zipfile.ZipFile(io.BytesIO(with_location.content)) as archive:
+        assert "routes.csv" in archive.namelist()
+        route_reader = csv.DictReader(
+            io.StringIO(archive.read("routes.csv").decode("utf-8"))
+        )
+        headers = list(route_reader.fieldnames or [])
+        rows = list(route_reader)
+        assert headers == ["entry_id", "seq", "lat", "lon", "t", "acc_m"]
+        assert len(rows) == 2
+        assert rows[0]["seq"] == "1"
+        assert rows[1]["acc_m"] == ""
+        readme = archive.read("README.txt").decode("utf-8")
+        assert "routes.csv" in readme
 
 
 def test_identity_needs_the_study_owner_or_an_administrator(

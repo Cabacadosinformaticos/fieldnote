@@ -78,6 +78,7 @@ _EXPORT_TICKET_ISSUER = "fieldnote-api"
 
 ANSWER_HEADERS = ["participant_alias", "question", "kind", "answer"]
 UNAVAILABLE_HEADERS = ["entry_id", "media_id", "tipo", "motivo"]
+ROUTE_HEADERS = ["entry_id", "seq", "lat", "lon", "t", "acc_m"]
 
 MEDIA_ENTRY_TYPES = (EntryType.PHOTO, EntryType.AUDIO, EntryType.VIDEO)
 MEDIA_FOLDERS = {
@@ -132,6 +133,9 @@ files that are still processing, failed or missing from storage, with the reason
 
 SAFE_README = """An export with no options contains no identity, no location and no media file.
 Each option that was chosen is recorded in the audit log with this export."""
+
+ROUTES_README = """routes.csv contains the recorded route points for entries that have a route.
+Coordinates are included only when the location option is selected."""
 
 
 @dataclass(frozen=True)
@@ -350,6 +354,28 @@ def _entry_rows(
     return result
 
 
+def _route_rows(session: Session, conditions: list) -> list[list[object]]:
+    rows = session.execute(
+        select(Entry.id, Entry.route)
+        .join(Participant, Participant.id == Entry.participant_id)
+        .where(*conditions, Entry.route.is_not(None))
+        .order_by(Entry.received_at, Entry.id)
+    ).all()
+    return [
+        [
+            entry_id,
+            sequence,
+            point["lat"],
+            point["lon"],
+            point["t"],
+            "" if point.get("acc") is None else point["acc"],
+        ]
+        for entry_id, points in rows
+        if points
+        for sequence, point in enumerate(points, start=1)
+    ]
+
+
 def _answer_rows(
     session: Session,
     study_id: uuid.UUID,
@@ -416,12 +442,16 @@ def _plan_media(
     ]
 
 
-def _readme(*, include_csv: bool, include_media: bool, study_title: str) -> str:
+def _readme(
+    *, include_csv: bool, include_media: bool, include_location: bool, study_title: str
+) -> str:
     parts = ["Fieldnote export", ""]
     if include_csv:
         parts.extend([CSV_README, ""])
     if include_media:
         parts.extend([MEDIA_README, ""])
+    if include_location:
+        parts.extend([ROUTES_README, ""])
     parts.extend(
         [
             SAFE_README,
@@ -433,12 +463,16 @@ def _readme(*, include_csv: bool, include_media: bool, study_title: str) -> str:
     return "\n".join(parts) + "\n"
 
 
-def _file_names(*, include_csv: bool, include_media: bool) -> list[str]:
+def _file_names(
+    *, include_csv: bool, include_media: bool, include_location: bool = False
+) -> list[str]:
     names: list[str] = []
     if include_csv:
         names.extend(["entries.csv", "study_answers.csv"])
     if include_media:
         names.append("media/")
+    if include_location:
+        names.append("routes.csv")
     names.append("README.txt")
     return names
 
@@ -464,6 +498,8 @@ def _stream_zip(
     entry_headers: list[str],
     entry_rows: list[list[object]],
     answer_rows: list[list[object]],
+    include_location: bool,
+    route_rows: list[list[object]],
     planned: list[_PlannedMedia],
 ) -> Iterator[bytes]:
     """Generate the zip archive incrementally without buffering the whole export."""
@@ -531,6 +567,10 @@ def _stream_zip(
             )
             yield from sink.drain()
 
+        if include_location:
+            archive.writestr("routes.csv", _write_csv(ROUTE_HEADERS, route_rows).encode("utf-8"))
+            yield from sink.drain()
+
         # Written at the end so objects discovered missing during streaming are included here.
         if unavailable:
             archive.writestr(
@@ -555,6 +595,7 @@ def _stream_zip(
             _readme(
                 include_csv=include_csv,
                 include_media=include_media,
+                include_location=include_location,
                 study_title=study_title,
             ).encode("utf-8"),
         )
@@ -681,6 +722,7 @@ def build_export(
         media_files={},
     )
     answer_rows = _answer_rows(session, study_id, answer_participants) if include_csv else []
+    route_rows = _route_rows(session, conditions) if include_location else []
     # Planned counts: the audit row is written before byte zero, before S3 reads happen.
     planned_unavailable = sum(1 for item in planned if item.reason is not None)
 
@@ -691,11 +733,17 @@ def build_export(
         entry_headers=entry_headers,
         entry_rows=entry_rows,
         answer_rows=answer_rows,
+        include_location=include_location,
+        route_rows=route_rows,
         planned=planned,
     )
     return BuiltExport(
         chunks=chunks,
-        file_names=_file_names(include_csv=include_csv, include_media=include_media),
+        file_names=_file_names(
+            include_csv=include_csv,
+            include_media=include_media,
+            include_location=include_location,
+        ),
         entry_count=len(entry_rows),
         media_file_count=len(planned) - planned_unavailable,
         unavailable_count=planned_unavailable,

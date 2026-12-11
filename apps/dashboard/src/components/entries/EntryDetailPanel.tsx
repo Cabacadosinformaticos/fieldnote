@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n/entries'
 import { CheckIcon } from '../icons'
 import { EntryErrorState } from './EntryStates'
+import EntryContextSection from './EntryContextSection'
+import RouteMap from './RouteMap'
 import {
   entryAlias,
   entryKindMeta,
@@ -452,7 +454,24 @@ export default function EntryDetailPanel({
         ) : (
           <p className="sub">{t('detail.locationNone')}</p>
         )}
+        {entry.route_point_count != null ? (
+          <div className="en-route">
+            <span className="en-detail-location">
+              {t('detail.route.title', { count: entry.route_point_count })}
+            </span>
+            {detailLoaded && entry.route ? (
+              <RouteMap points={entry.route} />
+            ) : !detailLoaded && onLoadDetail ? (
+              <button type="button" className="btn btn-sm" onClick={onLoadDetail}>
+                {t('list.loadFiles')}
+              </button>
+            ) : null}
+            <p className="sub en-location-audit">{t('detail.route.audit')}</p>
+          </div>
+        ) : null}
       </div>
+
+      <EntryContextSection entry={entry} />
 
       <div className="en-detail-section">
         <span className="en-detail-h3">{t('detail.tags')}</span>

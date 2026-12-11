@@ -62,6 +62,7 @@ def _make_entry(
     choice: str | None = None,
     latitude: float | None = None,
     longitude: float | None = None,
+    route: list[dict[str, object]] | None = None,
 ) -> Entry:
     entry = Entry(
         participant_id=participant.id,
@@ -76,6 +77,7 @@ def _make_entry(
         choice=choice,
         latitude=latitude,
         longitude=longitude,
+        **({"route": route} if route is not None else {}),
     )
     session.add(entry)
     session.commit()
@@ -1062,3 +1064,43 @@ def test_entry_detail_audits_media_count_location_and_exposes_prompt_times(
     assert len(location_audits) == 1
     assert location_audits[0].target == str(with_media_and_loc.id)
     assert location_audits[0].details == {"study_id": str(study.id)}
+
+
+def test_route_points_are_only_returned_by_audited_entry_detail(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    make_participant,
+    bearer_headers,
+) -> None:
+    study = make_study()
+    user = make_user()
+    _add_member(session, study, user)
+    participant = make_participant(study)
+    activity = _make_activity(session, study)
+    points = [
+        {"lat": 38.7, "lon": -9.1, "t": "2026-01-05T09:00:00Z", "acc": 5},
+        {"lat": 38.71, "lon": -9.11, "t": "2026-01-05T09:00:30Z", "acc": None},
+    ]
+    entry = _make_entry(
+        session, participant, activity, recorded_at=BASE, route=points
+    )
+    headers = bearer_headers(user)
+
+    listed = client.get(f"/api/v1/studies/{study.id}/entries", headers=headers).json()["items"][0]
+    detail = client.get(
+        f"/api/v1/studies/{study.id}/entries/{entry.id}", headers=headers
+    ).json()
+
+    assert listed["route_point_count"] == 2
+    assert listed["route"] is None
+    assert detail["route_point_count"] == 2
+    assert detail["route"][0]["lat"] == 38.7
+    assert detail["route"][1]["acc"] is None
+    audits = session.scalars(
+        select(AuditLog).where(AuditLog.action == "entry_route_read")
+    ).all()
+    assert len(audits) == 1
+    assert audits[0].target == str(entry.id)
+    assert audits[0].details == {"study_id": str(study.id)}

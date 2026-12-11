@@ -9,6 +9,7 @@ import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { CaptureTypeTabs } from '@/components/daily/CaptureTypeTabs';
 import { InstructionCard } from '@/components/daily/InstructionCard';
+import { RouteTrackingNotice } from '@/components/daily/RouteTrackingNotice';
 import {
   RecordHeader,
   useRecordLeaveGuard,
@@ -101,6 +102,7 @@ export default function ChoiceRecordScreen() {
           instruction={activity.instructions || td('record.noInstructions')}
           warnings={activity.warnings}
         />
+        <RouteTrackingNotice activity={activity} />
         <CaptureTypeTabs
           active="choice"
           activityId={activity.id}

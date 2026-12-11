@@ -289,7 +289,7 @@ const more = {
   'privacy.collectP1':
     'Recolhemos os registos que faz nos estudos (texto, escalas, escolhas, fotos, áudio ou vídeo), as respostas opcionais às perguntas iniciais do estudo e as horas em que aceita receber pedidos.',
   'privacy.collectP2':
-    'A localização é recolhida apenas nas atividades que a pedem. Nas restantes, os metadados de localização de fotos, vídeos e áudio são removidos no servidor antes de os ficheiros ficarem disponíveis.',
+    'A localização é recolhida apenas nas atividades que a pedem. Nas atividades que pedem o percurso, a aplicação regista também a sua posição de 30 em 30 segundos enquanto o ecrã do registo está aberto; nunca em segundo plano. Nas restantes, os metadados de localização de fotos, vídeos e áudio são removidos no servidor antes de os ficheiros ficarem disponíveis.',
   'privacy.collectP3':
     'Para evitar que o mesmo telemóvel entre duas vezes no mesmo estudo, guardamos apenas um código derivado de um identificador do telemóvel, diferente para cada estudo. O identificador original nunca é guardado. Se ativar os avisos, guardamos também o token de notificações do telemóvel.',
   'privacy.whoTitle': 'Quem vê os seus dados',

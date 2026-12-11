@@ -5,6 +5,7 @@ import * as Location from 'expo-location';
 import { cancelLocalNotification } from '@/notifications/localPlan';
 
 import { insertOutboxEntry } from './outbox';
+import { routeKeyFor, takeRoute } from './routeTracker';
 import { flushOutbox, scheduleOutboxRetry } from './sender';
 import { canonicalContent } from './stable';
 import type {
@@ -289,7 +290,7 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
 
   const sources = input.mediaUris ?? [];
   if (
-    (type === 'photo' || type === 'video' || type === 'audio') &&
+    (type === 'photo' || type === 'video' || type === 'audio' || type === 'drawing') &&
     sources.length === 0
   ) {
     throw new Error('media_required');
@@ -300,6 +301,9 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
   const location = await captureLocation(activity);
   const media =
     sources.length > 0 ? await prepareAllMedia(id, sources) : [];
+  const route = activity.trackRoute
+    ? takeRoute(routeKeyFor(activity.id, activity.promptId))
+    : null;
 
   try {
     const payload: EntryPayload = {
@@ -313,6 +317,10 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
       choice: type === 'choice' ? (input.choice?.trim() ?? null) : null,
       latitude: location?.latitude ?? null,
       longitude: location?.longitude ?? null,
+      route,
+      weather: null,
+      fromGallery: false,
+      capturedAt: null,
     };
     const contentSha256 = await Crypto.digestStringAsync(
       Crypto.CryptoDigestAlgorithm.SHA256,

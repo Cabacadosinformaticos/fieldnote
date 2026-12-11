@@ -48,6 +48,10 @@ export function contentDocument(payload: EntryPayload, mediaSha256: string[]): J
     media_sha256: [...mediaSha256].sort(),
     prompt_id: payload.promptId,
     recorded_at: payload.recordedAt,
+    route: payload.route ?? undefined,
+    weather: payload.weather ?? undefined,
+    from_gallery: payload.fromGallery ?? undefined,
+    captured_at: payload.capturedAt ?? undefined,
     scale_shown: payload.scaleShown,
     value: payload.value,
   };

@@ -14,6 +14,7 @@ const daily = {
   'type.audio': 'Áudio',
   'type.scale': 'Escala',
   'type.choice': 'Escolha',
+  'type.drawing': 'Desenho',
 
   'today.studyDay': '{study} · Dia {day} de {total}',
   'today.studyLine': '{study}',
@@ -115,7 +116,18 @@ const daily = {
     'Porquê? A equipa do estudo quer saber em que parte do jardim está. A localização só é recolhida quando guarda um registo desta atividade.',
   'warning.locationOffTitle': 'Esta atividade não pede localização.',
   'warning.locationOffBody': 'O registo não inclui o sítio onde está.',
+  'warning.routeOnTitle': 'O seu percurso será registado enquanto este ecrã estiver aberto.',
+  'warning.routeOnBody':
+    'É registado um ponto de 30 em 30 segundos, só com o ecrã aberto, nunca em segundo plano, e enviado com o registo.',
   'warning.dismiss': 'Percebi',
+  'route.tracking':
+    'A registar o percurso (um ponto de 30 em 30 segundos enquanto este ecrã está aberto)',
+  'route.permission': 'Ative a localização para registar o percurso desta atividade.',
+  'route.denied':
+    'Sem permissão de localização, o percurso não será registado; pode guardar o registo na mesma.',
+  'route.error':
+    'Não foi possível iniciar o registo do percurso. Pode guardar o registo na mesma.',
+  'route.activate': 'Ativar localização',
 
   'record.loading': 'A carregar a atividade…',
   'record.requested': 'O que é pedido',

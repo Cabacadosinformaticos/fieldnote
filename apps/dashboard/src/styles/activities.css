@@ -119,6 +119,10 @@
   color: var(--fn-color-success-text);
 }
 
+.ac-route-consent {
+  margin: 0;
+}
+
 /* Effort summary */
 
 .ac-effort-card {

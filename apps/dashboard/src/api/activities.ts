@@ -28,6 +28,7 @@ export type ActivityDraft = {
   choices: string[]
   effortMinutes: number
   locationRequested: boolean
+  trackRoute: boolean
   freeEntriesEnabled: boolean
   freeEntriesPerDay: number
   windowStart: string
@@ -151,6 +152,7 @@ export function newActivityDraft(): ActivityDraft {
     choices: ['', ''],
     effortMinutes: 1,
     locationRequested: false,
+    trackRoute: false,
     freeEntriesEnabled: false,
     freeEntriesPerDay: 1,
     windowStart: '08:00',
@@ -179,6 +181,7 @@ export function draftFromActivity(activity: Activity): ActivityDraft {
     choices: options?.choices?.length ? [...options.choices] : ['', ''],
     effortMinutes: activity.expected_minutes,
     locationRequested: activity.capture_location,
+    trackRoute: activity.track_route ?? false,
     freeEntriesEnabled: activity.allow_free_entries,
     freeEntriesPerDay: activity.max_free_entries_per_day ?? 1,
     windowStart: shortTime(activity.window_start),
@@ -249,7 +252,7 @@ export function draftToBody(draft: ActivityDraft): ActivityCreate {
     window_end: apiTime(draft.windowEnd),
     min_gap_minutes: draft.minGapMinutes,
     capture_location: draft.locationRequested,
-    track_route: false,
+    track_route: draft.trackRoute,
     allow_free_entries: draft.freeEntriesEnabled,
     max_free_entries_per_day: draft.freeEntriesEnabled ? draft.freeEntriesPerDay : null,
     expected_minutes: draft.effortMinutes,

@@ -93,6 +93,30 @@ def test_create_an_activity_with_an_entry_type_list_and_no_scale(
     assert audit.target == body["id"]
 
 
+def test_activity_route_setting_round_trips_on_create_and_update(
+    client: TestClient,
+    study: Study,
+    designer: UserAccount,
+    bearer_headers,
+) -> None:
+    url = f"/api/v1/studies/{study.id}/activities"
+    created = client.post(
+        url,
+        headers=bearer_headers(designer),
+        json=_payload(track_route=True),
+    )
+    assert created.status_code == 201
+    assert created.json()["track_route"] is True
+
+    updated = client.patch(
+        f"{url}/{created.json()['id']}",
+        headers=bearer_headers(designer),
+        json={"track_route": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["track_route"] is False
+
+
 def test_create_an_activity_with_each_response_scale(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:

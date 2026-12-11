@@ -29,6 +29,11 @@ const warningContent: Record<WarningId, WarningContent> = {
     titleKey: 'warning.locationOffTitle',
     bodyKey: 'warning.locationOffBody',
   },
+  routeOn: {
+    icon: 'navigate-outline',
+    titleKey: 'warning.routeOnTitle',
+    bodyKey: 'warning.routeOnBody',
+  },
 };
 
 type WarningSheetProps = {

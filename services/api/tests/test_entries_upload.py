@@ -63,6 +63,7 @@ def make_activity(session: Session, study):
         *,
         options: dict[str, object] | None = None,
         capture_location: bool = False,
+        track_route: bool = False,
         allow_free_entries: bool = True,
         max_free_entries_per_day: int | None = None,
     ) -> Activity:
@@ -76,6 +77,7 @@ def make_activity(session: Session, study):
             window_end=time(20, 0),
             min_gap_minutes=30,
             capture_location=capture_location,
+            track_route=track_route,
             allow_free_entries=allow_free_entries,
             max_free_entries_per_day=max_free_entries_per_day,
             expected_minutes=5,
@@ -244,7 +246,7 @@ def test_submit_entry_marks_the_prompt_answered_and_writes_the_outbox(
 
     response = client.post(ENTRIES, headers=device_headers(), json=payload)
 
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     body = response.json()
     assert body["id"] == payload["id"]
     assert body["duplicate"] is False
@@ -448,6 +450,160 @@ def test_location_is_stored_when_the_activity_requests_it(
     assert entry is not None
     assert entry.latitude == 38.7
     assert entry.longitude == -9.1
+
+
+def _route_point(seconds: int = 0, **overrides: object) -> dict[str, object]:
+    point: dict[str, object] = {
+        "lat": 38.7,
+        "lon": -9.1,
+        "t": (datetime(2026, 11, 1, 10, 0, tzinfo=UTC) + timedelta(seconds=seconds)).isoformat(),
+        "acc": 5,
+    }
+    point.update(overrides)
+    return point
+
+
+def test_route_is_stored_when_the_activity_requests_it(
+    client: TestClient,
+    session: Session,
+    participant: Participant,
+    make_activity,
+) -> None:
+    activity = make_activity(("text",), track_route=True)
+    payload = entry_payload(activity, route=[_route_point(), _route_point(30, acc=None)])
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 200, response.text
+    entry = session.get(Entry, uuid.UUID(str(payload["id"])))
+    assert entry is not None
+    assert entry.route[0]["lat"] == 38.7
+    assert entry.route[1]["acc"] is None
+
+
+def test_route_is_refused_when_the_activity_does_not_request_it(
+    client: TestClient, session: Session, participant: Participant, activity: Activity
+) -> None:
+    payload = entry_payload(activity, route=[_route_point()])
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "route_not_requested"
+    assert session.scalar(select(func.count()).select_from(Entry)) == 0
+
+
+@pytest.mark.parametrize("seconds", [-21_601, 121])
+def test_route_points_outside_recording_window_are_refused(
+    client: TestClient,
+    participant: Participant,
+    make_activity,
+    seconds: int,
+) -> None:
+    activity = make_activity(("text",), track_route=True)
+    payload = entry_payload(activity, route=[_route_point(seconds)])
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "route_out_of_window"
+
+
+def test_decreasing_route_timestamps_fail_schema_validation(
+    client: TestClient, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("text",), track_route=True)
+    payload = entry_payload(activity, route=[_route_point(1), _route_point(0)])
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_more_than_two_thousand_route_points_fail_schema_validation(
+    client: TestClient, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("text",), track_route=True)
+    payload = entry_payload(activity, route=[_route_point() for _ in range(2001)])
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+@pytest.mark.parametrize("mime_types", [("image/png",), ("image/png", "image/jpeg")])
+def test_drawing_accepts_png_with_one_optional_image(
+    client: TestClient,
+    participant: Participant,
+    make_activity,
+    make_media,
+    monkeypatch,
+    mime_types: tuple[str, ...],
+) -> None:
+    activity = make_activity(("drawing",))
+    entry_id = uuid.uuid4()
+    media = [make_media(entry_id, mime_type=mime_type) for mime_type in mime_types]
+    monkeypatch.setattr(storage, "object_exists", lambda _key: True)
+    payload = entry_payload(
+        activity,
+        id=str(entry_id),
+        entry_type="drawing",
+        body=None,
+        media_object_ids=[str(item.id) for item in media],
+    )
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "mime_types",
+    [
+        ("image/jpeg",),
+        ("image/png", "image/png"),
+        ("image/png", "image/jpeg", "image/webp"),
+        ("image/png", "text/plain"),
+    ],
+)
+def test_drawing_rejects_invalid_media_combinations(
+    client: TestClient,
+    participant: Participant,
+    make_activity,
+    make_media,
+    monkeypatch,
+    mime_types: tuple[str, ...],
+) -> None:
+    activity = make_activity(("drawing",))
+    entry_id = uuid.uuid4()
+    media = [make_media(entry_id, mime_type=mime_type) for mime_type in mime_types]
+    monkeypatch.setattr(storage, "object_exists", lambda _key: True)
+    payload = entry_payload(
+        activity,
+        id=str(entry_id),
+        entry_type="drawing",
+        body=None,
+        media_object_ids=[str(item.id) for item in media],
+    )
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "drawing_media_invalid"
+
+
+def test_drawing_without_media_returns_media_required(
+    client: TestClient, participant: Participant, make_activity
+) -> None:
+    activity = make_activity(("drawing",))
+    payload = entry_payload(activity, entry_type="drawing", body="Only a text note")
+
+    response = client.post(ENTRIES, headers=device_headers(), json=payload)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "media_required"
 
 
 def test_entry_is_refused_when_the_media_file_was_not_uploaded(
