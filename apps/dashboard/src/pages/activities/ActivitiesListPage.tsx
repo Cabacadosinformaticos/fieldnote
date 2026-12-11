@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { InfoIcon, MapPinIcon, PencilIcon, PlusIcon, WarningIcon } from '../../components/activities/ActivityIcons'
+import SaveTemplateDialog from '../../components/activities/SaveTemplateDialog'
 import SendNowDialog from '../../components/activities/SendNowDialog'
+import TemplatePickerDialog from '../../components/activities/TemplatePickerDialog'
 import TypeIcon from '../../components/activities/TypeIcon'
 import {
   activitiesErrorMessage,
@@ -13,8 +15,10 @@ import {
 } from '../../api/activities'
 import { studiesErrorMessage, useStudy } from '../../api/studies'
 import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
+import { t as templateT } from '../../i18n/activityTemplates'
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
+import '../../styles/templates.css'
 
 const typeLabels: Record<Exclude<CaptureType, 'scale'>, ActivitiesKey> = {
   photo: 'type.photo',
@@ -94,6 +98,8 @@ export default function ActivitiesListPage() {
   const blockedMessage = !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
   const canSendNow = write.writable && study?.status === 'running'
   const [sendActivity, setSendActivity] = useState<Activity | null>(null)
+  const [templateActivity, setTemplateActivity] = useState<Activity | null>(null)
+  const [showTemplatePicker, setShowTemplatePicker] = useState(false)
 
   return (
     <div className="ac-page">
@@ -103,6 +109,13 @@ export default function ActivitiesListPage() {
           <p className="ac-subtitle">{t('list.subtitle')}</p>
         </div>
         <div className="ac-header-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setShowTemplatePicker(true)}
+          >
+            {templateT('picker.title')}
+          </button>
           {write.writable ? (
             <Link className="btn btn-p" to={`${basePath}/nova`}>
               <PlusIcon />
@@ -266,6 +279,13 @@ export default function ActivitiesListPage() {
                       {t('sendNow.button')}
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setTemplateActivity(activity)}
+                  >
+                    {templateT('save.button')}
+                  </button>
                   {write.writable ? (
                     <Link
                       className="btn btn-sm ac-activity-edit"
@@ -358,6 +378,24 @@ export default function ActivitiesListPage() {
           activity={sendActivity}
           timezone={study?.timezone ?? 'Europe/Lisbon'}
           onClose={() => setSendActivity(null)}
+        />
+      ) : null}
+      {templateActivity ? (
+        <SaveTemplateDialog
+          key={templateActivity.id}
+          studyId={studyId}
+          activity={templateActivity}
+          onClose={() => setTemplateActivity(null)}
+          onOpenTemplates={() => {
+            setTemplateActivity(null)
+            setShowTemplatePicker(true)
+          }}
+        />
+      ) : null}
+      {showTemplatePicker ? (
+        <TemplatePickerDialog
+          studyId={studyId}
+          onClose={() => setShowTemplatePicker(false)}
         />
       ) : null}
     </div>

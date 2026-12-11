@@ -1,0 +1,116 @@
+.tp-dialog-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-16);
+}
+
+.tp-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-6);
+}
+
+.tp-field label {
+  color: var(--fn-color-text);
+  font-size: var(--fn-text-13);
+  font-weight: 700;
+}
+
+.tp-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--fn-space-12);
+  border: 1px solid var(--fn-color-border-input);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-surface);
+  color: var(--fn-color-text);
+}
+
+.tp-modal-actions,
+.tp-template-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-8);
+  flex-wrap: wrap;
+}
+
+.tp-template-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-12);
+  max-height: min(60vh, 560px);
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tp-template {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--fn-space-16);
+  padding: var(--fn-space-16);
+  border: 1px solid var(--fn-color-border);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-surface);
+}
+
+.tp-template-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-4);
+  min-width: 0;
+}
+
+.tp-template-copy h3 {
+  margin: 0;
+  font-size: var(--fn-text-15);
+  line-height: var(--fn-leading-snug);
+}
+
+.tp-template-title {
+  color: var(--fn-color-text-soft);
+  font-size: var(--fn-text-13);
+}
+
+.tp-muted {
+  margin: 0;
+  color: var(--fn-color-text-muted);
+  font-size: var(--fn-text-13);
+  line-height: var(--fn-leading-relaxed);
+}
+
+.tp-error {
+  margin: 0;
+  color: var(--fn-color-danger-text);
+  font-size: var(--fn-text-13);
+  line-height: var(--fn-leading-relaxed);
+}
+
+.tp-success {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-8);
+}
+
+.tp-link-button {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fn-color-primary-strong);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tp-link-button:hover {
+  color: var(--fn-color-primary);
+}
+
+@media (max-width: 720px) {
+  .tp-template {
+    flex-direction: column;
+  }
+}
