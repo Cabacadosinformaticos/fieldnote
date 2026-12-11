@@ -11,7 +11,7 @@ import {
   shortTime,
   useActivities,
   type Activity,
-  type CaptureType,
+  type ActivityCaptureType,
 } from '../../api/activities'
 import { studiesErrorMessage, useStudy } from '../../api/studies'
 import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
@@ -20,12 +20,13 @@ import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 import '../../styles/templates.css'
 
-const typeLabels: Record<Exclude<CaptureType, 'scale'>, ActivitiesKey> = {
+const typeLabels: Record<Exclude<ActivityCaptureType, 'scale'>, ActivitiesKey> = {
   photo: 'type.photo',
   text: 'type.text',
   video: 'type.video',
   audio: 'type.audio',
   choice: 'type.choice',
+  drawing: 'type.drawing',
 }
 
 const tones = ['blue', 'teal', 'amber'] as const
@@ -34,18 +35,19 @@ function toneClass(index: number) {
   return `ac-tone-${tones[index % tones.length]}`
 }
 
-function isCaptureType(value: string): value is CaptureType {
+function isCaptureType(value: string): value is ActivityCaptureType {
   return (
     value === 'photo' ||
     value === 'text' ||
     value === 'video' ||
     value === 'audio' ||
     value === 'scale' ||
-    value === 'choice'
+    value === 'choice' ||
+    value === 'drawing'
   )
 }
 
-function typeLabel(activity: Activity, type: CaptureType): string {
+function typeLabel(activity: Activity, type: ActivityCaptureType): string {
   if (type === 'scale') {
     const scaleType = activity.options?.scale_type
     const kind =

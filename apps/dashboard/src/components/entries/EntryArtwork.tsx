@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { t } from '../../i18n/entries'
+import DrawingComposite from './DrawingComposite'
 import {
   entryAlias,
   entryStatusOf,
@@ -174,6 +175,37 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
     return (
       <div className="en-art en-art-audio">
         <Waveform />
+      </div>
+    )
+  }
+
+  if (entry.entry_type === 'drawing') {
+    const drawing = (entry.media ?? []).find(
+      (item) => item.status === 'processed' && item.mime_type === 'image/png',
+    )
+    const photo = (entry.media ?? []).find(
+      (item) => item.status === 'processed' && item.mime_type !== 'image/png',
+    )
+    const drawingUrl = drawing?.thumbnail_url ?? drawing?.url
+    const photoUrl = photo?.thumbnail_url ?? photo?.url
+    if (drawingUrl && failedUrl !== drawingUrl && (!photoUrl || failedUrl !== photoUrl)) {
+      return (
+        <div className="en-art">
+          <DrawingComposite
+            alias={entryAlias(entry)}
+            className="dw-artwork"
+            drawingUrl={drawingUrl}
+            photoUrl={photoUrl}
+            onImageError={setFailedUrl}
+          />
+          {isFree(entry) ? <span className="pill ne en-art-free">{t('list.free')}</span> : null}
+        </div>
+      )
+    }
+    return (
+      <div className="en-art en-art-state">
+        <EntryTypeIcon kind={entry.entry_type} width={26} height={26} />
+        <span>{t('list.noThumbnail')}</span>
       </div>
     )
   }

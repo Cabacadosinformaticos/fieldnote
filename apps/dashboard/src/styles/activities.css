@@ -123,6 +123,38 @@
   margin: 0;
 }
 
+.ac-phone-drawing {
+  display: flex;
+  align-items: center;
+  gap: var(--fn-space-12);
+  padding: var(--fn-space-12);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-color-bg);
+  color: var(--fn-color-text-soft);
+  font-size: var(--fn-text-13);
+  line-height: 1.5;
+}
+
+.ac-phone-drawing-page {
+  display: flex;
+  width: 64px;
+  height: 82px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--fn-color-border-input);
+  border-radius: var(--fn-radius-sm);
+  background: var(--fn-color-white);
+}
+
+.ac-phone-drawing-line {
+  width: 34px;
+  height: 24px;
+  border-bottom: 3px solid var(--fn-color-primary-strong);
+  border-radius: 50%;
+  transform: rotate(-24deg);
+}
+
 /* Effort summary */
 
 .ac-effort-card {

@@ -17,6 +17,7 @@ const pt = {
   'type.audio': 'Áudio',
   'type.scale': 'Escala',
   'type.choice': 'Escolha',
+  'type.drawing': 'Desenho',
   'type.scaleRange': 'Escala {low} a {high}',
 
   'list.title': 'Atividades',
@@ -186,6 +187,8 @@ const pt = {
     'A localização será incluída porque esta atividade a pede. ',
   'edit.preview.why': 'Porquê?',
   'edit.preview.noTypes': 'Escolha pelo menos um tipo de registo.',
+  'edit.preview.drawing':
+    'O participante desenha com o dedo, em folha branca ou sobre uma foto.',
   'edit.impact.title': 'Impacto no esforço',
   'edit.impact.row': '{code}: {requests} × {minutes} min',
   'edit.impact.total': 'Total por participante e dia',

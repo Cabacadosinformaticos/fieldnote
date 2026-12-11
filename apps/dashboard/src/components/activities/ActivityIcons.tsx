@@ -66,6 +66,15 @@ export function ChoiceIcon(props: IconProps) {
   )
 }
 
+export function DrawingIcon(props: IconProps) {
+  return (
+    <svg width={18} height={18} {...stroke} {...props}>
+      <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+      <path d="m5 15 4 4" />
+    </svg>
+  )
+}
+
 export function PencilIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>

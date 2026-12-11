@@ -27,6 +27,18 @@ ENTRY_TYPE_WEIGHTS: dict[str, int] = {
 }
 """The load one prompt puts on a 15-minute slot, by entry type."""
 
+# Keep this separate: generator.py draws from ENTRY_TYPE_WEIGHTS, whose keys define its stream.
+EXTRA_ENTRY_TYPE_WEIGHTS: dict[str, int] = {"drawing": 2}
+
+
+def entry_type_weight(entry_type: str) -> int:
+    """Return a known entry load without changing the generator's fixed type set."""
+    if entry_type in ENTRY_TYPE_WEIGHTS:
+        return ENTRY_TYPE_WEIGHTS[entry_type]
+    if entry_type in EXTRA_ENTRY_TYPE_WEIGHTS:
+        return EXTRA_ENTRY_TYPE_WEIGHTS[entry_type]
+    raise ValueError(f"unknown entry type {entry_type!r}")
+
 
 class ScheduleStyle(StrEnum):
     """How a study values varied against routine times (FR-50).
@@ -131,9 +143,11 @@ class Activity:
             raise ValueError("min_gap_minutes must not be negative")
         if not self.entry_types:
             raise ValueError("an activity needs at least one entry type")
-        unknown = set(self.entry_types) - set(ENTRY_TYPE_WEIGHTS)
-        if unknown:
-            raise ValueError(f"unknown entry type {sorted(unknown)[0]!r}")
+        for entry_type in sorted(set(self.entry_types)):
+            try:
+                entry_type_weight(entry_type)
+            except ValueError:
+                raise ValueError(f"unknown entry type {entry_type!r}") from None
 
     @property
     def weight(self) -> int:
@@ -142,7 +156,7 @@ class Activity:
         A participant asked for an activity with several entry types may choose any of them,
         so the activity weighs as its heaviest type.
         """
-        return max(ENTRY_TYPE_WEIGHTS[entry_type] for entry_type in self.entry_types)
+        return max(entry_type_weight(entry_type) for entry_type in self.entry_types)
 
 
 @dataclass(frozen=True)
@@ -419,6 +433,7 @@ __all__ = [
     "DAY_PARTS",
     "DayPlan",
     "ENTRY_TYPE_WEIGHTS",
+    "EXTRA_ENTRY_TYPE_WEIGHTS",
     "FixedPrompt",
     "HistoricalPrompt",
     "History",
@@ -435,4 +450,5 @@ __all__ = [
     "UnplannedPrompt",
     "UnplannedReason",
     "WEEKDAYS",
+    "entry_type_weight",
 ]

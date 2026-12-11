@@ -35,7 +35,7 @@ import {
   useUpdateActivity,
   type ActivityDraft,
   type ActivityNumericField,
-  type CaptureType,
+  type ActivityCaptureType,
   type ScaleKind,
 } from '../../api/activities'
 import { studiesErrorMessage, useStudy } from '../../api/studies'
@@ -43,15 +43,16 @@ import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
-const typeOrder: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale', 'choice']
+const typeOrder: ActivityCaptureType[] = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice']
 
-const typeLabelKeys: Record<CaptureType, ActivitiesKey> = {
+const typeLabelKeys: Record<ActivityCaptureType, ActivitiesKey> = {
   photo: 'type.photo',
   text: 'type.text',
   video: 'type.video',
   audio: 'type.audio',
   scale: 'type.scale',
   choice: 'type.choice',
+  drawing: 'type.drawing',
 }
 
 const scaleKinds: ScaleKind[] = ['number', 'faces', 'text', 'bar']
@@ -95,7 +96,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     activityId ? null : newActivityDraft(),
   )
   const [rawInputs, setRawInputs] = useState<Partial<Record<ActivityNumericField, string>>>({})
-  const [activeType, setActiveType] = useState<CaptureType>('photo')
+  const [activeType, setActiveType] = useState<ActivityCaptureType>('photo')
   const [saveError, setSaveError] = useState('')
 
   const draft = draftState ?? (activityQuery.data ? draftFromActivity(activityQuery.data) : null)
@@ -169,7 +170,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     })
   }
 
-  function toggleType(type: CaptureType) {
+  function toggleType(type: ActivityCaptureType) {
     setDraftState((current) => {
       const base = baseDraft(current)
       if (!base) {
@@ -927,6 +928,15 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
                     <div className="ac-phone-scale">
                       <span className="ac-preview-question">{t('edit.choice.previewLabel')}</span>
                       <ChoicePreview choices={draft.choices} />
+                    </div>
+                  ) : null}
+
+                  {active === 'drawing' ? (
+                    <div className="ac-phone-drawing">
+                      <span className="ac-phone-drawing-page">
+                        <span className="ac-phone-drawing-line" />
+                      </span>
+                      <span>{t('edit.preview.drawing')}</span>
                     </div>
                   ) : null}
                 </>

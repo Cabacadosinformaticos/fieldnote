@@ -1,6 +1,24 @@
 import type { FeedItem } from '../../api/studies'
+import '../../styles/drawing.css'
 
 export default function EntryThumb({ item }: { item: FeedItem }) {
+  const kind: string = item.kind
+
+  if (kind === 'drawing') {
+    return (
+      <svg
+        width={52}
+        height={52}
+        viewBox="0 0 52 52"
+        className="st-entry-thumb dw-study-thumb"
+        aria-hidden="true"
+      >
+        <rect x="11" y="6" width="30" height="40" rx="3" className="dw-study-thumb-paper" />
+        <path d="m17 32 7-9 5 5 6-9" className="dw-study-thumb-mark" />
+      </svg>
+    )
+  }
+
   if (item.kind === 'photo') {
     return (
       <svg width={52} height={52} viewBox="0 0 52 52" className="st-entry-thumb" aria-hidden="true">

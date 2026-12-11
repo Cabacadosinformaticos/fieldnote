@@ -5,7 +5,12 @@ from datetime import time
 import pytest
 
 from scheduler.domains import slot_index_of
-from scheduler.model import Participant, UnplannedReason
+from scheduler.model import (
+    ENTRY_TYPE_WEIGHTS,
+    Participant,
+    UnplannedReason,
+    entry_type_weight,
+)
 from scheduler.plan import plan_day
 
 from ._helpers import (
@@ -28,11 +33,27 @@ def test_activity_weight_is_the_heaviest_of_its_entry_types() -> None:
     assert make_activity(entry_types=("text", "audio", "photo")).weight == 2
 
 
+def test_drawing_weight_is_supported_without_changing_generator_types() -> None:
+    assert entry_type_weight("drawing") == 2
+    assert make_activity(entry_types=("drawing",)).weight == 2
+    assert make_activity(entry_types=("video", "drawing")).weight == 5
+    assert sorted(ENTRY_TYPE_WEIGHTS) == [
+        "audio",
+        "choice",
+        "photo",
+        "scale",
+        "text",
+        "video",
+    ]
+
+
 def test_activity_rejects_empty_or_unknown_entry_types() -> None:
     with pytest.raises(ValueError):
         make_activity(entry_types=())
     with pytest.raises(ValueError):
         make_activity(entry_types=("unknown",))
+    with pytest.raises(ValueError, match="unknown entry type 'unknown'"):
+        entry_type_weight("unknown")
 
 
 def test_external_video_load_fills_a_slot_of_capacity_five() -> None:

@@ -26,7 +26,6 @@ from .domains import part_of_minute, slot_datetime, slot_index_of
 from .immediate import IMMEDIATE_OCCURRENCE_BASE, find_immediate_slot
 from .lease import LeaderLease
 from .model import (
-    ENTRY_TYPE_WEIGHTS,
     WEEKDAYS,
     Activity,
     AvailabilityInterval,
@@ -43,6 +42,7 @@ from .model import (
     StudyDay,
     TimeWindow,
     UnplannedPrompt,
+    entry_type_weight,
 )
 from .plan import plan_day
 from .push import ExpoPushClient, PushMessage
@@ -777,7 +777,7 @@ class SchedulerService:
             if local.date() != plan_date:
                 continue
             # Same media-weight rule as Activity.weight (text=1, photo=2, audio=3, video=5).
-            weight = max(ENTRY_TYPE_WEIGHTS[entry_type] for entry_type in row.entry_types)
+            weight = max(entry_type_weight(entry_type) for entry_type in row.entry_types)
             load[slot_index_of(local)] += weight
         return dict(load)
 

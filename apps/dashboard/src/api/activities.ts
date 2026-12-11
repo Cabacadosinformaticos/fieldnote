@@ -9,6 +9,7 @@ export type ActivityUpdate = components['schemas']['ActivityUpdate']
 export type ActivityOptions = components['schemas']['ActivityOptions']
 
 export type CaptureType = 'photo' | 'text' | 'video' | 'audio' | 'scale' | 'choice'
+export type ActivityCaptureType = CaptureType | 'drawing'
 export type ScaleKind = 'number' | 'faces' | 'text' | 'bar'
 
 export type ActivityScaleDraft = {
@@ -23,7 +24,7 @@ export type ActivityDraft = {
   id: string | null
   title: string
   instruction: string
-  types: CaptureType[]
+  types: ActivityCaptureType[]
   scale: ActivityScaleDraft
   choices: string[]
   effortMinutes: number
@@ -121,9 +122,9 @@ const scaleKindToApi: Record<ScaleKind, NonNullable<ActivityOptions['scale_type'
   bar: 'slider',
 }
 
-const captureTypes: CaptureType[] = ['photo', 'text', 'video', 'audio', 'scale', 'choice']
+const captureTypes: ActivityCaptureType[] = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice']
 
-function isCaptureType(value: string): value is CaptureType {
+function isCaptureType(value: string): value is ActivityCaptureType {
   return (captureTypes as string[]).includes(value)
 }
 
