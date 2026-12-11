@@ -437,7 +437,10 @@ def test_entry_detail_signs_only_processed_media_and_audits_the_issue(
     assert audits[0].target == str(entry.id)
     assert audits[0].actor_id == user.id
     assert audits[0].details == {"study_id": str(study.id), "count": 1}
-    assert session.scalars(select(AuditLog).where(AuditLog.action == "media_url_issued")).all() == []
+    assert (
+        session.scalars(select(AuditLog).where(AuditLog.action == "media_url_issued")).all()
+        == []
+    )
 
 
 def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
@@ -1014,7 +1017,10 @@ def test_entry_detail_audits_media_count_location_and_exposes_prompt_times(
     session.commit()
 
     headers = bearer_headers(user)
-    detail = client.get(f"/api/v1/studies/{study.id}/entries/{with_media_and_loc.id}", headers=headers)
+    detail = client.get(
+        f"/api/v1/studies/{study.id}/entries/{with_media_and_loc.id}",
+        headers=headers,
+    )
     assert detail.status_code == 200
     body = detail.json()
     assert body["activity_title"] == "Check-in"

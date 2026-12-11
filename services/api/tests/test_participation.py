@@ -1505,7 +1505,9 @@ def test_account_joining_from_second_phone_resumes_without_creating_duplicate(
     assert client.get(ME, headers=_device(first_token)).status_code == 401
     assert client.get(ME, headers=_device(second_token)).status_code == 200
 
-    participants = list(session.scalars(select(Participant).where(Participant.study_id == study.id)))
+    participants = list(
+        session.scalars(select(Participant).where(Participant.study_id == study.id))
+    )
     assert len(participants) == 1
     assert participants[0].device_hash == compute_device_hash(study, "phone-2")
     session.refresh(code)

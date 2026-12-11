@@ -173,7 +173,10 @@ class InviteCode(Base):
 
 
 class InviteAttempt(Base):
-    """Failed invite lookup or acceptance, stored by hashed client IP so replicas share the count."""
+    (
+        "Failed invite lookup or acceptance, stored by hashed client IP "
+        "so replicas share the count."
+    )
 
     __tablename__ = "invite_attempt"
     __table_args__ = (Index("ix_invite_attempt_ip_hash_created_at", "ip_hash", "created_at"),)

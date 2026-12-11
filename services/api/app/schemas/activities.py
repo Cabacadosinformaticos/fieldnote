@@ -57,8 +57,7 @@ def validate_options(entry_types: list[EntryType], options: ActivityOptions | No
     if not accepts_choice and "choices" in supplied:
         raise ValueError("choices are only allowed when the choice entry type is accepted")
     if not accepts_scale and not accepts_choice:
-        if options is not None:
-            raise ValueError("options are only allowed when the scale entry type is accepted")
+        raise ValueError("options are only allowed when the scale entry type is accepted")
 
     if accepts_choice:
         choices = options.choices

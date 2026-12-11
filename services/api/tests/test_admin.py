@@ -334,7 +334,10 @@ def test_unlock_after_temporary_lockout_records_account_unlocked(
     researcher.failed_logins = 5
     session.commit()
 
-    response = client.post(f"{ADMIN}/accounts/{researcher.id}/unlock", headers=bearer_headers(admin))
+    response = client.post(
+        f"{ADMIN}/accounts/{researcher.id}/unlock",
+        headers=bearer_headers(admin),
+    )
 
     assert response.status_code == 200
     assert response.json()["state"] == "active"

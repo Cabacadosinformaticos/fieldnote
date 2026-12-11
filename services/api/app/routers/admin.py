@@ -414,12 +414,14 @@ def erase_participant(
     admin: AdminUser,
     payload: ErasureConfirmRequest | None = None,
 ) -> ErasureResultOut:
-    """FR-44 and UC17: erase one participant from the live system, immediately.
-
-    The administrator confirms with a fresh TOTP code, verified against the secret of the signed-in
-    account with the same helper as the sign-in. A wrong code erases nothing and leaves
-    an ``erasure_failed`` row in the audit log; a missing code only gets the 401 (first step of the form, no row).
-    """
+    (
+        "FR-44 and UC17: erase one participant from the live system, immediately.\n\n"
+        "The administrator confirms with a fresh TOTP code, verified against the "
+        "secret of the signed-in account with the same helper as the sign-in. "
+        "A wrong code erases nothing and leaves an ``erasure_failed`` row in the "
+        "audit log; a missing code only gets the 401 (first step of the form, "
+        "no row)."
+    )
     _require_totp(session, admin, participant_id, payload.totp_code if payload else None)
     # The erasure service also closes the team request of the participant, on every path.
     result = erasure_service.erase_participant_now(session, admin, participant_id)

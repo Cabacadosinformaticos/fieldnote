@@ -128,7 +128,10 @@ def test_export_ticket_rejects_expired_tampered_wrong_study_and_access_tokens(
     token = parse_qs(urlparse(url).query)["ticket"][0]
 
     # Wrong study -> 403.
-    wrong_study = client.get(f"/api/v1/studies/{other.id}/export/download", params={"ticket": token})
+    wrong_study = client.get(
+        f"/api/v1/studies/{other.id}/export/download",
+        params={"ticket": token},
+    )
     assert wrong_study.status_code == 403
 
     # Tampered signature -> 401.
@@ -139,7 +142,10 @@ def test_export_ticket_rejects_expired_tampered_wrong_study_and_access_tokens(
 
     # Regular access token must not work as an export ticket -> 401.
     access = create_access_token(member)
-    wrong_kind = client.get(f"/api/v1/studies/{study.id}/export/download", params={"ticket": access})
+    wrong_kind = client.get(
+        f"/api/v1/studies/{study.id}/export/download",
+        params={"ticket": access},
+    )
     assert wrong_kind.status_code == 401
 
     # Expired ticket -> 401.
@@ -177,7 +183,11 @@ def test_export_ticket_enforces_membership_and_identity_role(
     assert client.post(url, json={}).status_code == 401
     assert client.post(url, json={}, headers=bearer_headers(outsider)).status_code == 403
     assert (
-        client.post(url, json={"include_identity": True}, headers=bearer_headers(member)).status_code
+        client.post(
+            url,
+            json={"include_identity": True},
+            headers=bearer_headers(member),
+        ).status_code
         == 403
     )
     assert (

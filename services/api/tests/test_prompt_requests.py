@@ -93,7 +93,13 @@ def test_roles_for_prompt_requests(
     url = f"/api/v1/studies/{study.id}/prompt-requests"
 
     assert client.get(url).status_code == 401
-    assert client.post(url, json={"activity_id": str(activity.id), "participant_ids": [str(p1.id)]}).status_code == 401
+    assert (
+        client.post(
+            url,
+            json={"activity_id": str(activity.id), "participant_ids": [str(p1.id)]},
+        ).status_code
+        == 401
+    )
 
     assert client.get(url, headers=bearer_headers(outsider)).status_code == 403
     assert (
@@ -222,7 +228,10 @@ def test_participant_must_be_active(
     response = client.post(
         f"/api/v1/studies/{study.id}/prompt-requests",
         headers=bearer_headers(principal),
-        json={"activity_id": str(activity.id), "participant_ids": [str(active.id), str(withdrawn.id)]},
+        json={
+            "activity_id": str(activity.id),
+            "participant_ids": [str(active.id), str(withdrawn.id)],
+        },
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "participant_not_active"
@@ -248,14 +257,21 @@ def test_validation_errors_for_payload_and_cross_study_references(
     url = f"/api/v1/studies/{study.id}/prompt-requests"
     headers = bearer_headers(principal)
 
-    empty = client.post(url, headers=headers, json={"activity_id": str(activity.id), "participant_ids": []})
+    empty = client.post(
+        url,
+        headers=headers,
+        json={"activity_id": str(activity.id), "participant_ids": []},
+    )
     assert empty.status_code == 422
     assert empty.json()["error"]["code"] == "validation_error"
 
     too_many = client.post(
         url,
         headers=headers,
-        json={"activity_id": str(activity.id), "participant_ids": [str(uuid.uuid4()) for _ in range(201)]},
+        json={
+            "activity_id": str(activity.id),
+            "participant_ids": [str(uuid.uuid4()) for _ in range(201)],
+        },
     )
     assert too_many.status_code == 422
     assert too_many.json()["error"]["code"] == "validation_error"

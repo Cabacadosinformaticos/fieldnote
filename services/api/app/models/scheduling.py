@@ -109,7 +109,9 @@ class PromptRequest(Base):
         DateTime(timezone=True), server_default=text("now()")
     )
     status: Mapped[str] = mapped_column(Text, server_default=text("'pending'"))
-    prompt_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("prompt.id", ondelete="SET NULL"))
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("prompt.id", ondelete="SET NULL")
+    )
     reason: Mapped[str | None] = mapped_column(Text)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import delete as sa_delete
 from sqlalchemy import Text, cast, func, select, update
+from sqlalchemy import delete as sa_delete
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError

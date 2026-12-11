@@ -663,7 +663,9 @@ def test_create_request_refuses_pending_approval_and_declined_participants(
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
     payload = {"received_at": datetime.now(UTC).isoformat()}
 
-    for index, status in enumerate((ParticipantStatus.PENDING_APPROVAL, ParticipantStatus.DECLINED)):
+    for index, status in enumerate(
+        (ParticipantStatus.PENDING_APPROVAL, ParticipantStatus.DECLINED)
+    ):
         participant = make_participant(study, alias=f"P-7{index}")
         participant.status = status
         session.commit()

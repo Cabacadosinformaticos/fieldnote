@@ -674,7 +674,8 @@ def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audi
     _add_member(session, study, user)
     headers = bearer_headers(user)
 
-    # An existing P-03 and an erased P-05 recorded in the audit log must push the next alias to P-06.
+    # Existing P-03 and erased P-05 in the audit log must push the next alias
+    # to P-06.
     make_participant(study, alias="P-03")
     session.add(
         AuditLog(
@@ -801,7 +802,9 @@ def test_list_includes_recent_adherence_for_visible_participants_only(
     rows = {row["id"]: row for row in response.json()}
 
     active_today = next(
-        item for item in rows[str(active.id)]["adherence_recent"] if item["date"] == today.isoformat()
+        item
+        for item in rows[str(active.id)]["adherence_recent"]
+        if item["date"] == today.isoformat()
     )
     assert active_today == {"date": today.isoformat(), "answered": 1, "sent": 2}
     withdrawn_yesterday = next(
