@@ -172,8 +172,8 @@ services:
       FIELDNOTE_RABBITMQ_URL: amqp://${RABBITMQ_USER:-fieldnote}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
-      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_api:${FIELDNOTE_API_DB_PASSWORD:?set FIELDNOTE_API_DB_PASSWORD
-        in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
+      FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_media_worker:${FIELDNOTE_MEDIA_WORKER_DB_PASSWORD:?set
+        FIELDNOTE_MEDIA_WORKER_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000
     depends_on:
       rabbitmq3:
         condition: service_healthy

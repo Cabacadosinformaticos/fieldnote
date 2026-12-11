@@ -363,7 +363,7 @@ services:
         is required, see .env.example}@rabbitmq:5672/
       FIELDNOTE_MEDIA_PUBLIC_ENDPOINT: ${FIELDNOTE_MEDIA_PUBLIC_ENDPOINT:-http://10.0.2.2:8090}
       FIELDNOTE_DATABASE_URL: postgresql+psycopg://fieldnote_backup:${FIELDNOTE_BACKUP_DB_PASSWORD:?set
-        FIELDNOTE_BACKUP_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_interval=2&keepalives_count=3&tcp_user_timeout=10000
+        FIELDNOTE_BACKUP_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_BACKUPS_BUCKET: ${BACKUP_BUCKET:-backups}
       FIELDNOTE_BACKUP_PUBLIC_KEY_FILE: /run/secrets/backup_public.pem
       FIELDNOTE_BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}

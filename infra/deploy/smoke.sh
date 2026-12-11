@@ -96,6 +96,14 @@ request POST /api/v1/auth/totp/enrolment/confirm \
         --arg code "$TOTP_CODE" \
         '{email: $email, password: $password, totp_code: $code}')" >/dev/null
 
+# A TOTP code works once per 30 s step (replay protection), and confirm just spent this
+# one, so wait for the next step and sign in with a fresh code.
+sleep $((31 - $(date +%s) % 30))
+TOTP_CODE="$(api_exec python -c \
+    'import sys; from app.security import totp; print(totp.generate_code(sys.argv[1]))' \
+    "$TOTP_SECRET" | tr -d '\r\n')"
+non_empty "$TOTP_CODE" || fail "could not generate a TOTP code"
+
 login="$(request POST /api/v1/auth/login \
     "$(jq -n --arg email "$ADMIN_EMAIL" --arg password "$ADMIN_PASSWORD" \
         --arg code "$TOTP_CODE" \
