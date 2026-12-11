@@ -45,15 +45,18 @@ ERASURE_CANCEL = "/api/v1/participation/me/erasure/cancel"
 
 
 def _account(token: str) -> dict[str, str]:
+    """Build Authorization header for an Account bearer token."""
     return {"Authorization": f"Account {token}"}
 
 
 def _device(token: str) -> dict[str, str]:
+    """Build Authorization header for a participant Device token."""
     return {"Authorization": f"Device {token}"}
 
 
 @pytest.fixture(autouse=True)
 def _fast_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zero out artificial failure delays and clear in-memory rate limits around each test."""
     monkeypatch.setattr(account_service.settings, "account_failure_delay_seconds", 0.0)
     account_service.reset_rate_limits()
     yield
@@ -62,12 +65,14 @@ def _fast_checks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def sent_mail(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Capture outbound 6-digit email verification codes without calling SMTP."""
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_email_code", lambda to, code: sent.append((to, code)))
     return sent
 
 
 def _create_recovery(client: TestClient) -> dict[str, object]:
+    """Create a pending recovery-code account and return its JSON payload."""
     response = client.post(RECOVERY)
     assert response.status_code == 201
     return response.json()
@@ -80,6 +85,7 @@ def _confirm(
     device_tokens: list[str] | None = None,
     pool_credential: str | None = None,
 ):
+    """Confirm a pending account and optionally link device tokens or a pool credential."""
     return client.post(
         CONFIRM,
         json={
@@ -91,6 +97,7 @@ def _confirm(
 
 
 def _request_email_code(client: TestClient, email: str, token: str | None = None) -> None:
+    """Request a 6-digit email verification code (anonymously or attached to an existing account)."""
     headers = _account(token) if token is not None else {}
     response = client.post(EMAIL_CODES, json={"email": email}, headers=headers)
     assert response.status_code == 202, response.text
@@ -99,6 +106,7 @@ def _request_email_code(client: TestClient, email: str, token: str | None = None
 def test_recovery_account_returns_the_code_once_and_stores_only_a_hash_and_lookup(
     client: TestClient, session: Session
 ) -> None:
+    """Verify recovery creation returns the XXXX-XXXX-XXXX-XXXX code once and stores only Argon2id hash + HMAC lookup."""
     body = _create_recovery(client)
     code = body["recovery_code"]
 
@@ -125,6 +133,7 @@ def test_recovery_account_returns_the_code_once_and_stores_only_a_hash_and_looku
 def test_confirmation_links_the_participations_of_the_phone(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Confirming an account links supplied device tokens to the account and logs account_created."""
     study = make_study()
     participant = make_participant(study, device_token="phone-token", alias="P-01")
     created = _create_recovery(client)
@@ -152,6 +161,7 @@ def test_confirmation_links_the_participations_of_the_phone(
 def test_recovery_sign_in_restores_a_participation_and_replaces_the_old_token(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Signing in with a recovery code (even lowercase without dashes) rotates device tokens and invalidates old ones."""
     study = make_study()
     participant = make_participant(study, device_token="old-phone", alias="P-01")
     created = _create_recovery(client)
@@ -181,6 +191,7 @@ def test_recovery_sign_in_restores_a_participation_and_replaces_the_old_token(
 def test_restore_brings_back_a_participation_with_an_erasure_scheduled(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Restoring an account also restores participations pending erasure so the user can still cancel on the new phone."""
     study = make_study()
     participant = make_participant(study, device_token="old-phone", alias="P-01")
     participant.status = ParticipantStatus.ERASURE_SCHEDULED
@@ -206,6 +217,7 @@ def test_restore_brings_back_a_participation_with_an_erasure_scheduled(
 def test_an_unknown_recovery_code_runs_a_dummy_verification_and_a_generic_error(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Keep timing and 401 response identical for unknown recovery codes vs wrong codes on real accounts."""
     calls: list[str] = []
     monkeypatch.setattr(passwords, "dummy_verify", lambda code: calls.append(code))
     unknown = account_service.generate_recovery_code()
@@ -230,6 +242,7 @@ def test_email_code_creates_the_account_and_links_the_phone(
     make_study,
     make_participant,
 ) -> None:
+    """Verify passwordless email sign-up normalises address, encrypts email at rest, masks it in /me, and links phone."""
     study = make_study()
     participant = make_participant(study, device_token="phone-token", alias="P-01")
 
@@ -273,6 +286,7 @@ def test_email_code_creates_the_account_and_links_the_phone(
 def test_email_code_request_answers_the_same_for_known_and_unknown_addresses(
     client: TestClient, session: Session, sent_mail: list[tuple[str, str]]
 ) -> None:
+    """Prevent email enumeration by returning identical 202 payloads for registered and unknown addresses."""
     unknown = client.post(EMAIL_CODES, json={"email": "nobody@example.org"})
     assert unknown.status_code == 202
 
@@ -298,6 +312,7 @@ def test_email_code_resend_and_attempt_limits(
     session: Session,
     sent_mail: list[tuple[str, str]],
 ) -> None:
+    """Enforce resend cooldown (429) and burn the 6-digit code after 5 failed verification attempts."""
     first = client.post(EMAIL_CODES, json={"email": "limits@example.org"})
     assert first.status_code == 202
     code = sent_mail[-1][1]
@@ -317,6 +332,7 @@ def test_email_code_resend_and_attempt_limits(
         )
         assert row is not None and row.attempts == expected_attempt
 
+    # Even the right code fails once the 5-attempt cap is exhausted.
     exhausted = client.post(EMAIL_VERIFY, json={"email": "limits@example.org", "code": code})
     assert exhausted.status_code == 401
     assert session.scalar(select(ParticipantAccount)) is None
@@ -327,6 +343,7 @@ def test_add_and_remove_an_email_method(
     session: Session,
     sent_mail: list[tuple[str, str]],
 ) -> None:
+    """Verify adding email as a second method allows removing recovery_code, while the last method stays locked."""
     created = _create_recovery(client)
     assert _confirm(client, created["account_token"]).status_code == 200
     headers = _account(created["account_token"])
@@ -361,6 +378,7 @@ def test_a_conflicting_add_email_consumes_the_code(
     sent_mail: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A verified add_method code colliding with an existing account returns 409 and burns the code against replay."""
     monkeypatch.setattr(account_service.settings, "account_email_resend_seconds", 0)
     email = "taken@example.org"
 
@@ -405,6 +423,7 @@ def test_a_conflicting_add_email_consumes_the_code(
 def test_the_last_method_cannot_be_removed(
     client: TestClient,
 ) -> None:
+    """Ensure deleting the sole sign-in method on an account returns 409 last_sign_in_method."""
     created = _create_recovery(client)
     _confirm(client, created["account_token"])
 
@@ -417,6 +436,7 @@ def test_the_last_method_cannot_be_removed(
 def test_delete_the_account_keeps_the_participations_working(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Default account deletion removes account/links only and leaves active study participations untouched."""
     study = make_study()
     make_participant(study, device_token="phone-token")
     created = _create_recovery(client)
@@ -438,6 +458,7 @@ def test_delete_the_account_keeps_the_participations_working(
 def test_delete_with_the_option_schedules_every_study_and_deletes_the_pool_member(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """With erase_study_data=true, schedule erasure across all linked studies, drop pool member, and unlink invitations."""
     first = make_study(title="First")
     second = make_study(title="Second")
     one = make_participant(first, device_token="first-phone", alias="P-01")
@@ -500,6 +521,7 @@ def test_delete_with_the_option_schedules_every_study_and_deletes_the_pool_membe
 def test_link_participations_after_the_account_exists(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Verify /participations/link attaches a new study device token to an already-confirmed account."""
     study = make_study()
     participant = make_participant(study, device_token="later-phone")
     created = _create_recovery(client)
@@ -523,6 +545,7 @@ def test_email_sign_in_to_an_existing_account_rotates_the_tokens_again(
     make_study,
     make_participant,
 ) -> None:
+    """Signing in again via email reuses the existing account (created=False) and rotates participation device tokens."""
     study = make_study()
     make_participant(study, device_token="phone-token")
     _request_email_code(client, "return@example.org")
@@ -534,6 +557,7 @@ def test_email_sign_in_to_an_existing_account_rotates_the_tokens_again(
     assert first.status_code == 200
     first_token = first.json()["participations"][0]["device_token"]
 
+    # Backdate created_at instead of sleeping past the resend cooldown — life is too short.
     for row in session.scalars(select(AccountEmailCode)):
         row.created_at = datetime.now(UTC) - timedelta(minutes=5)
     session.commit()
@@ -553,12 +577,14 @@ def test_email_sign_in_to_an_existing_account_rotates_the_tokens_again(
 
 
 def test_account_token_is_required_and_validated(client: TestClient) -> None:
+    """Reject missing, malformed, or Bearer-prefixed tokens on Account-authenticated routes with 401."""
     assert client.get(ME).status_code == 401
     assert client.get(ME, headers={"Authorization": "Account not-a-token"}).status_code == 401
     assert client.get(ME, headers={"Authorization": "Bearer something"}).status_code == 401
 
 
 def test_email_encryption_uses_a_fresh_nonce_and_rejects_tampering() -> None:
+    """Check AEAD email encryption randomises nonces, binds AAD to account_id, and rejects bit-flips."""
     account_id = uuid.uuid4()
     first = account_service.encrypt_email("person@example.org", account_id)
     second = account_service.encrypt_email("person@example.org", account_id)
@@ -566,6 +592,7 @@ def test_email_encryption_uses_a_fresh_nonce_and_rejects_tampering() -> None:
     assert first != second
     assert account_service.decrypt_email(first, account_id) == "person@example.org"
 
+    # Flip one bit in the tag/ciphertext to make sure AEAD authentication catches tampering.
     tampered = bytearray(first)
     tampered[-1] ^= 1
     assert account_service.decrypt_email(bytes(tampered), account_id) is None
@@ -573,6 +600,7 @@ def test_email_encryption_uses_a_fresh_nonce_and_rejects_tampering() -> None:
 
 
 def test_production_refuses_a_missing_or_malformed_email_encryption_key() -> None:
+    """Fail fast on startup if production lacks a valid base64 email encryption key."""
     with pytest.raises(ValidationError):
         account_service.AccountSettings(environment="production", account_email_encryption_key=None)
     with pytest.raises(ValidationError):
@@ -580,6 +608,7 @@ def test_production_refuses_a_missing_or_malformed_email_encryption_key() -> Non
 
 
 def test_production_refuses_default_lookup_and_encryption_keys() -> None:
+    """Refuse to boot production with the dev fallback HMAC lookup or AES encryption keys."""
     valid_encryption_key = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
     with pytest.raises(ValidationError, match="FIELDNOTE_ACCOUNT_RECOVERY_LOOKUP_KEY"):
@@ -617,6 +646,7 @@ def test_production_refuses_default_lookup_and_encryption_keys() -> None:
 def test_restore_on_second_phone_revokes_previous_account_tokens(
     client: TestClient, session: Session
 ) -> None:
+    """Signing in with recovery on a new device revokes older account tokens with invalid_account_token."""
     created = _create_recovery(client)
     first_token = created["account_token"]
     assert _confirm(client, first_token).status_code == 200
@@ -640,6 +670,7 @@ def test_restore_on_second_phone_revokes_previous_account_tokens(
 def test_account_rate_limit_uses_forwarded_ip_address(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Rate-limit failed recovery sign-ins per X-Forwarded-For client IP, falling back to peer IP."""
     monkeypatch.setattr(account_service.settings, "account_max_failures_per_ip", 2)
     ip_a = {"X-Forwarded-For": "198.51.100.81"}
     ip_b = {"X-Forwarded-For": "198.51.100.82"}
@@ -665,9 +696,11 @@ def test_account_rate_limit_uses_forwarded_ip_address(
 
 
 def test_mail_is_sent_through_smtp(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify send_email_code builds an email with the 6-digit code and connects to configured SMTP port."""
     captured: dict[str, object] = {}
 
     class FakeSMTP:
+        """Minimal smtplib.SMTP double that records the outbound message."""
         def __init__(self, host: str, port: int, timeout: float) -> None:
             captured["server"] = (host, port, timeout)
 
@@ -698,6 +731,7 @@ def test_account_deletion_with_erase_links_pending_team_request_for_the_job(
     make_participant,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Ensure self-service erasure links any open researcher erasure request so run_once closes it cleanly."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     participant = make_participant(study, device_token="acct-erase-phone", alias="P-09")
@@ -730,6 +764,7 @@ def test_account_deletion_with_erase_links_pending_team_request_for_the_job(
     assert linked.details is not None
     assert linked.details["request_id"] == str(request.id)
 
+    # Rewind due timestamp so the erasure job picks it up right away without waiting 7 days.
     monkeypatch.setattr(storage, "delete_participant_objects", lambda _pid: 0)
     participant.erasure_due_at = datetime.now(UTC) - timedelta(minutes=1)
     session.commit()

@@ -11,6 +11,7 @@ from tests.conftest import engine
 
 
 def _insert_row(session: Session, action: str = "append_only_test") -> AuditLog:
+    """Insert and flush a minimal system AuditLog row for trigger tests."""
     row = AuditLog(actor_type=AuditActorType.SYSTEM, action=action)
     session.add(row)
     session.flush()
@@ -18,6 +19,7 @@ def _insert_row(session: Session, action: str = "append_only_test") -> AuditLog:
 
 
 def test_audit_log_allows_insert(session: Session) -> None:
+    """Verify normal inserts into audit_log succeed."""
     row = _insert_row(session, action="insert_allowed")
 
     loaded = session.scalar(select(AuditLog).where(AuditLog.id == row.id))
@@ -26,6 +28,7 @@ def test_audit_log_allows_insert(session: Session) -> None:
 
 
 def test_audit_log_blocks_update(session: Session) -> None:
+    """Confirm DB trigger rejects UPDATE on audit_log."""
     row = _insert_row(session)
 
     with pytest.raises(DatabaseError, match="audit_log is append only"):
@@ -36,6 +39,7 @@ def test_audit_log_blocks_update(session: Session) -> None:
 
 
 def test_audit_log_blocks_delete(session: Session) -> None:
+    """Confirm DB trigger rejects DELETE on audit_log when maintenance mode is off."""
     row = _insert_row(session)
 
     with pytest.raises(DatabaseError, match="audit_log is append only"):
@@ -44,6 +48,7 @@ def test_audit_log_blocks_delete(session: Session) -> None:
 
 
 def test_audit_log_blocks_truncate(session: Session) -> None:
+    """Confirm DB trigger rejects TRUNCATE TABLE audit_log."""
     _insert_row(session)
 
     with pytest.raises(DatabaseError, match="audit_log is append only"):

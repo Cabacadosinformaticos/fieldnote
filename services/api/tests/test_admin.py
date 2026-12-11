@@ -1,3 +1,5 @@
+"""Admin endpoints tests: account provisioning, locking, TOTP reset, study overview, and audit log."""
+
 import uuid
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -44,16 +46,19 @@ PASSWORD = "correct horse battery staple"
 
 @pytest.fixture
 def admin(make_user) -> UserAccount:
+    """Admin user fixture for /admin requests."""
     return make_user(email="admin@example.org", role=UserRole.ADMIN)
 
 
 @pytest.fixture
 def researcher(make_user) -> UserAccount:
+    """Standard researcher fixture used both as target and unauthorized caller."""
     return make_user(email="researcher@example.org")
 
 
 @pytest.fixture
 def sent_links(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Capture outbound account-setup links instead of hitting SMTP."""
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_account_link", lambda to, token: sent.append((to, token)))
     return sent
@@ -69,6 +74,7 @@ def _add_event(
     target: str | None = None,
     details: dict[str, object] | None = None,
 ) -> AuditLog:
+    """Seed an AuditLog row with a controlled timestamp for filtering and pagination tests."""
     event = AuditLog(
         actor_type=actor_type,
         actor_id=actor_id,
@@ -85,6 +91,7 @@ def _add_event(
 def test_accounts_are_admin_only(
     client: TestClient, admin: UserAccount, researcher: UserAccount, bearer_headers
 ) -> None:
+    """Reject unauthenticated (401) and researcher (403) callers on /admin/accounts."""
     assert client.get(f"{ADMIN}/accounts").status_code == 401
     assert client.get(f"{ADMIN}/accounts", headers=bearer_headers(researcher)).status_code == 403
     assert (
@@ -104,6 +111,7 @@ def test_create_account_mails_a_link_and_stores_no_usable_password(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Verify admin provisioning normalises email/name, emails a setup token, and leaves no guessable password."""
     response = client.post(
         f"{ADMIN}/accounts",
         headers=bearer_headers(admin),
@@ -125,6 +133,7 @@ def test_create_account_mails_a_link_and_stores_no_usable_password(
     assert body["last_session_at"] is None
     assert body["totp_enrolled"] is False
     assert body["mail_sent"] is True
+    # No temporary passwords in responses, ever.
     assert "temporary_password" not in body
 
     stored = session.scalar(
@@ -163,6 +172,7 @@ def test_create_account_reports_mail_failure_but_keeps_the_account(
     bearer_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """When SMTP fails on creation, keep the account (201, mail_sent=False), drop the orphan token, and audit it."""
     def fail(to: str, token: str) -> None:
         raise mail.MailUnavailable("down")
 
@@ -196,6 +206,7 @@ def test_create_account_refuses_a_duplicate_email_ignoring_case(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Reject duplicate emails regardless of casing with 409 email_in_use."""
     headers = bearer_headers(admin)
     first = client.post(f"{ADMIN}/accounts", headers=headers, json={"email": "ana@example.org"})
     second = client.post(f"{ADMIN}/accounts", headers=headers, json={"email": "ANA@example.org"})
@@ -213,6 +224,7 @@ def test_list_accounts_shows_role_state_studies_and_last_session(
     make_study,
     bearer_headers,
 ) -> None:
+    """Verify /admin/accounts aggregates study count and last login timestamp per user."""
     study = make_study()
     researcher.name = "Inês Marques"
     session.add(StudyMember(study_id=study.id, user_id=researcher.id, role=StudyRole.MEMBER))
@@ -252,6 +264,7 @@ def test_change_role_is_audited_and_a_user_cannot_change_their_own_role(
     researcher: UserAccount,
     bearer_headers,
 ) -> None:
+    """Audit role changes and prevent an admin from demoting or editing their own role (409)."""
     headers = bearer_headers(admin)
     response = client.patch(
         f"{ADMIN}/accounts/{researcher.id}", headers=headers, json={"role": "admin"}
@@ -281,6 +294,7 @@ def test_lock_revokes_refresh_tokens_and_blocks_sign_in_until_unlocked(
     researcher: UserAccount,
     bearer_headers,
 ) -> None:
+    """Verify admin deactivation revokes refresh tokens, blocks login, and logs deactivation/reactivation."""
     _, refresh = tokens.create_refresh_token(session, researcher.id)
     session.commit()
     headers = bearer_headers(admin)
@@ -330,6 +344,7 @@ def test_unlock_after_temporary_lockout_records_account_unlocked(
     researcher: UserAccount,
     bearer_headers,
 ) -> None:
+    """Unlocking a temporary brute-force lockout writes account_unlocked (distinct from admin reactivation)."""
     researcher.locked_until = datetime.now(UTC) + timedelta(minutes=15)
     researcher.failed_logins = 5
     session.commit()
@@ -358,6 +373,7 @@ def test_reset_totp_clears_secret_revokes_tokens_and_forces_reenrolment(
     researcher: UserAccount,
     bearer_headers,
 ) -> None:
+    """Verify TOTP reset wipes secret/confirmation/step, revokes sessions, and blocks self-reset."""
     actor = make_user(
         email="admin-one@example.org", role=UserRole.ADMIN, totp_secret=totp.generate_secret()
     )
@@ -411,6 +427,7 @@ def test_lock_immediately_rejects_an_existing_access_token(
     researcher: UserAccount,
     bearer_headers,
 ) -> None:
+    """Even a non-expired JWT must fail immediately once the account is locked (DB check in auth dep)."""
     signed_in = client.post(
         LOGIN, json={"email": researcher.email, "password": PASSWORD}
     )
@@ -435,6 +452,7 @@ def test_erasure_rejects_reuse_of_a_totp_step(
     bearer_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Immediate erasure requires a fresh TOTP code; replaying the same step fails with invalid_totp and audits it."""
     secret = totp.generate_secret()
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
     participant = make_participant(make_study())
@@ -468,6 +486,7 @@ def test_erasure_rejects_reuse_of_a_totp_step(
 def test_an_administrator_cannot_deactivate_their_own_account(
     client: TestClient, admin: UserAccount, bearer_headers
 ) -> None:
+    """Prevent the last admin from locking themselves out via 409."""
     headers = bearer_headers(admin)
 
     assert client.post(f"{ADMIN}/accounts/{admin.id}/lock", headers=headers).status_code == 409
@@ -481,6 +500,7 @@ def test_send_link_mails_a_single_use_token(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Check /send-link hashes the emailed token and lets the user confirm a new password exactly once."""
     response = client.post(
         f"{ADMIN}/accounts/{researcher.id}/send-link", headers=bearer_headers(admin)
     )
@@ -523,6 +543,7 @@ def test_send_link_reports_mail_failure_and_stores_no_token(
     bearer_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """If /send-link fails to send mail, leave no dangling reset token in DB and audit account_link_failed."""
     def fail(to: str, token: str) -> None:
         raise mail.MailUnavailable("down")
 
@@ -558,7 +579,9 @@ def test_send_link_is_limited_to_three_per_hour(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Cap /send-link at 3 requests per hour per target account (4th returns 429 link_limit_reached)."""
     headers = bearer_headers(admin)
+    # 3 per hour should be plenty unless someone loses their inbox mid-demo.
     responses = [
         client.post(f"{ADMIN}/accounts/{researcher.id}/send-link", headers=headers)
         for _ in range(4)
@@ -576,6 +599,7 @@ def test_send_link_refuses_a_deactivated_account(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Do not email setup/reset links to deactivated accounts (409 account_deactivated)."""
     headers = bearer_headers(admin)
     assert client.post(f"{ADMIN}/accounts/{researcher.id}/lock", headers=headers).status_code == 200
 
@@ -589,6 +613,7 @@ def test_send_link_refuses_a_deactivated_account(
 def test_send_link_to_an_unknown_account_returns_not_found(
     client: TestClient, admin: UserAccount, bearer_headers
 ) -> None:
+    """Return 404 account_not_found when sending a link to a nonexistent user UUID."""
     response = client.post(
         f"{ADMIN}/accounts/{uuid.uuid4()}/send-link", headers=bearer_headers(admin)
     )
@@ -606,6 +631,7 @@ def test_study_overview_lists_every_study_with_team_owner_and_counts(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify /admin/studies returns owner, team members, participant/entry totals, and None adherence for drafts."""
     study = make_study(title="Alpha")
     other = make_study(title="Beta")
     owner = make_user(email="owner@example.org")
@@ -662,6 +688,7 @@ def test_study_overview_excludes_hidden_participants_and_their_entries(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Ensure erasure-scheduled, pending-approval, and declined participants don't inflate admin study counts."""
     study = make_study(title="Visibility")
     statuses = (
         ParticipantStatus.ACTIVE,
@@ -697,6 +724,7 @@ def test_study_overview_excludes_hidden_participants_and_their_entries(
 def test_study_overview_is_admin_only(
     client: TestClient, researcher: UserAccount, bearer_headers
 ) -> None:
+    """Reject non-admin access to /admin/studies with 403."""
     assert client.get(f"{ADMIN}/studies", headers=bearer_headers(researcher)).status_code == 403
 
 
@@ -708,6 +736,7 @@ def test_admin_studies_list_shows_adherence_and_active_participants(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify running studies compute today's adherence percentage in Lisbon local time (1/3 = 33.3%)."""
     study = make_study(title="Adherence")
     study.status = StudyStatus.RUNNING
     session.commit()
@@ -754,6 +783,7 @@ def test_admin_studies_list_shows_adherence_and_active_participants(
 def test_audit_log_filters_by_actor_action_study_and_date(
     client: TestClient, session: Session, admin: UserAccount, make_study, bearer_headers
 ) -> None:
+    """Check query filters on /admin/audit-log: actor_type, action, study_id, and ISO since/until window."""
     study = make_study()
     other_study = make_study(title="Other")
     base = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
@@ -806,6 +836,7 @@ def test_audit_log_shows_the_alias_and_the_study_of_a_participant_actor(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify participant-actor rows resolve actor_name to the participant alias and attach actor_study_title."""
     study = make_study(title="Pequenos-almoços em casa")
     participant = make_participant(study, alias="P-14")
     _add_event(
@@ -835,6 +866,7 @@ def test_audit_log_resolves_the_target_of_each_kind(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Confirm target_kind/target_name resolution for accounts, studies, live/erased participants, and dangling UUIDs."""
     study = make_study(title="Viver o Jardim da Estrela")
     account = make_user(email="carla@example.org")
     account.name = "Carla Nunes"
@@ -890,6 +922,7 @@ def test_audit_log_one_filter_option_covers_two_action_codes(
     admin: UserAccount,
     bearer_headers,
 ) -> None:
+    """Verify comma-separated action filters match any listed code (used when one UI filter groups two codes)."""
     base = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
     _add_event(session, "media_failed", at=base)
     _add_event(session, "media_processing_failed", at=base + timedelta(minutes=1))
@@ -911,7 +944,9 @@ def test_audit_log_one_filter_option_covers_two_action_codes(
 def test_audit_log_paginates_with_a_cursor(
     client: TestClient, session: Session, admin: UserAccount, bearer_headers
 ) -> None:
+    """Verify reverse-chronological keyset cursor pagination plus total and page_count metadata."""
     base = datetime(2026, 10, 1, 9, 0, tzinfo=UTC)
+    # atenção: isto vem ordenado do mais recente para o mais antigo
     events = [
         _add_event(session, "login", at=base + timedelta(minutes=index)) for index in range(5)
     ]
@@ -949,6 +984,7 @@ def test_audit_log_searches_by_person_pseudonym_and_study(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Check free-text search `q` matches user names, emails, participant aliases, and study titles accurately."""
     study = make_study(title="Pequenos-almoços em casa")
     owner = make_user(email="owner@example.org")
     owner.name = "Inês Marques"
@@ -1000,6 +1036,7 @@ def test_audit_search_does_not_link_one_account_across_studies(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Privacy guard: searching a participant alias in Study A must never surface events from their alias in Study B."""
     study = make_study(title="Estudo do sono")
     other_study = make_study(title="Estudo da luz")
     first = make_participant(study, alias="P-14")
@@ -1068,6 +1105,7 @@ def test_audit_search_does_not_link_one_account_across_studies(
 def test_audit_search_is_capped_at_100_characters(
     client: TestClient, admin: UserAccount, bearer_headers
 ) -> None:
+    """Reject overly long search strings (>100 chars) with 422 validation_error."""
     response = client.get(
         f"{ADMIN}/audit-log", params={"q": "a" * 101}, headers=bearer_headers(admin)
     )
@@ -1083,8 +1121,10 @@ def test_team_request_stores_the_address_and_browser_and_the_actor_name(
     bearer_headers,
     sent_links: list[tuple[str, str]],
 ) -> None:
+    """Verify portal requests record origin_client=portal, rightmost forwarded IP, and parsed browser name."""
     admin.name = "Carla Nunes"
     session.commit()
+    # Two IPs in X-Forwarded-For: the proxy appends the real client IP on the right.
     headers = {
         **bearer_headers(admin),
         "User-Agent": (
@@ -1118,6 +1158,7 @@ def test_team_request_stores_the_address_and_browser_and_the_actor_name(
 def test_failed_portal_sign_in_keeps_the_address_and_browser(
     client: TestClient, session: Session
 ) -> None:
+    """Ensure failed portal logins still capture origin IP and browser even when actor_id is None."""
     response = client.post(
         LOGIN,
         headers={
@@ -1144,6 +1185,7 @@ def test_failed_portal_sign_in_keeps_the_address_and_browser(
 def test_participant_request_keeps_no_address_or_browser(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Data-minimisation check: mobile participant audit rows keep origin_client but strip IP and User-Agent."""
     study = make_study()
     make_participant(study, device_token="device-token", alias="P-14")
 
@@ -1171,6 +1213,7 @@ def test_participant_request_keeps_no_address_or_browser(
 
 
 def test_system_row_outside_a_request_uses_the_process_origin(session: Session) -> None:
+    """Background jobs outside HTTP requests inherit origin_client from the ContextVar process tag."""
     token = origin.set_process_client(origin.SCHEDULED_TASK)
     try:
         event = record(session, None, "plan_completed")
@@ -1186,6 +1229,7 @@ def test_system_row_outside_a_request_uses_the_process_origin(session: Session) 
 def test_audit_log_is_admin_only_and_read_only(
     client: TestClient, researcher: UserAccount, bearer_headers
 ) -> None:
+    """Confirm /admin/audit-log forbids researchers (403), unauthenticated (401), and DELETE (405)."""
     headers = bearer_headers(researcher)
 
     assert client.get(f"{ADMIN}/audit-log", headers=headers).status_code == 403
@@ -1201,6 +1245,7 @@ def test_audit_log_target_label_resolves_study_and_participant(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify target_label resolves human-readable labels for studies, participants, erased aliases, and pool batches."""
     study = make_study(title="Mobilidade urbana")
     participant = make_participant(study, alias="P-21")
     erased_id = uuid.uuid4()
@@ -1241,7 +1286,9 @@ def test_audit_log_target_label_resolves_study_and_participant(
 def test_audit_log_filters_by_lisbon_day_across_dst_offset(
     client: TestClient, session: Session, admin: UserAccount, bearer_headers
 ) -> None:
+    """Date-only since/until filters must convert Lisbon local midnight to UTC using the date's DST offset."""
     # Summer in Lisbon is UTC+1, so 2026-06-30 23:30 UTC is already 2026-07-01 00:30 in Lisbon.
+    # Careful: Lisbon changes offset in March and October, so hardcoding +00:00 breaks half the year.
     _add_event(session, "login", at=datetime(2026, 6, 30, 22, 30, tzinfo=UTC))
     _add_event(session, "study_started", at=datetime(2026, 6, 30, 23, 30, tzinfo=UTC))
     _add_event(session, "study_closed", at=datetime(2026, 7, 1, 22, 30, tzinfo=UTC))

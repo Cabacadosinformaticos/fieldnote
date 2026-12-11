@@ -17,10 +17,12 @@ MY_CONSENT = "/api/v1/participation/me/consent"
 
 
 def _device(token: str) -> dict[str, str]:
+    """Build Device Authorization header for participant endpoints."""
     return {"Authorization": f"Device {token}"}
 
 
 def _study_code(session: Session, study: Study) -> tuple[str, InviteCode]:
+    """Insert an active open study invite code and return (raw_code, row)."""
     raw = codes.generate_study_code()
     row = InviteCode(
         study_id=study.id,
@@ -39,6 +41,7 @@ def _study_code(session: Session, study: Study) -> tuple[str, InviteCode]:
 
 
 def _personal_code(session: Session, participant: Participant) -> tuple[str, InviteCode]:
+    """Insert an active single-use personal invite code and return (raw_code, row)."""
     raw = codes.generate_personal_code()
     row = InviteCode(
         study_id=participant.study_id,
@@ -59,6 +62,7 @@ def _personal_code(session: Session, participant: Participant) -> tuple[str, Inv
 def test_editing_consent_text_bumps_version_and_records_audit(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Whitespace-only or unrelated study edits leave consent_version intact; real text edits bump and audit it."""
     study = make_study(title="Mobility")
     study.consent_text = "Versão inicial do consentimento."
     principal = make_user(email="pi@example.org")
@@ -114,6 +118,7 @@ def test_editing_consent_text_bumps_version_and_records_audit(
 def test_accept_stores_snapshot_and_subsequent_edits_do_not_change_what_participant_sees(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Pin immutable consent snapshots: later researcher edits bump to 2.0 and reject stale 1.0 accepts without altering existing participants."""
     study = make_study(title="Daily routes")
     study.consent_text = "Texto original aceite pelo participante."
     principal = make_user(email="pi-snap@example.org")
@@ -205,6 +210,7 @@ def test_accept_stores_snapshot_and_subsequent_edits_do_not_change_what_particip
 def test_personal_code_rejects_stale_consent_version_without_consuming_code(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """A 409 consent_version_changed rejection must not burn the participant's personal invite code."""
     study = make_study()
     study.consent_text = "Second text."
     study.consent_version = 2
@@ -230,6 +236,7 @@ def test_personal_code_rejects_stale_consent_version_without_consuming_code(
 def test_legacy_consent_without_snapshot_falls_back_to_current_study_text(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Old consent rows created before BK-009 (text=None) fall back to study.consent_text with is_snapshot=False."""
     study = make_study(title="Legacy study")
     study.consent_text = "Texto atual do estudo."
     session.commit()
@@ -250,6 +257,7 @@ def test_legacy_consent_without_snapshot_falls_back_to_current_study_text(
 def test_participant_without_consent_gets_404(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Declined or consent-less participants get 404 consent_not_found on /participation/me/consent."""
     study = make_study()
     participant = make_participant(study, device_token="no-consent-token", alias="P-01")
     participant.status = ParticipantStatus.DECLINED

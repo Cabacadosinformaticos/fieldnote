@@ -1,3 +1,5 @@
+"""Tests for researcher entry reading: list filters, pagination, media presigning, timeline, adherence, and tags."""
+
 from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi.testclient import TestClient
@@ -27,6 +29,7 @@ from app.models.enums import (
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRole.MEMBER) -> None:
+    """Attach a user to a study with the given role."""
     from app.models import StudyMember
 
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
@@ -34,6 +37,7 @@ def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRol
 
 
 def _make_activity(session: Session, study: Study, title: str = "Walk") -> Activity:
+    """Seed a multi-type activity so entries of any test type can reference it."""
     activity = Activity(
         study_id=study.id,
         title=title,
@@ -67,6 +71,7 @@ def _make_entry(
     from_gallery: bool = False,
     captured_at: datetime | None = None,
 ) -> Entry:
+    """Insert and commit a test Entry with received_at 5s after recorded_at by default (not late)."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id if activity is not None else None,
@@ -83,6 +88,7 @@ def _make_entry(
         weather=weather,
         from_gallery=from_gallery,
         captured_at=captured_at,
+        # Only pass route when provided so default entries keep SQL NULL rather than [].
         **({"route": route} if route is not None else {}),
     )
     session.add(entry)
@@ -100,6 +106,7 @@ def _make_prompt(
     status: PromptStatus,
     scheduled_at: datetime | None = None,
 ) -> Prompt:
+    """Insert and commit a Prompt row for timeline or adherence tests."""
     prompt = Prompt(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -119,6 +126,7 @@ BASE = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
 def test_list_entries_filters_and_cursor_pagination(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify reverse-chronological cursor pagination, type_totals behaviour, and participant/activity/tag/date filters."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -234,6 +242,7 @@ def test_list_entries_filters_and_cursor_pagination(
 def test_list_entries_filters_text_free_and_late(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Check case-insensitive text search, free_only (no prompt_id), late_only, and combined filters."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -257,6 +266,7 @@ def test_list_entries_filters_text_free_and_late(
     late = _make_entry(
         session, participant, activity, recorded_at=BASE + timedelta(hours=2), body="Slept in"
     )
+    # 20 minutes between recorded_at and received_at crosses the late-submission threshold.
     late.received_at = late.recorded_at + timedelta(minutes=20)
     session.commit()
     headers = bearer_headers(user)
@@ -287,6 +297,7 @@ def test_retrying_failed_media_publishes_an_event_and_audits_it(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Retrying entry media resets only FAILED objects to UPLOADED, emits media.process outbox event, and audits."""
     from app.models import OutboxEvent
 
     study = make_study()
@@ -341,6 +352,7 @@ def test_retrying_failed_media_publishes_an_event_and_audits_it(
 def test_only_visible_participant_states_appear(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Only active, withdrawn, and removed participants' entries show up; pending, declined, and erasure_scheduled stay hidden."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -372,6 +384,7 @@ def test_only_visible_participant_states_appear(
 def test_entries_require_membership_but_administrators_pass(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Ensure /entries requires study membership (401 anon, 403 outsider) while global admins always pass."""
     study = make_study()
     member = make_user(email="member@example.org")
     outsider = make_user(email="outsider@example.org")
@@ -395,6 +408,7 @@ def test_entry_detail_signs_only_processed_media_and_audits_the_issue(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Verify entry detail signs URLs and thumbnails solely for PROCESSED media and logs one media_urls_issued row."""
     from app.services import storage
 
     monkeypatch.setattr(storage, "object_exists", lambda key: key.endswith(".thumb.jpg"))
@@ -448,6 +462,7 @@ def test_entry_detail_signs_only_processed_media_and_audits_the_issue(
     assert audits[0].target == str(entry.id)
     assert audits[0].actor_id == user.id
     assert audits[0].details == {"study_id": str(study.id), "count": 1}
+    # Check the batch action name: older code logged singular media_url_issued by mistake.
     assert (
         session.scalars(select(AuditLog).where(AuditLog.action == "media_url_issued")).all()
         == []
@@ -463,8 +478,10 @@ def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """List view signs only the first processed photo/video thumbnail per entry, skips S3 HEAD checks, and audits once."""
     from app.services import storage
 
+    # isto garante que a listagem nunca faz HEAD ao S3 por cada ficheiro
     def fail_head(_key: str) -> bool:
         raise AssertionError("list_entries must not call object_exists")
 
@@ -567,6 +584,7 @@ def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
     assert first_thumb is not None
     assert first_thumb.split("?")[0].endswith(storage.THUMBNAIL_SUFFIX)
     assert photo_media[str(first_photo.id)]["thumbnail_url_expires_at"] is not None
+    # Second photo on the same entry gets no thumbnail on the list card (only the cover image is signed).
     assert photo_media[str(second_photo.id)]["thumbnail_url"] is None
 
     video_media = {m["id"]: m for m in by_entry[str(video_entry.id)]["media"]}
@@ -589,8 +607,10 @@ def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
     assert audits[0].actor_id == user.id
     assert audits[0].details == {"count": 2}
 
+    # No thumbnails issued on a text-only filter, so no second audit row should appear.
     text_only = client.get(url, params={"entry_type": "text"}, headers=bearer_headers(user))
     assert text_only.status_code == 200
+    # Check the batch action name: older code logged singular media_url_issued by mistake.
     assert (
         len(
             session.scalars(
@@ -604,6 +624,7 @@ def test_list_entries_signs_thumbnails_and_writes_single_audit_row(
 def test_entry_detail_refuses_an_entry_of_another_study(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Prevent cross-study IDOR even when the caller is a member of both studies."""
     study = make_study(title="One")
     other = make_study(title="Two")
     user = make_user()
@@ -623,6 +644,7 @@ def test_entry_detail_refuses_an_entry_of_another_study(
 def test_timeline_has_one_lane_per_participant_and_hollow_expired_markers(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify timeline builds one lane per participant, renders expired prompts as hollow markers, and omits planned ones."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -692,6 +714,7 @@ def test_timeline_has_one_lane_per_participant_and_hollow_expired_markers(
 def test_adherence_matrix_counts_states_and_free_entries(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify adherence matrix maps prompt statuses, excludes UNPLANNED/future PLANNED from denominator, and counts free entries."""
     study = make_study()
     study.starts_on = date(2026, 1, 5)
     study.ends_on = date(2026, 1, 6)
@@ -773,6 +796,8 @@ def test_adherence_matrix_counts_states_and_free_entries(
         0: "sent_pending",
         1: "not_sent",
     }
+    # 1 answered / (1 answered + 1 expired + 1 sent_pending) = 33.3%; not_sent stays out of the denominator.
+    # Don't ask why 33.3 instead of 33.33, the API rounds to one decimal place.
     summary = body["summary"]
     assert summary["answered"] == 1
     assert summary["expired"] == 1
@@ -785,6 +810,7 @@ def test_adherence_matrix_counts_states_and_free_entries(
 def test_adherence_hides_a_participant_with_a_scheduled_erasure(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Return 404 for adherence of a participant pending erasure."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -801,6 +827,7 @@ def test_adherence_hides_a_participant_with_a_scheduled_erasure(
 
 
 def test_presign_get_uses_the_dashboard_gateway_and_path_style() -> None:
+    """Verify presigned GET URLs target the dashboard media gateway with path-style addressing and never leak the secret key."""
     from app.config import settings
     from app.services.storage import presign_get
 
@@ -815,6 +842,7 @@ def test_presign_get_uses_the_dashboard_gateway_and_path_style() -> None:
     assert "X-Amz-Signature=" in first
     assert "X-Amz-Credential=" in first
     assert "X-Amz-Expires=600" in first
+    # Paranoia check: make sure the S3 secret key isn't hiding anywhere in the query string.
     assert settings.s3_secret_key not in first
     assert first_expiry > datetime.now(UTC)
 
@@ -822,6 +850,7 @@ def test_presign_get_uses_the_dashboard_gateway_and_path_style() -> None:
 def test_put_entry_tags_replaces_the_set_and_audits_it(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify PUT /tags replaces the entry's full tag set (including clearing to []) and audits every change."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -871,6 +900,7 @@ def test_put_entry_tags_replaces_the_set_and_audits_it(
 def test_put_entry_tags_rejects_unknown_tags_and_entries_of_other_studies(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Reject tags or entries belonging to another study with 404."""
     study = make_study(title="One")
     other = make_study(title="Two")
     user = make_user()
@@ -902,6 +932,7 @@ def test_put_entry_tags_rejects_unknown_tags_and_entries_of_other_studies(
 def test_list_entries_counts_tags_free_late_and_choice_across_pages(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Ensure aggregate totals (tagged_total, tag_totals, free_total, late_total) reflect the full match set, not just page 1."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -982,6 +1013,7 @@ def test_list_entries_counts_tags_free_late_and_choice_across_pages(
 def test_entry_detail_audits_media_count_location_and_exposes_prompt_times(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify entry detail exposes prompt lifecycle timestamps and logs separate audits for media URLs and GPS coordinates."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -1053,6 +1085,7 @@ def test_entry_detail_audits_media_count_location_and_exposes_prompt_times(
         "+00:00", "Z"
     )
 
+    # Opening detail of a plain entry without location/media shouldn't write extra audit noise.
     plain_detail = client.get(f"/api/v1/studies/{study.id}/entries/{plain.id}", headers=headers)
     assert plain_detail.status_code == 200
     assert plain_detail.json()["prompt_sent_at"] is None
@@ -1080,6 +1113,7 @@ def test_route_points_are_only_returned_by_audited_entry_detail(
     make_participant,
     bearer_headers,
 ) -> None:
+    """List view returns only route_point_count; full GPS breadcrumbs require detail view and log entry_route_read."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -1120,6 +1154,7 @@ def test_entry_list_and_detail_return_weather_and_gallery_context(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Ensure weather snapshot and gallery-upload provenance (from_gallery, captured_at) appear in both list and detail."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)

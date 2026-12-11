@@ -1,3 +1,5 @@
+"""Tests for study activity CRUD, response scale/choice validation, and role permissions."""
+
 import uuid
 
 import pytest
@@ -17,6 +19,7 @@ NUMBER_SCALE = {
 
 
 def _payload(**overrides):
+    """Build a valid default activity payload with optional field overrides."""
     payload = {
         "title": "Walk",
         "instructions": "Record a short walk and what you noticed.",
@@ -34,17 +37,20 @@ def _payload(**overrides):
 
 
 def _add_member(session: Session, study_id, user: UserAccount, role: StudyRole) -> None:
+    """Insert a StudyMember row and commit so route checks see it immediately."""
     session.add(StudyMember(study_id=study_id, user_id=user.id, role=role))
     session.commit()
 
 
 @pytest.fixture
 def principal(make_user) -> UserAccount:
+    """Create the study's principal investigator."""
     return make_user(email="principal@example.org")
 
 
 @pytest.fixture
 def study(session: Session, make_study, principal: UserAccount) -> Study:
+    """Create a study owned by the principal investigator fixture."""
     study = make_study(title="Urban walks")
     _add_member(session, study.id, principal, StudyRole.PRINCIPAL_INVESTIGATOR)
     return study
@@ -52,6 +58,7 @@ def study(session: Session, make_study, principal: UserAccount) -> Study:
 
 @pytest.fixture
 def designer(session: Session, study: Study, make_user) -> UserAccount:
+    """Co-investigator fixture: allowed to create, edit, and delete activities."""
     designer = make_user(email="co@example.org")
     _add_member(session, study.id, designer, StudyRole.CO_INVESTIGATOR)
     return designer
@@ -59,6 +66,7 @@ def designer(session: Session, study: Study, make_user) -> UserAccount:
 
 @pytest.fixture
 def member(session: Session, study: Study, make_user) -> UserAccount:
+    """Plain study member fixture: read-only access to activities."""
     member = make_user(email="member@example.org")
     _add_member(session, study.id, member, StudyRole.MEMBER)
     return member
@@ -67,6 +75,7 @@ def member(session: Session, study: Study, make_user) -> UserAccount:
 def test_create_an_activity_with_an_entry_type_list_and_no_scale(
     client: TestClient, session: Session, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Verify activity creation persists defaults, sets options=None when no scale/choice, and logs an audit row."""
     response = client.post(
         f"/api/v1/studies/{study.id}/activities",
         headers=bearer_headers(designer),
@@ -99,6 +108,7 @@ def test_activity_route_setting_round_trips_on_create_and_update(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Check track_route toggles cleanly on POST and subsequent PATCH."""
     url = f"/api/v1/studies/{study.id}/activities"
     created = client.post(
         url,
@@ -120,6 +130,7 @@ def test_activity_route_setting_round_trips_on_create_and_update(
 def test_create_an_activity_with_each_response_scale(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Verify all four scale types (numbers, faces, text, slider) pass validation and persist their options."""
     url = f"/api/v1/studies/{study.id}/activities"
 
     numbers = client.post(
@@ -177,6 +188,7 @@ def test_create_an_activity_with_each_response_scale(
 def test_create_choice_activity_with_options(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Confirm choice options strip surrounding whitespace and keep scale_type=None."""
     response = client.post(
         f"/api/v1/studies/{study.id}/activities",
         headers=bearer_headers(designer),
@@ -191,6 +203,7 @@ def test_create_choice_activity_with_options(
 def test_create_mixed_scale_and_choice_activity(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Ensure a single activity can combine both scale and choice entry types and options."""
     response = client.post(
         f"/api/v1/studies/{study.id}/activities",
         headers=bearer_headers(designer),
@@ -276,6 +289,8 @@ def test_invalid_activities_are_refused(
     bearer_headers,
     overrides: dict,
 ) -> None:
+    """Reject malformed entry_types, mismatched scale/choice options, inverted time windows, and bad bounds with 422."""
+    # Yes, that parameter list is huge, every edge case in the schema validator bit us once.
     response = client.post(
         f"/api/v1/studies/{study.id}/activities",
         headers=bearer_headers(designer),
@@ -292,6 +307,7 @@ def test_activities_are_listed_read_updated_and_deleted(
     member: UserAccount,
     bearer_headers,
 ) -> None:
+    """Exercise full CRUD lifecycle on activities, including PATCH cross-field validation and audit entries."""
     url = f"/api/v1/studies/{study.id}/activities"
     created = client.post(url, headers=bearer_headers(designer), json=_payload()).json()
     activity_url = f"{url}/{created['id']}"
@@ -326,6 +342,7 @@ def test_activities_are_listed_read_updated_and_deleted(
     )
     assert invalid.status_code == 422
 
+    # Dropping "scale" from entry_types without clearing options must fail validation too.
     removed_scale = client.patch(
         activity_url,
         headers=bearer_headers(designer),
@@ -353,6 +370,7 @@ def test_activity_order_does_not_change_when_titles_are_renamed(
     member: UserAccount,
     bearer_headers,
 ) -> None:
+    """Pin stable creation ordering so renaming activities never shuffles the list in the UI."""
     url = f"/api/v1/studies/{study.id}/activities"
     first = client.post(url, headers=bearer_headers(designer), json=_payload(title="Zulu"))
     second = client.post(url, headers=bearer_headers(designer), json=_payload(title="Alpha"))
@@ -385,6 +403,7 @@ def test_an_activity_of_another_study_is_not_found(
     make_study,
     bearer_headers,
 ) -> None:
+    """Prevent cross-study IDOR: requesting another study's activity ID under our study returns 404."""
     other = make_study(title="Other")
     activity = Activity(
         study_id=other.id,
@@ -410,6 +429,7 @@ def test_an_activity_of_another_study_is_not_found(
 def test_an_outsider_cannot_read_or_change_activities(
     client: TestClient, study: Study, make_user, bearer_headers
 ) -> None:
+    """Verify non-members get 403 and unauthenticated requests get 401."""
     outsider = make_user(email="outsider@example.org")
     url = f"/api/v1/studies/{study.id}/activities"
 
@@ -425,6 +445,7 @@ def test_a_closed_study_cannot_receive_activities(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Block adding new activities once a study is closed (409 study_closed)."""
     study.status = StudyStatus.CLOSED
     session.commit()
 
@@ -440,6 +461,7 @@ def test_a_closed_study_cannot_receive_activities(
 def test_an_administrator_can_manage_a_study(
     client: TestClient, study: Study, make_user, bearer_headers
 ) -> None:
+    """Confirm global admins can create activities in any study without being listed in StudyMember."""
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN)
 
     response = client.post(
@@ -457,6 +479,7 @@ def test_a_member_cannot_design_activities_but_can_read_them(
     member: UserAccount,
     bearer_headers,
 ) -> None:
+    """Enforce read-only access for plain members: GET succeeds, POST/PATCH/DELETE return 403."""
     url = f"/api/v1/studies/{study.id}/activities"
     created = client.post(url, headers=bearer_headers(designer), json=_payload()).json()
     activity_url = f"{url}/{created['id']}"

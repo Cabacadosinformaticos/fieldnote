@@ -1,3 +1,5 @@
+"""Shared pytest fixtures for the API test suite: isolated test DB, rollback sessions, and factories."""
+
 import os
 import secrets
 from collections.abc import Callable, Iterator
@@ -46,12 +48,13 @@ engine = create_engine(
 
 
 def _create_database_if_missing() -> None:
+    """Create the test database if needed using an autocommit maintenance connection."""
     maintenance_database = (
         _base_url.database if _base_url.database != TEST_DATABASE_NAME else "postgres"
     )
     maintenance_engine = create_engine(
         _base_url.set(database=maintenance_database),
-        isolation_level="AUTOCOMMIT",
+        isolation_level="AUTOCOMMIT",  # CREATE DATABASE cannot run inside a transaction block
         connect_args={"connect_timeout": 5},
     )
     try:
@@ -67,6 +70,7 @@ def _create_database_if_missing() -> None:
 
 
 def _run_migrations() -> None:
+    """Apply Alembic migrations up to head against the test database."""
     config = Config(str(API_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(API_DIR / "migrations"))
     command.upgrade(config, "head")
@@ -74,6 +78,7 @@ def _run_migrations() -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def _database() -> Iterator[None]:
+    """Ensure the test schema is ready once before any test runs."""
     _create_database_if_missing()
     _run_migrations()
     yield
@@ -81,8 +86,10 @@ def _database() -> Iterator[None]:
 
 @pytest.fixture
 def session() -> Iterator[Session]:
+    """Yield a Session wrapped in an outer transaction that rolls back after each test."""
     connection = engine.connect()
     transaction = connection.begin()
+    # sem savepoint os commits dos testes ficavam presos na BD
     test_session = Session(
         bind=connection,
         expire_on_commit=False,
@@ -98,10 +105,12 @@ def session() -> Iterator[Session]:
 
 @pytest.fixture
 def client(session: Session) -> Iterator[TestClient]:
+    """FastAPI TestClient wired to the per-test rolled-back session over HTTPS."""
     def override() -> Iterator[Session]:
         yield session
 
     app.dependency_overrides[get_session] = override
+    # base_url must be https because the refresh cookie sets the Secure flag.
     with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
     app.dependency_overrides.clear()
@@ -109,6 +118,7 @@ def client(session: Session) -> Iterator[TestClient]:
 
 @pytest.fixture
 def make_user(session: Session) -> Callable[..., UserAccount]:
+    """Factory fixture that inserts and commits a UserAccount (defaults to researcher)."""
     def _make_user(
         email: str = "researcher@example.org",
         password: str = TEST_PASSWORD,
@@ -134,6 +144,7 @@ def make_user(session: Session) -> Callable[..., UserAccount]:
 
 @pytest.fixture
 def make_study(session: Session) -> Callable[..., Study]:
+    """Factory fixture that creates a balanced Lisbon-timezone study with a random device salt."""
     def _make_study(title: str = "A study") -> Study:
         study = Study(
             title=title,
@@ -152,6 +163,7 @@ def make_study(session: Session) -> Callable[..., Study]:
 
 @pytest.fixture
 def make_participant(session: Session) -> Callable[..., Participant]:
+    """Factory fixture for an active participant, hashing the device token if supplied."""
     def _make_participant(
         study: Study,
         device_token: str | None = None,
@@ -173,6 +185,7 @@ def make_participant(session: Session) -> Callable[..., Participant]:
 
 @pytest.fixture
 def bearer_headers() -> Callable[[UserAccount], dict[str, str]]:
+    """Build Authorization Bearer headers for a researcher or admin account."""
     def _bearer_headers(user: UserAccount) -> dict[str, str]:
         return {"Authorization": f"Bearer {create_access_token(user)}"}
 

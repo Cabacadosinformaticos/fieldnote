@@ -1,3 +1,5 @@
+"""Authentication, refresh-token rotation, admin TOTP enrolment/login, and password lifecycle tests."""
+
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -32,6 +34,7 @@ INVALID_BODY = {"error": {"code": "invalid_credentials", "message": "Invalid ema
 def test_login_returns_an_access_token_and_sets_the_refresh_cookie(
     client: TestClient, make_user
 ) -> None:
+    """Check login issues a 15-minute bearer JWT and puts the refresh token exclusively in a locked-down cookie."""
     user = make_user()
 
     response = client.post(
@@ -75,6 +78,7 @@ def test_login_returns_an_access_token_and_sets_the_refresh_cookie(
 def test_the_signed_in_user_carries_the_account_name(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Verify the user's display name is included in both login and /auth/me responses."""
     user = make_user()
     user.name = "Inês Marques"
     session.commit()
@@ -92,6 +96,7 @@ def test_the_signed_in_user_carries_the_account_name(
 def test_login_with_a_wrong_password_returns_the_generic_error(
     client: TestClient, make_user
 ) -> None:
+    """Confirm bad passwords fail with 401 and the generic invalid_credentials payload."""
     user = make_user()
 
     response = client.post(LOGIN, json={"email": user.email, "password": "not the password"})
@@ -103,6 +108,7 @@ def test_login_with_a_wrong_password_returns_the_generic_error(
 def test_login_with_an_unknown_email_returns_the_same_error_and_runs_a_dummy_verify(
     client: TestClient, make_user, monkeypatch
 ) -> None:
+    """Prevent email enumeration: unknown addresses spend Argon2 time via dummy_verify and match the 401 body."""
     user = make_user()
     calls: list[str] = []
     monkeypatch.setattr(passwords, "dummy_verify", calls.append)
@@ -118,6 +124,7 @@ def test_login_with_an_unknown_email_returns_the_same_error_and_runs_a_dummy_ver
 
 
 def test_repeated_failures_lock_the_account(client: TestClient, make_user) -> None:
+    """Ensure hitting login_max_failures locks the account and blocks even the right password."""
     user = make_user()
 
     for _ in range(settings.login_max_failures - 1):
@@ -140,6 +147,7 @@ def test_repeated_failures_lock_the_account(client: TestClient, make_user) -> No
 def test_refresh_rotates_the_token_in_the_same_family(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Verify /auth/refresh supersedes the old hashed token and keeps both rows in one family_id."""
     make_user()
     client.post(
         LOGIN, json={"email": "researcher@example.org", "password": "correct horse battery staple"}
@@ -167,6 +175,7 @@ def test_refresh_rotates_the_token_in_the_same_family(
 def test_reusing_a_superseded_token_revokes_the_family(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Reuse detection: presenting an already-rotated refresh token must burn the whole token family."""
     make_user()
     client.post(
         LOGIN, json={"email": "researcher@example.org", "password": "correct horse battery staple"}
@@ -177,6 +186,8 @@ def test_reusing_a_superseded_token_revokes_the_family(
     second = client.cookies.get(COOKIE)
     assert second
 
+    # Clear cookie jar between requests so TestClient sends only the exact Cookie header we pass.
+    # (TestClient otherwise merges jar cookies with manual headers and drives you mad.)
     client.cookies.clear()
     reused = client.post(REFRESH, headers={"Cookie": f"{COOKIE}={first}"})
     assert reused.status_code == 401
@@ -192,6 +203,7 @@ def test_reusing_a_superseded_token_revokes_the_family(
 
 
 def test_expired_access_token_is_refused(client: TestClient, make_user) -> None:
+    """Confirm expired JWTs fail with 401 token_expired rather than a generic auth error."""
     user = make_user()
     token = create_access_token(user, expires_in=timedelta(seconds=-1))
 
@@ -204,6 +216,7 @@ def test_expired_access_token_is_refused(client: TestClient, make_user) -> None:
 def test_audit_log_records_login_and_failed_login(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Verify both successful and failed logins write audit rows attributed to the user."""
     user = make_user()
     client.post(LOGIN, json={"email": user.email, "password": "correct horse battery staple"})
     client.post(LOGIN, json={"email": user.email, "password": "wrong"})
@@ -225,6 +238,7 @@ def test_audit_log_records_login_and_failed_login(
 def test_audit_log_records_a_failed_login_for_an_unknown_email(
     client: TestClient, session: Session
 ) -> None:
+    """Ensure failed attempts on non-existent emails still log login_failed with actor_id=None."""
     client.post(LOGIN, json={"email": "nobody@example.org", "password": "whatever"})
 
     row = session.scalars(select(AuditLog).where(AuditLog.action == "login_failed")).one()
@@ -233,6 +247,7 @@ def test_audit_log_records_a_failed_login_for_an_unknown_email(
 
 
 def test_logout_revokes_the_refresh_family(client: TestClient, session: Session, make_user) -> None:
+    """Check /auth/logout clears the cookie, revokes the token family, and rejects subsequent refresh."""
     make_user()
     client.post(
         LOGIN, json={"email": "researcher@example.org", "password": "correct horse battery staple"}
@@ -255,6 +270,7 @@ def test_logout_revokes_the_refresh_family(client: TestClient, session: Session,
 def test_administrator_must_enrol_confirm_and_then_supply_totp(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Walk through the full admin TOTP lifecycle: forced enrolment, confirmation, step login, and re-enrol rejection."""
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN)
     password = "correct horse battery staple"
 
@@ -306,6 +322,7 @@ def test_administrator_must_enrol_confirm_and_then_supply_totp(
     assert missing_code.status_code == 401
     assert missing_code.json()["error"]["code"] == "totp_required"
 
+    # tem de ser outro passo TOTP ou bate na proteção de reutilização
     code = totp.generate_code(
         secret, datetime.now(UTC) + timedelta(seconds=settings.totp_period_seconds)
     )
@@ -338,6 +355,7 @@ def test_administrator_must_enrol_confirm_and_then_supply_totp(
 def test_admin_two_step_login_writes_only_one_login_audit_row(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """The totp_required 401 prompt is an expected challenge, so it must not log a failure or increment failed_logins."""
     password = "correct horse battery staple"
     secret = totp.generate_secret()
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
@@ -362,6 +380,7 @@ def test_admin_two_step_login_writes_only_one_login_audit_row(
 def test_admin_login_rejects_reuse_of_a_totp_step(
     client: TestClient, make_user
 ) -> None:
+    """Pin replay protection: the same TOTP code cannot authenticate two logins within one time step."""
     secret = totp.generate_secret()
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
     code = totp.generate_code(secret)
@@ -377,6 +396,7 @@ def test_admin_login_rejects_reuse_of_a_totp_step(
 def test_temporary_lock_after_totp_failures_revokes_refresh_family(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Verify repeated bad TOTP codes lock the admin and revoke active refresh sessions immediately."""
     secret = totp.generate_secret()
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
     login = client.post(
@@ -390,6 +410,7 @@ def test_temporary_lock_after_totp_failures_revokes_refresh_family(
     assert login.status_code == 200
 
     for attempt in range(settings.login_max_failures):
+        # Yes, 000000 could actually be valid for 30 seconds, hence the loop.
         wrong_code = "000000"
         while totp.verify_code(secret, wrong_code) is not None:
             next_value = (int(wrong_code) + 1) % 10**settings.totp_digits
@@ -416,6 +437,7 @@ def test_temporary_lock_after_totp_failures_revokes_refresh_family(
 def test_admin_login_with_wrong_totp_records_bad_totp_failure(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Ensure a wrong TOTP code records login_failed with reason=bad_totp and increments failed_logins."""
     password = "correct horse battery staple"
     secret = totp.generate_secret()
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN, totp_secret=secret)
@@ -447,6 +469,7 @@ def test_admin_login_with_wrong_totp_records_bad_totp_failure(
 def test_totp_enrolment_can_be_repeated_until_the_first_code_confirms_it(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Allow restarting enrolment (e.g. if the user closed the QR modal) before confirmation overwrites the secret."""
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN)
     password = "correct horse battery staple"
 
@@ -478,6 +501,7 @@ def test_totp_enrolment_can_be_repeated_until_the_first_code_confirms_it(
 def test_totp_confirmation_needs_an_administrator_and_a_started_enrolment(
     client: TestClient, make_user
 ) -> None:
+    """Reject TOTP confirmation for researchers (403) and for admins who never called enrolment (409)."""
     password = "correct horse battery staple"
     researcher = make_user(email="researcher@example.org")
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN)
@@ -500,6 +524,7 @@ def test_totp_confirmation_needs_an_administrator_and_a_started_enrolment(
 def test_password_reset_request_answers_the_same_for_known_and_unknown_emails(
     client: TestClient, session: Session, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Keep reset requests indistinguishable to callers while hashing and persisting the 1-hour token for real users."""
     user = make_user()
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
@@ -523,6 +548,7 @@ def test_password_reset_request_answers_the_same_for_known_and_unknown_emails(
 def test_password_reset_request_sends_nothing_to_non_researcher_accounts(
     client: TestClient, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Admins cannot self-reset passwords via email (202 stays quiet so role isn't leaked)."""
     admin = make_user(email="admin-recovery@example.org", role=UserRole.ADMIN)
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
@@ -536,6 +562,7 @@ def test_password_reset_request_sends_nothing_to_non_researcher_accounts(
 def test_password_reset_confirm_changes_the_password_once_and_revokes_sessions(
     client: TestClient, session: Session, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Verify confirming a reset invalidates earlier tokens, revokes all sessions, and forbids replay."""
     user = make_user()
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
@@ -592,6 +619,7 @@ def test_password_reset_confirm_changes_the_password_once_and_revokes_sessions(
 def test_password_reset_confirm_rejects_an_expired_token(
     client: TestClient, session: Session, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Ensure expired reset tokens return 400 invalid_reset_token and leave the password untouched."""
     user = make_user()
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
@@ -613,6 +641,7 @@ def test_password_reset_confirm_rejects_an_expired_token(
 
 
 def _request_reset_token(client: TestClient, monkeypatch: pytest.MonkeyPatch, email: str) -> str:
+    """Trigger a password reset email via monkeypatched mail sender and return the raw token."""
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
     client.post(PASSWORD_RESET_REQUEST, json={"email": email})
@@ -622,6 +651,7 @@ def _request_reset_token(client: TestClient, monkeypatch: pytest.MonkeyPatch, em
 def test_password_reset_confirm_rejects_a_short_password(
     client: TestClient, session: Session, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Reject new passwords shorter than the minimum length with password_too_short."""
     user = make_user()
     raw = _request_reset_token(client, monkeypatch, user.email)
 
@@ -638,6 +668,7 @@ def test_password_reset_confirm_rejects_a_short_password(
 def test_password_reset_confirm_rejects_the_email_as_the_password(
     client: TestClient, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Reject passwords matching the account email (case-insensitively) with password_is_email."""
     user = make_user()
     raw = _request_reset_token(client, monkeypatch, user.email)
 
@@ -653,6 +684,7 @@ def test_password_reset_confirm_rejects_the_email_as_the_password(
 def test_password_reset_confirm_rejects_a_password_over_the_maximum(
     client: TestClient, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Guard Argon2 against DoS with giant passwords by enforcing MAX_PASSWORD_LENGTH."""
     user = make_user()
     raw = _request_reset_token(client, monkeypatch, user.email)
 
@@ -666,12 +698,14 @@ def test_password_reset_confirm_rejects_a_password_over_the_maximum(
 
 
 def test_new_password_rule_accepts_the_minimum_length() -> None:
+    """Boundary check: exact MIN_PASSWORD_LENGTH passes validation."""
     passwords.validate_new_password("a" * passwords.MIN_PASSWORD_LENGTH, "researcher@example.org")
 
 
 def test_login_still_accepts_a_short_password_from_an_old_account(
     client: TestClient, make_user
 ) -> None:
+    """Password length rules apply only to new passwords, so existing short passwords still log in."""
     user = make_user(password="short")
 
     response = client.post(LOGIN, json={"email": user.email, "password": "short"})
@@ -682,6 +716,7 @@ def test_login_still_accepts_a_short_password_from_an_old_account(
 def test_password_reset_requests_are_limited_to_three_per_hour(
     client: TestClient, session: Session, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Rate-limit resets to 3/hour silently (still returning 202) without writing extra tokens or audits."""
     user = make_user()
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_password_reset", lambda to, token: sent.append((to, token)))
@@ -707,6 +742,7 @@ def test_password_reset_requests_are_limited_to_three_per_hour(
 
 
 def test_password_reset_mail_carries_a_dashboard_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify reset emails put the token in the URL fragment (#token=...) rather than asking users to paste it."""
     captured: dict[str, str] = {}
 
     def fake_send(to: str, subject: str, body: str) -> None:
@@ -719,12 +755,14 @@ def test_password_reset_mail_carries_a_dashboard_link(monkeypatch: pytest.Monkey
     assert captured["to"] == "researcher@example.org"
     link = f"{settings.dashboard_base_url}/recuperar#token=raw-token"
     assert link in captured["body"]
+    # Regression guard: the old plain-text email told users to copy-paste the token by hand.
     assert "Use este token" not in captured["body"]
 
 
 def test_account_creation_mails_a_single_use_link_instead_of_a_password(
     client: TestClient, session: Session, make_user, bearer_headers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Verify admin account creation sends a 30-min setup link, sets no usable password, and burns the token on use."""
     admin = make_user(email="admin@example.org", role=UserRole.ADMIN)
     sent: list[tuple[str, str]] = []
     monkeypatch.setattr(mail, "send_account_link", lambda to, token: sent.append((to, token)))
@@ -771,17 +809,20 @@ def test_account_creation_mails_a_single_use_link_instead_of_a_password(
 
 
 def test_password_hashes_use_argon2id_with_the_required_parameters() -> None:
+    """Pin OWASP Argon2id cost parameters (m=19456, t=2, p=1) on generated hashes."""
     hashed = hash_password("correct horse battery staple")
 
     assert hashed.startswith("$argon2id$v=19$m=19456,t=2,p=1$")
 
 
 def test_production_requires_a_jwt_secret() -> None:
+    """Refuse to boot Settings in production if jwt_secret is empty."""
     with pytest.raises(ValidationError):
         Settings(environment="production", jwt_secret="", cookie_secure=True)
 
 
 def test_development_gets_a_local_jwt_secret() -> None:
+    """Ensure development Settings auto-generates a non-empty local jwt_secret."""
     development = Settings(environment="development")
 
     assert development.jwt_secret
@@ -790,6 +831,7 @@ def test_development_gets_a_local_jwt_secret() -> None:
 def test_password_reset_answers_the_same_when_mail_is_down(
     client: TestClient, make_user, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Keep returning 202 even when SMTP fails so callers cannot probe account existence via mail errors."""
     def fail(to: str, token: str) -> None:
         raise mail.MailUnavailable("down")
 
@@ -804,6 +846,7 @@ def test_password_reset_answers_the_same_when_mail_is_down(
 def test_changing_a_password_revokes_the_other_sessions(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Verify password change revokes every other refresh family while keeping the caller's current session alive."""
     user = make_user()
     current = "correct horse battery staple"
     new_password = "a different password"
@@ -858,6 +901,7 @@ def test_changing_a_password_revokes_the_other_sessions(
 def test_change_password_rejects_a_wrong_current_password_as_a_failed_sign_in(
     client: TestClient, session: Session, make_user
 ) -> None:
+    """Wrong current passwords count toward login_max_failures and lock the account just like bad logins."""
     user = make_user()
     headers = {"Authorization": f"Bearer {create_access_token(user)}"}
 
@@ -888,6 +932,7 @@ def test_change_password_rejects_a_wrong_current_password_as_a_failed_sign_in(
 
 
 def test_change_password_rejects_the_rules_with_their_codes(client: TestClient, make_user) -> None:
+    """Pin every 422 error code for password change validation: too short, is email, unchanged, too long."""
     user = make_user()
     headers = {"Authorization": f"Bearer {create_access_token(user)}"}
     current = "correct horse battery staple"

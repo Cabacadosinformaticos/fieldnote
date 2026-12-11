@@ -1,3 +1,5 @@
+"""Tests for personal activity templates: saving, listing, instantiating into a study, and ownership limits."""
+
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +20,7 @@ NUMBER_SCALE = {
 
 
 def _activity_payload(**overrides):
+    """Return a valid default activity request body with optional overrides."""
     payload = {
         "title": "Walk",
         "instructions": "Record a short walk.",
@@ -37,18 +40,21 @@ def _activity_payload(**overrides):
 
 
 def _add_member(session: Session, study_id, user: UserAccount, role: StudyRole) -> None:
+    """Insert a StudyMember row for test setup."""
     session.add(StudyMember(study_id=study_id, user_id=user.id, role=role))
     session.commit()
 
 
 @pytest.fixture
 def principal(session: Session, make_user) -> UserAccount:
+    """Principal investigator fixture for the template test study."""
     user = make_user(email="template-principal@example.org")
     return user
 
 
 @pytest.fixture
 def study(session: Session, make_study, principal: UserAccount) -> Study:
+    """Study fixture with a principal investigator attached."""
     study = make_study(title="Template study")
     _add_member(session, study.id, principal, StudyRole.PRINCIPAL_INVESTIGATOR)
     return study
@@ -56,6 +62,7 @@ def study(session: Session, make_study, principal: UserAccount) -> Study:
 
 @pytest.fixture
 def designer(session: Session, study: Study, make_user) -> UserAccount:
+    """Co-investigator who can both save templates and instantiate activities from them."""
     user = make_user(email="template-co@example.org")
     _add_member(session, study.id, user, StudyRole.CO_INVESTIGATOR)
     return user
@@ -63,6 +70,7 @@ def designer(session: Session, study: Study, make_user) -> UserAccount:
 
 @pytest.fixture
 def member(session: Session, study: Study, make_user) -> UserAccount:
+    """Plain study member: can save an activity as a personal template, cannot instantiate into a study."""
     user = make_user(email="template-member@example.org")
     _add_member(session, study.id, user, StudyRole.MEMBER)
     return user
@@ -75,6 +83,7 @@ def _create_activity(
     bearer_headers,
     **overrides,
 ):
+    """Helper to POST a new activity and return its JSON body."""
     response = client.post(
         f"/api/v1/studies/{study.id}/activities",
         headers=bearer_headers(user),
@@ -92,6 +101,7 @@ def _save_template(
     bearer_headers,
     name="Walk template",
 ):
+    """Helper to call save-as-template on an existing activity."""
     return client.post(
         f"/api/v1/studies/{study.id}/activities/{activity_id}/save-as-template",
         headers=bearer_headers(user),
@@ -102,6 +112,7 @@ def _save_template(
 def test_saving_an_activity_stores_only_validated_activity_fields(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Verify save-as-template persists and returns the activity's validated definition."""
     activity = _create_activity(
         client,
         study,
@@ -129,6 +140,7 @@ def test_template_payload_has_no_activity_identity_and_keeps_options_and_times(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Check stored JSON strips id/study_id so templates are portable across studies while keeping options and windows."""
     activity = _create_activity(
         client,
         study,
@@ -160,6 +172,7 @@ def test_template_names_are_case_insensitive_per_owner_but_not_shared(
     session: Session,
     bearer_headers,
 ) -> None:
+    """Enforce case-insensitive uniqueness per owner while letting another researcher reuse the same name."""
     activity = _create_activity(client, study, designer, bearer_headers)
     first = _save_template(client, study, activity["id"], designer, bearer_headers, "Evening")
     duplicate = _save_template(
@@ -186,8 +199,10 @@ def test_template_limit_is_enforced(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Verify saving past TEMPLATE_LIMIT fails with 409 template_limit_reached."""
     from app.services import activity_templates
 
+    # Shrink the limit instead of creating 50+ rows just to hit the cap.
     monkeypatch.setattr(activity_templates, "TEMPLATE_LIMIT", 1)
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
@@ -209,6 +224,7 @@ def test_listing_returns_only_owned_templates_newest_first(
     session: Session,
     bearer_headers,
 ) -> None:
+    """Ensure GET /activity-templates scopes to the caller and sorts newest-first."""
     first_activity = _create_activity(client, study, designer, bearer_headers, title="First")
     second_activity = _create_activity(client, study, designer, bearer_headers, title="Second")
     first = _save_template(client, study, first_activity["id"], designer, bearer_headers, "First")
@@ -217,6 +233,7 @@ def test_listing_returns_only_owned_templates_newest_first(
     )
     first_template = session.get(ActivityTemplate, uuid.UUID(first.json()["id"]))
     assert first_template is not None
+    # Backdate the first template so the sort order doesn't depend on sub-millisecond clock ties.
     first_template.created_at = datetime.now(UTC) - timedelta(days=1)
     session.commit()
     other_owner = make_user(email="template-list-other@example.org")
@@ -242,6 +259,7 @@ def test_members_can_save_but_cannot_create_from_a_template(
     member: UserAccount,
     bearer_headers,
 ) -> None:
+    """Plain members may bookmark an activity into their templates, but cannot mutate study activities from one."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], member, bearer_headers)
     assert saved.status_code == 201, saved.text
@@ -257,6 +275,7 @@ def test_members_can_save_but_cannot_create_from_a_template(
 def test_non_members_cannot_save_or_create_from_templates(
     client: TestClient, study: Study, designer: UserAccount, make_user, bearer_headers
 ) -> None:
+    """Reject non-members with 403 on both save-as-template and from-template endpoints."""
     outsider = make_user(email="template-outsider@example.org")
     activity = _create_activity(client, study, designer, bearer_headers)
 
@@ -280,6 +299,7 @@ def test_creating_from_template_copies_activity_and_records_both_audits(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Confirm instantiating from a template clones all fields to a new ID and writes the template audit row."""
     original = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, original["id"], designer, bearer_headers)
     created = client.post(
@@ -323,6 +343,7 @@ def test_creating_from_template_copies_activity_and_records_both_audits(
 def test_title_override_is_applied(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Verify optional title override replaces the template's saved title on instantiation."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
 
@@ -343,6 +364,7 @@ def test_closed_study_refuses_creation_from_template(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Ensure closed studies refuse from-template creation with 409 study_closed."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
     study.status = StudyStatus.CLOSED
@@ -365,6 +387,7 @@ def test_corrupt_template_payload_is_rejected_when_used(
     designer: UserAccount,
     bearer_headers,
 ) -> None:
+    """Re-validate stored JSON payload on use so stale/corrupt rows return 422 template_invalid instead of 500."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
     template = session.get(ActivityTemplate, uuid.UUID(saved.json()["id"]))
@@ -389,6 +412,7 @@ def test_templates_are_private_and_can_be_deleted_by_their_owner(
     make_user,
     bearer_headers,
 ) -> None:
+    """Check template deletion returns 404 to non-owners (to hide existence) and 204 to the owner."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
     outsider = make_user(email="template-delete-outsider@example.org")
@@ -424,6 +448,7 @@ def test_choice_and_scale_options_round_trip(
     entry_types,
     options,
 ) -> None:
+    """Verify nested choice and scale option dicts survive save-and-instantiate intact."""
     activity = _create_activity(
         client, study, designer, bearer_headers, entry_types=entry_types, options=options
     )
@@ -442,6 +467,7 @@ def test_choice_and_scale_options_round_trip(
 def test_from_template_route_is_not_shadowed_by_activity_id(
     client: TestClient, study: Study, designer: UserAccount, bearer_headers
 ) -> None:
+    """Route-ordering guard: POST .../activities/from-template must not be captured by /{activity_id}."""
     activity = _create_activity(client, study, designer, bearer_headers)
     saved = _save_template(client, study, activity["id"], designer, bearer_headers)
 
