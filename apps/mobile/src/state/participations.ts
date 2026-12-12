@@ -1,3 +1,6 @@
+// Local persistence for study participations: SQLite for cached study cards and SecureStore for device tokens.
+// Read by Today, Studies and Settings; updated by join, sync and erasure actions.
+
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 
@@ -30,6 +33,7 @@ export function onParticipationStatusChange(
   };
 }
 
+// Broadcasts status transitions (e.g. active -> withdrawn) so listeners can reschedule or drop notifications.
 function emitStatusChange(studyId: string, status: ParticipationStatus): void {
   for (const listener of statusListeners) {
     listener(studyId, status);
@@ -145,6 +149,7 @@ const CREATE_TABLE = `
   );
 `;
 
+// Columns added after the first schema; applied lazily with ALTER TABLE on open.
 const ADDED_COLUMNS: { name: string; definition: string }[] = [
   { name: 'description', definition: 'TEXT' },
   { name: 'consent_text', definition: 'TEXT' },
@@ -158,6 +163,7 @@ const ADDED_COLUMNS: { name: string; definition: string }[] = [
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
+// cheaper than maintaining a migration table while every change is just an added nullable column
 async function ensureColumns(db: SQLite.SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string }>(
     'PRAGMA table_info(participations)',
@@ -173,6 +179,7 @@ async function ensureColumns(db: SQLite.SQLiteDatabase): Promise<void> {
   }
 }
 
+// Singleton promise so concurrent reads on startup share one open + migrate run.
 function database(): Promise<SQLite.SQLiteDatabase> {
   if (!databasePromise) {
     databasePromise = (async () => {
@@ -205,6 +212,7 @@ type ParticipationRow = {
   updated_at: string;
 };
 
+// Type guard for JSON-stored team entries (structured member object vs legacy string).
 function isTeamMember(item: unknown): item is Exclude<TeamMemberLike, string> {
   if (typeof item !== 'object' || item === null) {
     return false;
@@ -213,6 +221,7 @@ function isTeamMember(item: unknown): item is Exclude<TeamMemberLike, string> {
   return typeof candidate.name === 'string' || typeof candidate.email === 'string';
 }
 
+// Safely parses the JSON-encoded team column; corrupted data degrades to an empty array.
 function parseTeam(value: string | null): TeamMemberLike[] {
   if (!value) {
     return [];
@@ -230,6 +239,7 @@ function parseTeam(value: string | null): TeamMemberLike[] {
   }
 }
 
+// Maps a snake_case SQLite row into the camelCase Participation object used by screens.
 function toParticipation(row: ParticipationRow): Participation {
   return {
     studyId: row.study_id,
@@ -253,18 +263,22 @@ function toParticipation(row: ParticipationRow): Participation {
   };
 }
 
+// Builds the SecureStore key for a study's device bearer token.
 export function deviceTokenKey(studyId: string): string {
   return `${TOKEN_PREFIX}${studyId}`;
 }
 
+// Saves a per-study device bearer token in the OS keystore.
 export async function saveDeviceToken(studyId: string, deviceToken: string): Promise<void> {
   await SecureStore.setItemAsync(deviceTokenKey(studyId), deviceToken);
 }
 
+// Reads a per-study device bearer token from SecureStore, or null if absent.
 export async function getDeviceToken(studyId: string): Promise<string | null> {
   return SecureStore.getItemAsync(deviceTokenKey(studyId));
 }
 
+// Upserts a cached study card in SQLite and notifies listeners if the status changed.
 export async function saveParticipation(input: ParticipationInput): Promise<void> {
   const db = await database();
   const previous = await db.getFirstAsync<{ status: ParticipationStatus }>(
@@ -320,11 +334,13 @@ export async function saveParticipation(input: ParticipationInput): Promise<void
       new Date().toISOString(),
     ],
   );
+  // Only emit when status actually transitions, not on routine metadata refreshes.
   if (previous?.status !== input.status) {
     emitStatusChange(input.studyId, input.status);
   }
 }
 
+// Updates only the free-entry display mode for a cached study.
 export async function setTodayFreeEntryDisplay(
   studyId: string,
   display: TodayFreeEntryDisplay,
@@ -336,6 +352,7 @@ export async function setTodayFreeEntryDisplay(
   );
 }
 
+// Fast status + alias update used when the server reports withdrawal, removal or erasure.
 export async function updateParticipationStatus(
   studyId: string,
   status: ParticipationStatus,
@@ -351,6 +368,7 @@ export async function updateParticipationStatus(
   emitStatusChange(studyId, status);
 }
 
+// Returns all cached participations ordered with the most recently updated study first.
 export async function listParticipations(): Promise<Participation[]> {
   const db = await database();
   const rows = await db.getAllAsync<ParticipationRow>(
@@ -360,6 +378,7 @@ export async function listParticipations(): Promise<Participation[]> {
   return rows.map(toParticipation);
 }
 
+// Fetches one cached participation by study ID, or null if not stored locally.
 export async function getParticipation(studyId: string): Promise<Participation | null> {
   const db = await database();
   const row = await db.getFirstAsync<ParticipationRow>(

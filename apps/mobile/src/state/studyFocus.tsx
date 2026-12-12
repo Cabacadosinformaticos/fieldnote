@@ -1,3 +1,6 @@
+// React context tracking which study is selected on the Today tab, plus a non-React bridge
+// so notification tap handlers can switch focus before Today mounts.
+
 import {
   createContext,
   useCallback,
@@ -15,6 +18,7 @@ type StudyFocusValue = {
 
 const StudyFocusContext = createContext<StudyFocusValue | null>(null);
 
+// Module-level reference to the mounted provider's setter for non-React callers.
 let applyStudyFocus: ((studyId: string) => void) | null = null;
 
 /** For code outside React: a notification makes the study it belongs to the current one. */
@@ -28,6 +32,7 @@ export function focusStudyOutsideReact(studyId: string): void {
  */
 export function StudyFocusProvider({ children }: PropsWithChildren) {
   const [focusedStudyId, setFocusedStudyId] = useState<string | null>(null);
+  // Keep focusStudy stable so the layout effect registers once and consumers don't re-render.
   const focusStudy = useCallback((studyId: string) => {
     setFocusedStudyId(studyId);
   }, []);
@@ -35,6 +40,7 @@ export function StudyFocusProvider({ children }: PropsWithChildren) {
   useLayoutEffect(() => {
     applyStudyFocus = focusStudy;
     return () => {
+      // Clear on unmount so stale setters aren't invoked if the root tree tears down.
       applyStudyFocus = null;
     };
   }, [focusStudy]);
@@ -50,6 +56,7 @@ export function StudyFocusProvider({ children }: PropsWithChildren) {
   );
 }
 
+// Reads the focused study context; fails loudly if used outside <StudyFocusProvider>.
 export function useStudyFocus(): StudyFocusValue {
   const value = useContext(StudyFocusContext);
   if (!value) {

@@ -1,3 +1,6 @@
+// Account, volunteer pool and local erasure actions used by settings, recovery and study screens.
+// Centralises the typed API wrappers, SecureStore credentials and SQLite cleanup for participations.
+
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 
@@ -21,6 +24,7 @@ import {
   type Participation,
 } from '@/state/participations';
 
+// SecureStore keys and SQLite filename kept together so local wipes do not miss one.
 const ACCOUNT_TOKEN_KEY = 'fieldnote.account.token';
 const PENDING_ACCOUNT_TOKEN_KEY = 'fieldnote.account.pendingToken';
 const PENDING_RECOVERY_CODE_KEY = 'fieldnote.account.pendingCode';
@@ -56,6 +60,7 @@ export type LinkCredentials = {
   pool_credential: string | null;
 };
 
+// Shared discriminated result so screens handle HTTP errors and offline throws the same way.
 export type ApiResult<T> = { data: T; error: null } | { data: null; error: unknown };
 
 type TypedCall<T> = Promise<{
@@ -73,10 +78,12 @@ async function settle<T>(call: TypedCall<T>): Promise<ApiResult<T>> {
     }
     return { data: null, error: error ?? { network: true } };
   } catch {
+    // fetch rejected before receiving a status (offline, DNS failure or abort)
     return { data: null, error: { network: true } };
   }
 }
 
+// In-memory mirror of the unconfirmed recovery pair for synchronous reads between screens.
 let pendingRecoveryCode: string | null = null;
 let pendingAccountToken: string | null = null;
 
@@ -97,10 +104,12 @@ export async function savePendingRecovery(
   ]);
 }
 
+// Reads the pending recovery code synchronously during transitions before SecureStore resolves.
 export function getPendingRecoveryCodeSync(): string | null {
   return pendingRecoveryCode;
 }
 
+// Loads the pending recovery code, falling back to SecureStore after an app restart.
 export async function loadPendingRecoveryCode(): Promise<string | null> {
   if (pendingRecoveryCode) {
     return pendingRecoveryCode;
@@ -112,6 +121,7 @@ export async function loadPendingRecoveryCode(): Promise<string | null> {
   return stored;
 }
 
+// Loads the temporary account token waiting for recovery confirmation.
 export async function getPendingAccountToken(): Promise<string | null> {
   if (pendingAccountToken) {
     return pendingAccountToken;
@@ -123,6 +133,7 @@ export async function getPendingAccountToken(): Promise<string | null> {
   return stored;
 }
 
+// Clears the unconfirmed recovery pair from both memory and SecureStore.
 export async function clearPendingRecovery(): Promise<void> {
   pendingRecoveryCode = null;
   pendingAccountToken = null;
@@ -132,38 +143,49 @@ export async function clearPendingRecovery(): Promise<void> {
   ]);
 }
 
+// Stores the recovery code in memory while the user walks through confirmation.
 export function setPendingRecoveryCode(code: string): void {
   pendingRecoveryCode = code;
 }
 
+// Reads the in-memory recovery code without touching SecureStore.
 export function getPendingRecoveryCode(): string | null {
   return pendingRecoveryCode;
 }
 
+// Drops only the in-memory recovery code; leaves SecureStore intact.
 export function clearPendingRecoveryCode(): void {
   pendingRecoveryCode = null;
 }
 
+// yes, every SecureStore key gets its own wrapper here so screens never hardcode key strings
+
+// Reads the confirmed account bearer token from SecureStore.
 export async function getAccountToken(): Promise<string | null> {
   return SecureStore.getItemAsync(ACCOUNT_TOKEN_KEY);
 }
 
+// Persists the confirmed account bearer token in SecureStore.
 export async function saveAccountToken(token: string): Promise<void> {
   await SecureStore.setItemAsync(ACCOUNT_TOKEN_KEY, token);
 }
 
+// Removes the account token on sign-out or account deletion.
 export async function clearAccountToken(): Promise<void> {
   await SecureStore.deleteItemAsync(ACCOUNT_TOKEN_KEY).catch(() => undefined);
 }
 
+// Reads the volunteer pool credential from SecureStore.
 export async function getPoolCredential(): Promise<string | null> {
   return SecureStore.getItemAsync(POOL_CREDENTIAL_KEY);
 }
 
+// Saves the volunteer pool credential issued on pool signup.
 export async function savePoolCredential(credential: string): Promise<void> {
   await SecureStore.setItemAsync(POOL_CREDENTIAL_KEY, credential);
 }
 
+// Deletes the pool credential when leaving the pool or wiping local data.
 export async function clearPoolCredential(): Promise<void> {
   await SecureStore.deleteItemAsync(POOL_CREDENTIAL_KEY).catch(() => undefined);
 }
@@ -173,6 +195,7 @@ export async function listDeviceTokens(): Promise<string[]> {
   const rows = await listParticipations();
   const tokens = await Promise.all(rows.map((row) => getDeviceToken(row.studyId)));
 
+  // Drop studies whose token is missing (e.g. partial wipe or reinstall).
   return tokens.filter((token): token is string => Boolean(token));
 }
 
@@ -184,6 +207,7 @@ export async function linkableCredentials(): Promise<LinkCredentials> {
   };
 }
 
+// Converts the API's account participation summary into the SQLite row input shape.
 function participationInput(
   study: StudySummary,
   item: AccountParticipation,
@@ -212,6 +236,7 @@ export async function applySignIn(result: SignInOut): Promise<void> {
   await saveAccountToken(result.account_token);
 
   for (const item of result.participations) {
+    // Skip entries without a token (e.g. declined or already-erased studies).
     if (!item.device_token) {
       continue;
     }
@@ -236,6 +261,7 @@ export async function applyAccountParticipations(account: AccountOut): Promise<v
 
 type ErasureDues = Record<string, string>;
 
+// Reads the { studyId: isoTimestamp } map of pending erasures from SecureStore.
 async function readErasureDues(): Promise<ErasureDues> {
   const raw = await SecureStore.getItemAsync(ERASURE_DUES_KEY);
 
@@ -249,10 +275,12 @@ async function readErasureDues(): Promise<ErasureDues> {
       ? (parsed as ErasureDues)
       : {};
   } catch {
+    // Corrupted JSON shouldn't block the settings screen; treat as empty.
     return {};
   }
 }
 
+// Writes the erasure map back, deleting the key once nothing is scheduled so cold starts skip JSON.parse.
 async function writeErasureDues(dues: ErasureDues): Promise<void> {
   if (Object.keys(dues).length === 0) {
     await SecureStore.deleteItemAsync(ERASURE_DUES_KEY).catch(() => undefined);
@@ -262,15 +290,18 @@ async function writeErasureDues(dues: ErasureDues): Promise<void> {
   await SecureStore.setItemAsync(ERASURE_DUES_KEY, JSON.stringify(dues));
 }
 
+// Returns the full map of scheduled erasure timestamps keyed by study ID.
 export async function erasureDues(): Promise<ErasureDues> {
   return readErasureDues();
 }
 
+// Returns the scheduled erasure ISO timestamp for one study, or null.
 export async function getErasureDue(studyId: string): Promise<string | null> {
   const dues = await readErasureDues();
   return dues[studyId] ?? null;
 }
 
+// Records or clears the scheduled erasure timestamp for a single study.
 export async function setErasureDue(
   studyId: string,
   dueAt: string | null,
@@ -301,6 +332,7 @@ export async function clearStudyQueue(studyId: string): Promise<void> {
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       try {
+        // Wipe local media, alarms, outbox rows and caches before notifying subscribers.
         await deleteStudyMedia(studyId);
         await cancelStudyLocalNotifications(studyId);
         const db = await queueDatabase();
@@ -312,6 +344,7 @@ export async function clearStudyQueue(studyId: string): Promise<void> {
       } catch (error) {
         lastError = error;
         if (attempt < attempts - 1) {
+          // 150 ms is arbitrary, just enough for an in-flight read query to let go of the DB lock
           await new Promise((resolve) => setTimeout(resolve, 150));
         }
       }
@@ -323,6 +356,7 @@ export async function clearStudyQueue(studyId: string): Promise<void> {
   }
 }
 
+// Removes only the cached study card row from the participations SQLite DB.
 async function deleteCachedParticipation(studyId: string): Promise<void> {
   const db = await SQLite.openDatabaseAsync(DATABASE_NAME);
   await db.runAsync('DELETE FROM participations WHERE study_id = ?', [studyId]);
@@ -347,6 +381,7 @@ export async function purgeExpiredErasures(now = Date.now()): Promise<void> {
   const expired = Object.entries(dues)
     .filter(([, dueAt]) => {
       const time = new Date(dueAt).getTime();
+      // Ignore malformed dates so a bad entry doesn't trigger an accidental wipe.
       return !Number.isNaN(time) && time <= now;
     })
     .map(([studyId]) => studyId);
@@ -354,6 +389,7 @@ export async function purgeExpiredErasures(now = Date.now()): Promise<void> {
   await Promise.all(expired.map((studyId) => deleteParticipationLocal(studyId)));
 }
 
+// Wipes every local study and the erasure schedule map (used on account deletion).
 export async function deleteAllParticipationsLocal(): Promise<void> {
   const rows = await listParticipations();
   await Promise.all(rows.map((row) => deleteParticipationLocal(row.studyId)));
@@ -380,6 +416,7 @@ export function erasableStatuses(): readonly ParticipantStatus[] {
   return ERASABLE_STATUSES;
 }
 
+// Convenience predicate used by UI gates before offering data erasure.
 export function isErasableStatus(status: ParticipantStatus): boolean {
   return ERASABLE_STATUSES.includes(status);
 }
@@ -411,7 +448,7 @@ export function summariseErasures(
 ): ErasureBatchSummary {
   let scheduled = 0;
   let latestDueAt: string | null = null;
-  let latestMs = -Infinity;
+  let latestMs = -Infinity; // ensures any valid timestamp beats the sentinel
 
   for (const item of results) {
     if (item.ok) {
@@ -434,11 +471,13 @@ export function summariseErasures(
   };
 }
 
+// Formats `now` as YYYY-MM-DD in the study's IANA timezone so day boundaries match the study's clock.
 function calendarDateInTimeZone(
   timeZone: string | null | undefined,
   now: Date,
 ): string {
   try {
+    // en-CA is only here because it formats YYYY-MM-DD natively without pulling in a date library
     const formatter = new Intl.DateTimeFormat('en-CA', {
       timeZone: timeZone || 'Europe/Lisbon',
       year: 'numeric',
@@ -486,9 +525,11 @@ export function isStudyEnded(
     return false;
   }
 
+  // Lexicographical compare works because both sides are zero-padded YYYY-MM-DD.
   return study.endsOn < calendarDateInTimeZone(study.timezone, now);
 }
 
+// Adapts a local Participation row for isStudyEnded.
 export function isEndedParticipation(
   participation: Participation,
   now = new Date(),
@@ -501,10 +542,12 @@ export function isEndedParticipation(
 
 /* Account --------------------------------------------------------------------------------- */
 
+// Creates a new unconfirmed account and returns its one-time recovery code.
 export function createRecoveryAccount(): Promise<ApiResult<RecoveryAccountOut>> {
   return settle(api.POST('/api/v1/account/recovery'));
 }
 
+// Confirms a pending recovery account and links any device/pool tokens already on this phone.
 export function confirmAccount(
   accountToken: string,
   credentials: LinkCredentials,
@@ -516,10 +559,12 @@ export function confirmAccount(
   );
 }
 
+// Fetches the signed-in account profile and all linked participations.
 export function getAccount(accountToken: string): Promise<ApiResult<AccountOut>> {
   return settle(accountClient(accountToken).GET('/api/v1/account/me'));
 }
 
+// Attaches this phone's existing study tokens and pool credential to an existing account.
 export function linkAccount(
   accountToken: string,
   credentials: LinkCredentials,
@@ -531,6 +576,7 @@ export function linkAccount(
   );
 }
 
+// Sends a 6-digit email verification code; attaches accountToken when adding email to an account.
 export function requestEmailCode(
   email: string,
   accountToken?: string | null,
@@ -542,6 +588,7 @@ export function requestEmailCode(
   );
 }
 
+// Verifies the email code: returns AccountOut when linking to a token, or SignInOut on fresh sign-in.
 export function verifyEmailCode(
   email: string,
   code: string,
@@ -557,6 +604,7 @@ export function verifyEmailCode(
   );
 }
 
+// Signs in with a recovery code and links whatever credentials this phone currently holds.
 export function signInWithRecovery(
   code: string,
   credentials: LinkCredentials,
@@ -568,6 +616,7 @@ export function signInWithRecovery(
   );
 }
 
+// Permanently deletes the account, optionally scheduling server-side erasure of study data.
 export function deleteAccount(
   accountToken: string,
   eraseStudyData: boolean,
@@ -579,6 +628,7 @@ export function deleteAccount(
   );
 }
 
+// Detaches either the recovery code or email sign-in method from the account.
 export function removeAccountMethod(
   accountToken: string,
   method: 'recovery_code' | 'email',
@@ -592,14 +642,17 @@ export function removeAccountMethod(
 
 /* Volunteer pool -------------------------------------------------------------------------- */
 
+// Registers this device in the volunteer pool and returns its new pool credential.
 export function joinPool(body: PoolJoinRequest): Promise<ApiResult<PoolJoinOut>> {
   return settle(api.POST('/api/v1/pool/members', { body }));
 }
 
+// Fetches the volunteer's current pool profile.
 export function getPoolMember(credential: string): Promise<ApiResult<PoolMember>> {
   return settle(poolClient(credential).GET('/api/v1/pool/me'));
 }
 
+// Updates the volunteer's pool profile (locale, demographic bands, availability prefs).
 export function updatePoolMember(
   credential: string,
   body: PoolProfileUpdate,
@@ -607,16 +660,19 @@ export function updatePoolMember(
   return settle(poolClient(credential).PATCH('/api/v1/pool/me', { body }));
 }
 
+// Leaves the volunteer pool and deletes the profile on the server.
 export function leavePool(credential: string): Promise<ApiResult<void>> {
   return settle(poolClient(credential).DELETE('/api/v1/pool/me'));
 }
 
+// Lists pending study invitations sent to this volunteer via the pool.
 export function listPoolInvitations(
   credential: string,
 ): Promise<ApiResult<PoolInvitation[]>> {
   return settle(poolClient(credential).GET('/api/v1/pool/invitations'));
 }
 
+// Fetches details for a single pool invitation.
 export function getPoolInvitation(
   credential: string,
   invitationId: string,
@@ -628,6 +684,7 @@ export function getPoolInvitation(
   );
 }
 
+// Accepts a pool invitation and issues a per-study device token.
 export function acceptPoolInvitation(
   credential: string,
   invitationId: string,
@@ -641,6 +698,7 @@ export function acceptPoolInvitation(
   );
 }
 
+// Declines a pool invitation so it drops off the pending list.
 export function declinePoolInvitation(
   credential: string,
   invitationId: string,

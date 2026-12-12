@@ -1,3 +1,6 @@
+// Shared React context and API orchestration for the multi-step study join wizard.
+// Handles invite-code joins, volunteer-pool invitations and account-detour returns.
+
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import { accountClient, api, deviceClient } from '@/api/client';
@@ -72,8 +75,10 @@ export type AcceptInvitationResult =
 // Tracks the active pool invitation for acceptInvitation without changing app/join/availability.tsx.
 let activePoolInvitation: { invitationId: string; studyId: string } | null = null;
 
+// Picks the right explanation when a pool join fails with already_participating.
 async function statusMessageForExistingStudy(studyId: string): Promise<string> {
   let status: ParticipationStatus | null = null;
+  // Prefer the local SQLite cache; fall back to the account endpoint on a fresh device.
   const cached = await getParticipation(studyId).catch(() => null);
   if (cached) {
     status = cached.status;
@@ -102,6 +107,7 @@ async function statusMessageForExistingStudy(studyId: string): Promise<string> {
   }
 }
 
+// Completes a join that started from a volunteer-pool invitation instead of an invite code.
 async function acceptPoolInvitationInFlow(
   lookup: InvitationLookup,
   invitationId: string,
@@ -109,6 +115,7 @@ async function acceptPoolInvitationInFlow(
 ): Promise<AcceptInvitationResult> {
   const credential = await getPoolCredential().catch(() => null);
   if (!credential) {
+    // Shouldn't happen mid-flow, but bail cleanly if the pool credential disappeared.
     return {
       ok: false,
       error: ta('poolInvite.acceptError'),
@@ -139,6 +146,7 @@ async function acceptPoolInvitationInFlow(
       typeof accepted.error === 'object' &&
       accepted.error !== null &&
       'network' in accepted.error;
+    // Distinguish network timeouts/offline from server validation errors for the UI.
     return {
       ok: false,
       error: isNetwork ? networkErrorMessage() : apiErrorMessage(accepted.error),
@@ -151,6 +159,7 @@ async function acceptPoolInvitationInFlow(
   await saveDeviceToken(studyId, deviceToken);
 
   const authed = deviceClient(deviceToken);
+  // Seed a fallback ParticipantMe from the pool response in case /me fails right after.
   let participant: ParticipantMe = {
     id: accepted.data.participant.id,
     study: accepted.data.participant.study,
@@ -184,6 +193,7 @@ async function acceptPoolInvitationInFlow(
   await saveParticipation(participationFromMe(participant, consentSnapshot));
   emitParticipationChanged();
   focusStudyOutsideReact(participant.study.id);
+  // só limpar depois de guardar a participação, senão uma nova tentativa perde o convite
   activePoolInvitation = null;
 
   return {
@@ -206,6 +216,7 @@ export async function acceptInvitation(
   answers: StudyAnswer[] = [],
   options?: { recordConsent?: boolean },
 ): Promise<AcceptInvitationResult> {
+  // Pool joins reuse the same availability screen without a code, so branch to the pool endpoint here.
   if (
     !code &&
     activePoolInvitation &&
@@ -219,6 +230,7 @@ export async function acceptInvitation(
   }
 
   const studyId = lookup.study.id;
+  // hardcoded 'pt' for now while the app only ships in Portuguese
   const body = {
     code,
     android_id: getAndroidId(),
@@ -228,6 +240,7 @@ export async function acceptInvitation(
   };
 
   try {
+    // Attach the account token if present so the server links the study; otherwise reuse device token or go anon.
     const storedToken = await getDeviceToken(studyId).catch(() => null);
     const accountToken = await getAccountToken().catch(() => null);
     const fallbackClient = storedToken ? deviceClient(storedToken) : api;
@@ -289,6 +302,7 @@ export async function acceptInvitation(
 
     let consentSnapshot: ConsentSnapshot | undefined;
     if (isFreshJoin) {
+      // Snapshot the consent text at join time so later study edits don't rewrite what was accepted.
       consentSnapshot = {
         consentText: lookup.study.consent_text,
         consentVersion: lookup.consent_version,
@@ -358,6 +372,7 @@ type JoinSession = {
 
 const JoinSessionContext = createContext<JoinSession | null>(null);
 
+/** Holds the in-progress join wizard state across screens until reset or accepted. */
 export function JoinProvider({ children }: { children: ReactNode }) {
   const [source, setSource] = useState<JoinSource>('code');
   const [invitationId, setInvitationId] = useState<string | null>(null);
@@ -377,6 +392,7 @@ export function JoinProvider({ children }: { children: ReactNode }) {
       availability,
       returnToInvitation,
       startJoin: (nextCode) => {
+        // Clear any leftover pool state when starting a code-based join.
         activePoolInvitation = null;
         setSource('code');
         setInvitationId(null);
@@ -387,6 +403,7 @@ export function JoinProvider({ children }: { children: ReactNode }) {
         setReturnToInvitationState(false);
       },
       startPoolJoin: (nextInvitationId, nextLookup) => {
+        // Mirror in module scope too so acceptInvitation can reach it without changing screen signatures.
         activePoolInvitation = {
           invitationId: nextInvitationId,
           studyId: nextLookup.study.id,
@@ -404,6 +421,7 @@ export function JoinProvider({ children }: { children: ReactNode }) {
       setAvailability: setAvailabilityState,
       setReturnToInvitation: setReturnToInvitationState,
       reset: () => {
+        // Wipe both React state and the module-level pool tracker when leaving the wizard.
         activePoolInvitation = null;
         setSource('code');
         setInvitationId(null);
@@ -420,6 +438,7 @@ export function JoinProvider({ children }: { children: ReactNode }) {
   return <JoinSessionContext.Provider value={value}>{children}</JoinSessionContext.Provider>;
 }
 
+// Guarded hook so forgetting <JoinProvider> fails loudly instead of returning null.
 export function useJoinSession(): JoinSession {
   const session = useContext(JoinSessionContext);
 
