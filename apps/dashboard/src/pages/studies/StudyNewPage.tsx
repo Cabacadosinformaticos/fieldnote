@@ -1,3 +1,6 @@
+// New study wizard (/estudos/novo).
+// Handles initial draft creation, incremental PATCH updates before launch,
+// team collaborator management, and the pre-start readiness checklist.
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useActivities } from '../../api/activities'
@@ -28,6 +31,7 @@ type CalendarStyleId = 'fixed' | 'balanced' | 'varied'
 type CalendarStyle = { id: CalendarStyleId; dots: { x: number; y: number }[] }
 type SaveNotice = 'none' | 'created' | 'updated'
 
+// Dot coordinates for the tiny 132x40 SVG previews on the three schedule-style cards.
 const calendarStyles: CalendarStyle[] = [
   {
     id: 'fixed',
@@ -50,6 +54,7 @@ const calendarStyles: CalendarStyle[] = [
   },
 ]
 
+// Errors tied to collaborator emails belong under the team box, not the bottom save card.
 const collaboratorErrorCodes = ['user_not_found', 'not_a_researcher', 'already_a_member']
 
 const styleKeys: Record<
@@ -67,17 +72,20 @@ const styleKeys: Record<
   varied: { name: 'new.style.varied.name', description: 'new.style.varied.description' },
 }
 
+/** Returns today's local date in YYYY-MM-DD format for date input defaults. */
 function todayIso() {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
+/** Shifts an ISO date by N days; noon UTC keeps DST transitions from shifting the day. */
 function addDaysIso(iso: string, days: number) {
   const date = new Date(`${iso}T12:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
 }
 
+/** Inclusive day count between two ISO dates (e.g. same day = 1), or null if invalid. */
 function daysBetweenIso(start: string, end: string): number | null {
   if (!start || !end || end < start) {
     return null
@@ -87,6 +95,11 @@ function daysBetweenIso(start: string, end: string): number | null {
   )
 }
 
+/**
+ * Computes a minimal StudyUpdate diff between the last saved draft and current form state.
+ * Keeps "Save changes" disabled when nothing actually changed.
+ */
+// não mexer nisto sem testar os rascunhos outra vez
 function buildStudyChanges(
   created: Study,
   form: {
@@ -137,6 +150,7 @@ function buildStudyChanges(
   return changes
 }
 
+/** Numbered section header; hides the decorative step badge from screen readers. */
 function SectionHeading({
   id,
   step,
@@ -163,6 +177,7 @@ function SectionHeading({
   )
 }
 
+/** Bounded integer stepper (1..12) for daily and 15-minute slot prompt caps. */
 function Counter({
   id,
   label,
@@ -214,6 +229,7 @@ function Counter({
   )
 }
 
+/** Decorative SVG showing fixed, balanced, or varied prompt spacing. */
 function StylePreview({ style }: { style: CalendarStyle }) {
   return (
     <svg
@@ -230,13 +246,18 @@ function StylePreview({ style }: { style: CalendarStyle }) {
   )
 }
 
+/**
+ * Multi-section draft builder for creating and launching a new study.
+ * Before the first save, collaborators live in local state; once created,
+ * member additions/removals go straight to the study members API.
+ */
 export default function StudyNewPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [start, setStart] = useState(todayIso())
-  const [end, setEnd] = useState(addDaysIso(todayIso(), 13))
+  const [end, setEnd] = useState(addDaysIso(todayIso(), 13)) // +13 days = 14 inclusive days (two weeks)
   const [timezone, setTimezone] = useState<string>('Europe/Lisbon')
   const [calendarStyle, setCalendarStyle] = useState<CalendarStyleId>('varied')
   const [maxPerDay, setMaxPerDay] = useState(3)
@@ -291,6 +312,7 @@ export default function StudyNewPage() {
     consentText: consentText || null,
   })
 
+  // Require a clean saved draft so starting never launches with unsaved form edits.
   const canStart =
     created !== null &&
     created.status === 'draft' &&
@@ -305,12 +327,14 @@ export default function StudyNewPage() {
     createErrorCode !== null && collaboratorErrorCodes.includes(createErrorCode)
   const memberMutationError = addMember.error ?? removeMember.error
 
+  /** Validates a collaborator email and either stages it locally or calls the API if saved. */
   function addCollaborator() {
     const email = collaboratorEmail.trim().toLowerCase()
     if (!email.includes('@') || !email.includes('.')) {
       setTeamError(t('new.team.errorInvalid'))
       return
     }
+    // Once the draft exists on the server, mutate membership immediately instead of local array.
     if (created) {
       const existing = membersQuery.data ?? []
       if (
@@ -343,11 +367,13 @@ export default function StudyNewPage() {
     setTeamError('')
   }
 
+  /** Removes a collaborator from the pre-save local list. */
   function removePendingCollaborator(email: string) {
     setCollaborators((current) => current.filter((item) => item !== email))
     setTeamError('')
   }
 
+  /** Validates required fields and either creates the draft or patches only changed fields. */
   function saveDraft() {
     setFormError('')
     if (!title.trim()) {
@@ -392,6 +418,7 @@ export default function StudyNewPage() {
     )
   }
 
+  /** Launches the saved draft and redirects to its overview dashboard. */
   function startCreatedStudy() {
     if (!created || !canStart) {
       return
@@ -514,6 +541,7 @@ export default function StudyNewPage() {
             />
             <div
               className="st-style-options"
+              // Radio cards look like tiles but still expose standard radiogroup semantics.
               role="radiogroup"
               aria-label={t('new.style.label')}
             >
@@ -800,6 +828,7 @@ export default function StudyNewPage() {
               type="button"
               className={canStart ? 'st-btn st-btn-primary st-btn-lg' : 'st-btn st-btn-off st-btn-lg'}
               disabled={!canStart || starting}
+              // Read the blocking reason (startNote) when focusing the disabled/ready Start button.
               aria-describedby="start-study-note"
               onClick={startCreatedStudy}
             >
@@ -808,7 +837,12 @@ export default function StudyNewPage() {
             <span id="start-study-note" className="st-field-help">
               {startNote}
             </span>
-            <span className="st-saved" role="status" aria-live="polite">
+            <span
+              className="st-saved"
+              // Polite live region announces "Saved" / "Unsaved changes" without stealing focus.
+              role="status"
+              aria-live="polite"
+            >
               {savedStatusText}
             </span>
             {created ? (

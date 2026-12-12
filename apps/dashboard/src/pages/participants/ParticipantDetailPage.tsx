@@ -1,3 +1,6 @@
+// Participant detail page (/estudos/:studyId/participantes/:participantId).
+// Pulls adherence, recent entries, guarded PII reveal, and lifecycle actions
+// (re-inviting, withdrawing, and GDPR erasure requests) into one view.
 import { useState } from 'react'
 import '../../styles/participants.css'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -45,6 +48,7 @@ import {
 import { EyeIcon } from '../../components/icons'
 import { errorKey, t, type ParticipantsKey } from '../../i18n/participants'
 
+// drawing reuses the photo label until it gets its own copy
 const entryKindKeys: Record<EntryType, ParticipantsKey> = {
   photo: 'entryKind.photo',
   text: 'entryKind.text',
@@ -55,12 +59,19 @@ const entryKindKeys: Record<EntryType, ParticipantsKey> = {
   drawing: 'entryKind.photo',
 }
 
+// Local calendar date (YYYY-MM-DD) for the erasure date input.
+// isto aqui é só para a data local não fugir um dia around midnight
 function todayInput(): string {
   const now = new Date()
-  const offset = now.getTimezoneOffset() * 60_000
+  const offset = now.getTimezoneOffset() * 60_000 // shift out UTC offset before slicing ISO string
   return new Date(now.getTime() - offset).toISOString().slice(0, 10)
 }
 
+/**
+ * Full view for a single participant inside a study.
+ * Handles deep-linked modal states from the table row menu and keeps
+ * identity data masked until an authorised member explicitly reveals it.
+ */
 export default function ParticipantDetailPage() {
   const { studyId = '', participantId = '' } = useParams<{
     studyId: string
@@ -68,6 +79,7 @@ export default function ParticipantDetailPage() {
   }>()
   const location = useLocation()
   const navigate = useNavigate()
+  // Row actions on ParticipantsPage can navigate here with a panel pre-opened.
   const navState = location.state as {
     withdraw?: boolean
     identity?: boolean
@@ -78,6 +90,7 @@ export default function ParticipantDetailPage() {
   const [requesting, setRequesting] = useState(Boolean(navState?.erasure))
   const [receivedAt, setReceivedAt] = useState(todayInput)
 
+  // Only active/withdrawn/removed participants have an adherence history to query.
   const participant = useParticipant(studyId, participantId)
   const visibleStatus =
     participant.data?.status === 'active' ||
@@ -86,6 +99,7 @@ export default function ParticipantDetailPage() {
   const adherence = useAdherence(studyId, participantId, visibleStatus)
   const study = useStudy(studyId)
   const canReadIdentity = useCanReadIdentity(studyId)
+  // Gate the PII query behind an explicit toggle so opening the page never logs an access by itself.
   const identity = useParticipantIdentity(studyId, participantId, identityShown && canReadIdentity)
   const issueCode = useIssuePersonalCode(studyId)
   const removeParticipant = useRemoveParticipant(studyId)
@@ -95,6 +109,7 @@ export default function ParticipantDetailPage() {
   const erasureRequest = useParticipantErasureRequest(studyId, participantId, role.isMember)
   const createRequest = useCreateErasureRequest(studyId, participantId)
   const cancelRequest = useCancelErasureRequest(studyId, participantId)
+  // Keep detail view in sync when SSE events arrive for this study.
   useStudyLiveRefresh(studyId, [participantsKeys.root])
 
   const listPath = `/estudos/${studyId}/participantes`
@@ -135,6 +150,7 @@ export default function ParticipantDetailPage() {
   const item = participant.data
   const alias = participantLabel(item)
   const status = participantStatusMeta[participantDisplayState(item)]
+  // Withdrawn participants can still receive a fresh personal code if they ask to rejoin.
   const canIssueInvite = write.writable && (item.status === 'active' || item.status === 'withdrawn')
   const canWithdraw = write.writable && item.status === 'active'
   const pendingRequest = erasureRequest.data ?? null
@@ -150,6 +166,7 @@ export default function ParticipantDetailPage() {
       : null
   const cancelError =
     cancelRequest.error instanceof ErasureRequestsApiError ? cancelRequest.error.code : null
+  // Compute "today" in the study's timezone so adherence day columns match the scheduler.
   const today = todayInTimezone(study.data?.timezone ?? 'Europe/Lisbon')
   const view = adherence.data ? buildAdherenceView(adherence.data, today) : null
   const entriesCount = view ? view.totals.answered + view.freeCount : null
@@ -191,11 +208,13 @@ export default function ParticipantDetailPage() {
     t(entryRouteKey(item.entry_route)),
   ]
 
+  /** Submits a GDPR erasure request using the researcher-entered receipt date. */
   function submitRequest() {
     const day = receivedAt.trim()
     if (!day) {
       return
     }
+    // Midnight UTC is fine here; the backend only stores the calendar day.
     createRequest.mutate(`${day}T00:00:00Z`, {
       onSuccess: () => {
         setRequesting(false)
@@ -219,6 +238,7 @@ export default function ParticipantDetailPage() {
       </header>
 
       {blockedMessage ? (
+        // role="status" announces read-only / closed-study state without interrupting navigation.
         <div className="pts-warning-box" role="status">
           <AlertTriangleIcon />
           <div>
@@ -389,6 +409,7 @@ export default function ParticipantDetailPage() {
                     <button
                       type="button"
                       className="btn pts-full-button"
+                      // Tie the button to its consequence note so screen readers announce it on focus.
                       aria-describedby="pts-erasure-help"
                       onClick={() => setRequesting(true)}
                     >
@@ -465,6 +486,7 @@ export default function ParticipantDetailPage() {
               <LockIcon />
             </div>
             {identityShown && canReadIdentity && item.status !== 'erasure_scheduled' ? (
+              // Never show or toggle PII once erasure is already scheduled.
               identity.isLoading ? (
                 <p className="pts-help">{t('detail.identityLoading')}</p>
               ) : identity.isError ? (
@@ -539,6 +561,7 @@ export default function ParticipantDetailPage() {
       </div>
 
       {requesting && canRequest ? (
+        // Standard dialog for erasure request; withdrawal below uses alertdialog because it is immediate.
         <div className="pts-modal-backdrop">
           <div
             className="pts-modal pts-confirm"
@@ -593,6 +616,7 @@ export default function ParticipantDetailPage() {
         <div className="pts-modal-backdrop">
           <div
             className="pts-modal pts-confirm"
+            // alertdialog signals an irreversible destructive action to assistive tech
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="pts-confirm-title"

@@ -1,3 +1,6 @@
+// Studies index page (/estudos).
+// Lists all studies the researcher belongs to, grouped behind status filter tabs
+// with phase-specific actions on each card.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import StudyStatusPill from '../../components/studies/StudyStatusPill'
@@ -31,6 +34,7 @@ const metricLabel: Record<StudyMetricKind, StudiesKey> = {
   adherenceDraft: 'list.metric.adherenceDraft',
 }
 
+/** Renders a single study card with derived schedule/metric summary and phase actions. */
 function StudyCard({ study }: { study: StudyListItem }) {
   const summary = useStudyCard(study)
 
@@ -69,6 +73,7 @@ function StudyCard({ study }: { study: StudyListItem }) {
         {summary.phase === 'running' ||
         summary.phase === 'upcoming' ||
         summary.phase === 'overdue' ? (
+          // Upcoming and overdue studies still live in overview/entries until explicitly closed.
           <>
             <Link className="st-btn st-btn-primary" to={`/estudos/${summary.id}/visao-geral`}>
               {t('list.openOverview')}
@@ -100,11 +105,13 @@ function StudyCard({ study }: { study: StudyListItem }) {
   )
 }
 
+/** Top-level studies directory with status filter tabs and empty/error states. */
 export default function StudiesListPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const studiesQuery = useStudies()
   const studies = studiesQuery.data ?? []
 
+  // UI tabs call them ongoing/finished while the API status enum is running/closed.
   const counts = {
     all: studies.length,
     ongoing: studies.filter((study) => study.status === 'running').length,
@@ -146,7 +153,12 @@ export default function StudiesListPage() {
         </Link>
       </header>
 
-      <div className="st-tabs" role="tablist" aria-label={t('list.filter.label')}>
+      <div
+        className="st-tabs"
+        // Tablist semantics match the filter pills switching the visible study list below.
+        role="tablist"
+        aria-label={t('list.filter.label')}
+      >
         {filters.map((item) => {
           const active = filter === item.id
           return (
@@ -166,6 +178,7 @@ export default function StudiesListPage() {
       </div>
 
       {studiesQuery.error ? (
+        // Announce fetch failures immediately via alert role.
         <div className="st-note st-note-error" role="alert">
           <span>{studiesErrorMessage(studiesQuery.error)}</span>
           <button

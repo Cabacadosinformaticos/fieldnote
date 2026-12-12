@@ -1,3 +1,6 @@
+// Study overview dashboard (/estudos/:studyId/visao-geral).
+// Brings together live KPIs, attention alerts, today's prompt funnel,
+// adherence table, recent entries feed, and hourly/type/activity charts.
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/useAuth'
@@ -45,6 +48,7 @@ import {
 import { t, type StudiesKey } from '../../i18n/studies'
 import '../../styles/studies.css'
 
+// drawing shares photo copy and colour for now
 const entryTypeKeys: Record<EntryType, StudiesKey> = {
   photo: 'overview.entryType.photo',
   text: 'overview.entryType.text',
@@ -77,6 +81,7 @@ const typeColors: Record<EntryType, string> = {
 
 const entryTypeOrder: EntryType[] = ['photo', 'text', 'audio', 'video', 'scale', 'choice']
 
+// 14 hourly buckets from 08:00 to 21:00 (matching the daily prompt window).
 const chartHours = Array.from({ length: 14 }, (_, index) => index + 8)
 
 // Every prompt already sent, whatever became of it: the denominator of adherence.
@@ -84,6 +89,7 @@ function promptsOut(adherence: { answered: number; sent: number; expired: number
   return adherence.answered + adherence.sent + adherence.expired
 }
 
+/** Maps the 7 API entry types down to the 4 thumbnail categories EntryThumb renders. */
 function entryKind(entryType: EntryType): EntryKind {
   if (entryType === 'photo') {
     return 'photo'
@@ -97,6 +103,7 @@ function entryKind(entryType: EntryType): EntryKind {
   return 'audio'
 }
 
+/** Formats answered/sent as a rounded percentage string, or a dash before any prompt is sent. */
 function percentLabel(answered: number, sent: number): string {
   if (sent === 0) {
     return '–'
@@ -104,10 +111,12 @@ function percentLabel(answered: number, sent: number): string {
   return `${Math.round((answered * 100) / sent)} %`
 }
 
+/** Integer 0..100 adherence percentage used for bar heights and ARIA summaries. */
 function percentValue(answered: number, sent: number): number {
   return sent === 0 ? 0 : Math.round((answered * 100) / sent)
 }
 
+/** 1-based study day index; UTC midnight avoids DST shifts changing the day count. */
 function dayNumber(study: { starts_on: string | null }, date: string): number {
   if (!study.starts_on) {
     return 0
@@ -120,6 +129,7 @@ function dayNumber(study: { starts_on: string | null }, date: string): number {
   )
 }
 
+/** Classifies a day's answered/sent ratio into colour tiers (>=75%, >=50%, <50%, 0%). */
 function adherenceTier(cell: { answered: number; sent: number } | null) {
   if (!cell || cell.sent === 0) {
     return { text: '–', className: 'st-acell st-acell-none', title: t('overview.adherence.tierNone') }
@@ -142,6 +152,7 @@ function adherenceTier(cell: { answered: number; sent: number } | null) {
   }
 }
 
+/** Builds the headline text for each attention-card alert variant. */
 function alertTitle(alert: OverviewAlert): string {
   if (alert.kind === 'pending_approval') {
     return t('overview.attention.approvalsTitleOne')
@@ -176,6 +187,7 @@ function alertTitle(alert: OverviewAlert): string {
   return t('overview.attention.inactiveTitle', { alias: alert.alias ?? '–' })
 }
 
+/** Builds the secondary detail line for an alert, formatting timestamps in the study timezone. */
 function alertDetail(
   alert: OverviewAlert,
   lastEntryAt: string | null | undefined,
@@ -215,9 +227,15 @@ function alertDetail(
   })
 }
 
+/**
+ * Primary researcher dashboard for a single study.
+ * Adapts layout by study phase (draft shows StartChecklist, running shows live KPIs
+ * and attention alerts, closed shows final summary) and hides write controls for admins.
+ */
 export default function StudyOverviewPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const { user } = useAuth()
+  // Admins get read-only inspection without researcher action buttons.
   const isAdmin = user?.role === 'admin'
   const studyQuery = useStudy(studyId)
   const overviewQuery = useStudyOverview(studyId)
@@ -234,6 +252,7 @@ export default function StudyOverviewPage() {
   const todayPlanQuery = useStudyPlan(studyId, overview?.date)
   const todayPlan = todayPlanQuery.data
   const days = overview?.days ?? []
+  // Refetch overview and studies list whenever SSE reports new entries or prompt updates.
   useStudyLiveRefresh(studyId, [studyKeys.overview(studyId), studyKeys.list()])
 
   const timezone = overview?.timezone ?? study?.timezone ?? 'Europe/Lisbon'
@@ -245,7 +264,11 @@ export default function StudyOverviewPage() {
   if (isLoading) {
     return (
       <div className="st-page">
-        <div className="st-overview-skeleton" aria-label={t('state.loading')} />
+        <div
+          className="st-overview-skeleton"
+          // Only the first skeleton announces loading; the rest are decorative placeholders.
+          aria-label={t('state.loading')}
+        />
         <div className="st-overview-skeleton" aria-hidden="true" />
         <div className="st-overview-skeleton" aria-hidden="true" />
       </div>
@@ -284,6 +307,7 @@ export default function StudyOverviewPage() {
   const now = nowClockInTimezone(timezone)
   const currentTime = `${String(now.hour).padStart(2, '0')}:${String(now.minute).padStart(2, '0')}`
   const today = overview.adherence_today
+  // Collapse all pending_approval items into one summary row so 20 signups don't crowd out other alerts.
   const visibleAlerts = (overview.alerts ?? []).filter((alert) => alert.kind !== 'no_entries')
   const pendingAlerts = visibleAlerts.filter((alert) => alert.kind === 'pending_approval')
   const otherAlerts = visibleAlerts.filter((alert) => alert.kind !== 'pending_approval')
@@ -301,6 +325,7 @@ export default function StudyOverviewPage() {
   const unplannedToday = days.find((item) => item.date === overview.date)?.unplanned ?? 0
   const expectedToday = plannedToday + unplannedToday
 
+  // Show up to the last 4 days in the KPI trend sparkline.
   const trendDays = days.slice(-4)
   const trendValues = trendDays.map((item) => {
     const sent = item.answered + item.sent_pending + item.expired
@@ -335,6 +360,7 @@ export default function StudyOverviewPage() {
         : t('overview.activeNoteDeclinedMany', { declined: declinedParticipants })
   const activeNote =
     [inviteNote, declinedNote].filter(Boolean).join(' e ') || t('overview.activeNoteNone')
+  // Sync CSS grid column tracks across the header and body rows of the adherence table.
   const dayColumns = Math.max(days.length, 1)
   const adherenceColumns = {
     gridTemplateColumns: `minmax(190px, 1.6fr) repeat(${dayColumns}, minmax(52px, 0.7fr)) minmax(96px, 1fr)`,
@@ -342,6 +368,7 @@ export default function StudyOverviewPage() {
   const adherenceMinWidth = { minWidth: `${190 + 52 * dayColumns + 96}px` }
   const todayColumn = days.some((item) => item.date === overview.date)
 
+  // Bucket today's planned/sent prompts into 14 hourly columns (08:00..21:00).
   const hours = chartHours.map((hour) => ({ hour, sent: 0, planned: 0 }))
   for (const prompt of todayPlan?.prompts ?? []) {
     if (prompt.status === 'unplanned') {
@@ -362,11 +389,12 @@ export default function StudyOverviewPage() {
     }
   }
   const slotLimit = study.max_prompts_per_slot
+  // 4 quarter-hour slots per hour, hence the * 4 hourly ceiling line on the chart.
   const hourLimit = slotLimit * 4
   const peak = Math.max(0, ...hours.map((hour) => hour.sent + hour.planned))
   const peakHour = hours.find((hour) => hour.sent + hour.planned === peak)?.hour ?? 8
   const axisTop = Math.max(hourLimit, peak, 1)
-  const pxPerPrompt = 176 / axisTop
+  const pxPerPrompt = 176 / axisTop // 176px matches the fixed plot height in studies.css
   const axisTicks = [
     axisTop,
     Math.round(axisTop / 2),
@@ -405,6 +433,7 @@ export default function StudyOverviewPage() {
     )
     .join(' + ')
 
+  // Build the latest 6 entries feed; >5 min sync delay usually means offline capture.
   const feed: FeedItem[] = (overview.last_entries ?? []).slice(0, 6).map((entry) => {
     const delayMinutes = Math.max(
       0,
@@ -420,7 +449,7 @@ export default function StudyOverviewPage() {
         delayMinutes >= 60
           ? `${Math.floor(delayMinutes / 60)} h ${String(delayMinutes % 60).padStart(2, '0')} min`
           : `${delayMinutes} min`,
-      late: delayMinutes > 5,
+      late: delayMinutes > 5, // flag delayed uploads (phone offline / queued)
       kind: entryKind(entry.entry_type),
     }
   })
@@ -590,6 +619,7 @@ export default function StudyOverviewPage() {
                           ? 'st-trend-bar st-trend-bar-current'
                           : 'st-trend-bar'
                       }
+                      // 2px floor so 0% days still leave a visible baseline tick.
                       style={{ height: `${Math.max(2, Math.round(point.percent * 0.6))}px` }}
                     />
                     <span className="st-trend-label">{point.label}</span>
@@ -1000,6 +1030,7 @@ export default function StudyOverviewPage() {
 
           <div
             className="st-adherence-table"
+            // Explicit ARIA table roles keep screen-reader navigation intact over CSS Grid divs.
             role="table"
             aria-label={t('overview.adherence.title')}
             style={adherenceMinWidth}
@@ -1392,6 +1423,7 @@ export default function StudyOverviewPage() {
       </div>
 
       {dialogOpen ? (
+        // Backdrop click dismisses; inner modal stops propagation so clicks inside don't close it.
         <div className="st-modal-backdrop" onClick={() => setDialogOpen(false)}>
           <div
             className="st-modal"

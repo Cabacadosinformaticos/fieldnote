@@ -1,3 +1,6 @@
+// Pool recruitment page (/estudos/:studyId/participantes/convidar).
+// Filters the anonymous participant pool, enforces the k-anonymity floor (count >= 5),
+// previews the mobile invite card, and sends invitations to matching volunteers.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import '../../styles/participants.css'
 import { Link, useParams } from 'react-router-dom'
@@ -78,6 +81,7 @@ const entryTypeKeys: Record<CaptureType, ParticipantsKey> = {
   choice: 'recruit.entryType.choice',
 }
 
+// Strip diacritics (NFD + combining marks) so "evora" matches "Évora" in the county search.
 function normalizeSearch(value: string): string {
   return value
     .normalize('NFD')
@@ -86,6 +90,11 @@ function normalizeSearch(value: string): string {
     .trim()
 }
 
+/**
+ * Anonymous pool recruitment screen.
+ * Keeps live pool count requests debounced/gated and previews the exact study
+ * metadata participants will see on their mobile invitation card.
+ */
 export default function RecruitPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const [county, setCounty] = useState<string | null>(null)
@@ -108,6 +117,7 @@ export default function RecruitPage() {
   const freguesiaListId = useId()
 
   // Debounce free-text freguesia input so typing does not fire a count request per keystroke.
+  // Only depends on freguesiaInput; the timer cleanup cancels any pending keystroke update.
   useEffect(() => {
     const handle = window.setTimeout(() => {
       setFreguesiaFilter(freguesiaInput.trim())
@@ -115,6 +125,7 @@ export default function RecruitPage() {
     return () => window.clearTimeout(handle)
   }, [freguesiaInput])
 
+  // Only attach the global mousedown listener while the county listbox is open.
   useEffect(() => {
     if (!countyOpen) return
     const onPointerDown = (event: MouseEvent) => {
@@ -127,12 +138,14 @@ export default function RecruitPage() {
     return () => window.removeEventListener('mousedown', onPointerDown)
   }, [countyOpen])
 
+  // Accent-insensitive county filter over the static Portuguese concelhos list.
   const filteredConcelhos = useMemo(() => {
     const term = normalizeSearch(countySearch)
     if (!term) return poolConcelhos
     return poolConcelhos.filter((name) => normalizeSearch(name).includes(term))
   }, [countySearch])
 
+  // Narrow freguesia datalist suggestions once a county is picked; otherwise offer all.
   const freguesiaSuggestions = useMemo(() => {
     if (county && poolFreguesias[county]) {
       return poolFreguesias[county]
@@ -140,6 +153,7 @@ export default function RecruitPage() {
     return Object.values(poolFreguesias).flat()
   }, [county])
 
+  // Rebuild query criteria only when one of the filter inputs (or debounced parish) changes.
   const criteria: PoolCriteria = useMemo(
     () => ({
       concelho: county,
@@ -180,10 +194,11 @@ export default function RecruitPage() {
         })
       : '–'
   const count = countQuery.data?.count ?? null
+  // API returns null when matches < 5 (k-anonymity floor) to prevent demographic inference.
   const known = typeof count === 'number'
-  const meterMax = known && count > 50 ? Math.ceil(count / 50) * 50 : 50
+  const meterMax = known && count > 50 ? Math.ceil(count / 50) * 50 : 50 // scale meter in steps of 50
   const bar = known ? Math.min(100, (count / meterMax) * 100) : 0
-  const markerLeft = (5 / meterMax) * 100
+  const markerLeft = (5 / meterMax) * 100 // 5 is the privacy minimum before exact counts show
   const sendError = send.error instanceof ParticipantsApiError ? send.error.code : null
 
   const today = todayInTimezone(study?.timezone ?? 'Europe/Lisbon')
@@ -195,6 +210,7 @@ export default function RecruitPage() {
     (total, activity) => total + activity.expected_minutes * activity.prompts_per_day,
     0,
   )
+  // Summarise distinct capture types and GPS usage for the mock mobile invitation card.
   const entriesPreviewText = useMemo(() => {
     if (activities.length === 0) {
       return t('recruit.entriesEmpty')
@@ -222,11 +238,13 @@ export default function RecruitPage() {
   }, [activities])
 
   const participantCount = participantsQuery.data?.length ?? 0
+  // Closed studies already explain why sending is disabled in the right-hand card.
   const blockedMessage =
     !write.isLoading && !write.writable && write.reason !== 'closed'
       ? studyWriteReasonMessage(write.reason)
       : ''
 
+  // Spoken description for the visual meter bar (role="img").
   const meterAriaLabel = studyClosed
     ? t('recruit.closedTitle')
     : !hasCriteria
@@ -239,6 +257,7 @@ export default function RecruitPage() {
             : t('recruit.match', { count })
           : t('recruit.matchUnderAria')
 
+  // Each filter setter clears send state so an earlier "sent N invites" notice goes away.
   const selectCounty = (value: string | null) => {
     send.reset()
     setCounty(value)
@@ -246,21 +265,25 @@ export default function RecruitPage() {
     setCountyOpen(false)
   }
 
+  /** Toggles a single occupation chip filter on/off. */
   const toggleSituation = (id: Occupation) => {
     send.reset()
     setSituation((current) => (current === id ? null : id))
   }
 
+  /** Toggles a single age-band chip filter on/off. */
   const toggleAge = (id: AgeBand) => {
     send.reset()
     setAge((current) => (current === id ? null : id))
   }
 
+  /** Updates one of the secondary dropdown filters (gender, transport, language). */
   const changeOther = (key: SelectFieldKey, value: string) => {
     send.reset()
     setOther((current) => ({ ...current, [key]: value }))
   }
 
+  // Prepend null so keyboard navigation index 0 always maps to "Any county".
   const comboOptions: (string | null)[] = [null, ...filteredConcelhos]
 
   return (
@@ -308,6 +331,7 @@ export default function RecruitPage() {
                     id="recruit-county-input"
                     type="text"
                     className="pts-input"
+                    // ARIA combobox contract: ties input to the conditional listbox below.
                     role="combobox"
                     aria-expanded={countyOpen}
                     aria-controls={listboxId}
@@ -381,6 +405,7 @@ export default function RecruitPage() {
                             : 'pts-combobox-option'
                       }
                       onMouseDown={(event) => {
+                        // Prevent blur from closing the listbox before the selection takes effect.
                         event.preventDefault()
                         selectCounty(null)
                       }}
@@ -401,6 +426,7 @@ export default function RecruitPage() {
                             aria-selected={selected}
                             className={`pts-combobox-option${selected ? ' is-selected' : ''}${highlighted ? ' is-highlighted' : ''}`}
                             onMouseDown={(event) => {
+                              // Keep input focus from dropping before selectCounty runs.
                               event.preventDefault()
                               selectCounty(name)
                             }}

@@ -1,3 +1,6 @@
+// Participants directory page (/estudos/:studyId/participantes).
+// Lists study participants with status filters, search, pending code approvals,
+// and a 4-day rolling adherence summary table.
 import { useMemo, useState } from 'react'
 import '../../styles/participants.css'
 import { Link, useParams } from 'react-router-dom'
@@ -28,8 +31,13 @@ import {
 } from '../../components/participants/icons'
 import { t } from '../../i18n/participants'
 
+// Four empty cells reused across rows that have no adherence data yet (saves per-row allocations).
 const EMPTY_DAYS = [null, null, null, null]
 
+/**
+ * Main participants tab: fetches the roster, computes the trailing 4-day window
+ * in the study's timezone, and wires filter/search state into ParticipantsTable.
+ */
 export default function ParticipantsPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const [filter, setFilter] = useState<FilterKey>('all')
@@ -41,9 +49,11 @@ export default function ParticipantsPage() {
   const canReadIdentity = useCanReadIdentity(studyId)
   const role = useStudyRole(studyId)
   const write = useStudyWritable(studyId, 'member')
+  // Refresh automatically when participants join, withdraw, or answer via SSE.
   useStudyLiveRefresh(studyId, [participantsKeys.root])
   const list = participants.data
 
+  // Status filter runs before text search so the memo skips irrelevant rows early.
   const filtered = useMemo(
     () =>
       searchParticipants(
@@ -55,6 +65,7 @@ export default function ParticipantsPage() {
     [list, filter, query],
   )
 
+  // Convert "today" using the study timezone rather than browser local time.
   const timeZone = studyQuery.data?.timezone ?? 'Europe/Lisbon'
   const today = todayInTimezone(timeZone)
 
@@ -65,6 +76,7 @@ export default function ParticipantsPage() {
       return []
     }
     const endsOn = studyQuery.data?.ends_on
+    // Clamp the window anchor so pre-start studies show the start and closed studies freeze on ends_on.
     let last = today
     if (last < startsOn) {
       last = startsOn
@@ -82,10 +94,12 @@ export default function ParticipantsPage() {
     return days
   }, [studyQuery.data?.starts_on, studyQuery.data?.ends_on, today])
 
+  // Align each participant's recent adherence array with the exact 4 dates in dayColumns.
   const rows: ParticipantRow[] = useMemo(
     () =>
       filtered.map((participant) => {
         const state = participantDisplayState(participant)
+        // Only participants who actually entered the study can have prompt history.
         const hasData = state === 'active' || state === 'withdrawn' || state === 'removed'
         if (!hasData || dayColumns.length === 0) {
           return { ...participant, days: EMPTY_DAYS }
@@ -180,7 +194,12 @@ export default function ParticipantsPage() {
         ) : (
           <>
             <div className="pts-list-toolbar">
-              <div className="pts-filters" role="group" aria-label={t('list.filterLabel')}>
+              <div
+                className="pts-filters"
+                // Toggle group: aria-pressed on each button tracks the active status filter.
+                role="group"
+                aria-label={t('list.filterLabel')}
+              >
                 {participantFilters.map((item) => (
                   <button
                     key={item.key}
@@ -198,7 +217,12 @@ export default function ParticipantsPage() {
               </div>
               <label className="pts-search">
                 <SearchIcon />
-                <span className="sr-only">{t('list.searchLabel')}</span>
+                <span
+                  // Keep an accessible label even though visually only the placeholder shows.
+                  className="sr-only"
+                >
+                  {t('list.searchLabel')}
+                </span>
                 <input
                   type="search"
                   value={query}

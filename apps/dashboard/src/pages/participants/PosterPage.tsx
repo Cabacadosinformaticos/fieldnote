@@ -1,3 +1,6 @@
+// Printable recruitment poster builder (/estudos/:studyId/participantes/cartaz).
+// Lets researchers pair a study invite code with a layout style and QR/code mode
+// and print directly via @media print rules scoped by a body class.
 import { useEffect, useState } from 'react'
 import '../../styles/participants.css'
 import '../../styles/activities.css'
@@ -42,6 +45,7 @@ const contents: {
   { key: 'both', labelKey: 'poster.contentBoth', subKey: 'poster.contentBothSub' },
 ]
 
+/** Derives status badge metadata and whether a code can still accept new joins. */
 function codeStateMeta(code: StudyCodeOut): { labelKey: ParticipantsKey; pill: string; active: boolean } {
   if (!code.active || code.state === 'off') {
     return { labelKey: 'codes.off', pill: 'ne', active: false }
@@ -55,8 +59,10 @@ function codeStateMeta(code: StudyCodeOut): { labelKey: ParticipantsKey; pill: s
   return { labelKey: 'codes.active', pill: 'ok', active: true }
 }
 
+/** Decorative thumbnail inside each style picker button (hidden from screen readers). */
 function StyleThumb({ style }: { style: PosterStyle }) {
   return (
+    // Button text carries the accessible name, so keep the mini graphic decorative.
     <span className={`poster-thumb poster-thumb-${style}`} aria-hidden="true">
       <i className="poster-thumb-bar" />
       <i className="poster-thumb-line" />
@@ -66,6 +72,10 @@ function StyleThumb({ style }: { style: PosterStyle }) {
   )
 }
 
+/**
+ * Poster customiser and print preview page.
+ * Warns before printing if the selected code is off, ended, or at its usage cap.
+ */
 export default function PosterPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -79,6 +89,7 @@ export default function PosterPage() {
   useStudyLiveRefresh(studyId, [participantsKeys.root])
 
   // Scope poster print rules to this page so Ctrl+P elsewhere keeps normal layout.
+  // Empty deps: only runs on mount/unmount so leaving the route always cleans up body.
   useEffect(() => {
     document.body.classList.add('pts-printing-poster')
     return () => {
@@ -86,6 +97,7 @@ export default function PosterPage() {
     }
   }, [])
 
+  // Estimate daily participant effort shown on the flyer from all configured activities.
   const team = (members.data ?? []).map((member) => memberDisplayName(member))
   const minutesPerDay = (activities.data ?? []).reduce(
     (total, activity) => total + activity.expected_minutes * activity.prompts_per_day,
@@ -93,10 +105,12 @@ export default function PosterPage() {
   )
   const styleName = t(styles.find((item) => item.key === style)?.labelKey ?? 'poster.styleInfo')
 
+  // Fall back to the first code if ?code= is missing or points to a deleted code.
   const chosenId = searchParams.get('code')
   const selected = codes.data?.find((code) => code.id === chosenId) ?? codes.data?.[0]
   const selectedState = selected ? codeStateMeta(selected) : null
 
+  /** Prints immediately for active codes, or prompts confirmation if the code cannot be used. */
   const triggerPrint = () => {
     if (!selected || !selectedState) return
     if (!selectedState.active) {
@@ -198,6 +212,7 @@ export default function PosterPage() {
                     className={
                       style === item.key ? 'poster-style-button is-active' : 'poster-style-button'
                     }
+                    // Expose selected state to assistive tech instead of relying only on .is-active.
                     aria-pressed={style === item.key}
                     onClick={() => setStyle(item.key)}
                   >
@@ -315,6 +330,7 @@ export default function PosterPage() {
                 className="btn btn-p"
                 onClick={() => {
                   setConfirmPrint(false)
+                  // Wait one frame so the modal finishes unmounting before print captures the page.
                   window.requestAnimationFrame(() => window.print())
                 }}
               >

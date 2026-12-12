@@ -1,3 +1,6 @@
+// Daily schedule and solver plan viewer (/estudos/:studyId/plano).
+// Shows solver summary stats, unplanned prompt diagnostics, 15-minute slot load
+// vs a fixed-hour baseline, and per-participant availability/prompt timelines.
 import { useState, type CSSProperties } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useActivities, type Activity } from '../../api/activities'
@@ -28,6 +31,7 @@ import {
 import { t, type StudiesKey } from '../../i18n/studies'
 import '../../styles/studies.css'
 
+// Timeline covers 08:00..22:30 (870 min -> 58 quarter-hour bins matching the scheduler grid).
 const AXIS_START = 8 * 60
 const AXIS_END = 22 * 60 + 30
 const AXIS_SPAN = AXIS_END - AXIS_START
@@ -87,11 +91,13 @@ const activityPalette = [
 
 type ActivityMeta = { code: string; name: string; color: string; soft: string }
 
+/** Parses an "HH:MM" availability boundary into minutes since midnight. */
 function parseTime(value: string): number {
   const [hours, minutes] = value.split(':')
   return Number(hours) * 60 + Number(minutes)
 }
 
+/** Extracts a prompt's scheduled (or actual sent) clock time as minutes since midnight. */
 function promptMinutes(prompt: PlanPrompt, timezone: string): number | null {
   const stamp = prompt.scheduled_at ?? prompt.sent_at
   if (!stamp) {
@@ -101,17 +107,20 @@ function promptMinutes(prompt: PlanPrompt, timezone: string): number | null {
   return clock.hour * 60 + clock.minute
 }
 
+/** Clamps a minute-of-day value to the visible axis and returns a 0..100 CSS percentage. */
 function percentOf(minutes: number) {
   const clamped = Math.min(Math.max(minutes, AXIS_START), AXIS_END)
   return ((clamped - AXIS_START) / AXIS_SPAN) * 100
 }
 
+/** Formats minutes since midnight as zero-padded "HH:MM". */
 function formatMinutes(minutes: number) {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   return `${String(hours).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
 
+/** Formats an ISO date in Portuguese; noon UTC avoids weekday drift around midnight. */
 function dayLabel(date: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     weekday: 'long',
@@ -120,6 +129,7 @@ function dayLabel(date: string): string {
   }).format(new Date(`${date}T12:00:00Z`))
 }
 
+/** Groups placed prompts into 58 15-minute bins, splitting sent vs still-planned. */
 function buildIntervalBins(prompts: PlanPrompt[], timezone: string): IntervalBin[] {
   const bins = Array.from({ length: INTERVAL_BIN_COUNT }, () => ({ sent: 0, planned: 0 }))
   for (const prompt of prompts) {
@@ -159,6 +169,7 @@ function gapRespected(
     activities.map((activity) => [activity.id, activity.min_gap_minutes]),
   )
   const lastByPair = new Map<string, number>()
+  // Sort by (participant:activity, time) so a single pass checks consecutive prompt gaps.
   const placed = prompts
     .filter((prompt) => prompt.status !== 'unplanned' && prompt.unplanned_reason === null)
     .map((prompt) => ({
@@ -181,6 +192,7 @@ function gapRespected(
   return true
 }
 
+/** Aggregates total sent, total planned, and peak single-slot load across all bins. */
 function binTotals(bins: IntervalBin[]): { sent: number; planned: number; peak: number } {
   let sent = 0
   let planned = 0
@@ -194,6 +206,7 @@ function binTotals(bins: IntervalBin[]): { sent: number; planned: number; peak: 
   return { sent, planned, peak }
 }
 
+/** Builds a lookup of A1..AN activity badges and colours in canonical /atividades order. */
 function buildActivities(plan: StudyPlan, ordered: Activity[]): Map<string, ActivityMeta> {
   const activities = new Map<string, ActivityMeta>()
   function add(id: string, title: string) {
@@ -218,6 +231,7 @@ function buildActivities(plan: StudyPlan, ordered: Activity[]): Map<string, Acti
   return activities
 }
 
+/** Enumerates study calendar dates from starts_on to ends_on (capped at 120 days for safety). */
 function studyDays(study: Study | undefined, fallback: string): string[] {
   if (!study?.starts_on || !study.ends_on) {
     return [fallback]
@@ -225,6 +239,7 @@ function studyDays(study: Study | undefined, fallback: string): string[] {
   const days: string[] = []
   let cursor = study.starts_on
   let guard = 0
+  // Cap at 120 days so a typo in ends_on doesn't hang the browser.
   while (cursor <= study.ends_on && guard < 120) {
     days.push(cursor)
     cursor = addDays(cursor, 1)
@@ -233,6 +248,10 @@ function studyDays(study: Study | undefined, fallback: string): string[] {
   return days.length > 0 ? days : [fallback]
 }
 
+/**
+ * Top summary card for the selected day's plan: planned/unplanned totals,
+ * solver execution time, peak 15-minute slot density, and constraint status pills.
+ */
 function PlanSummary({
   plan,
   study,
@@ -278,6 +297,7 @@ function PlanSummary({
   const secondsLabel =
     runSeconds === null
       ? ''
+      // pt-PT decimal comma without pulling Intl.NumberFormat just for one badge
       : String(Math.round(runSeconds * 10) / 10).replace('.', ',')
 
   return (
@@ -422,6 +442,10 @@ function PlanSummary({
   )
 }
 
+/**
+ * Single participant row in the schedule timeline: draws availability windows,
+ * optional current-time marker, non-overlapping prompt lanes, and unplanned badge.
+ */
 function TimelineRow({
   timezone,
   alias,
@@ -448,6 +472,7 @@ function TimelineRow({
     .sort((left, right) => left.minutes - right.minutes)
 
   // Chips are wider than the space between close times: stack them in lanes.
+  // Greedy interval packing: reuse the first lane whose previous prompt is >= 90 min earlier.
   const laneEnds: number[] = []
   const placed = requests.map((request) => {
     let lane = laneEnds.findIndex((end) => request.minutes - end >= 90)
@@ -551,6 +576,10 @@ function TimelineRow({
   )
 }
 
+/**
+ * Study plan inspection page: day navigation, solver diagnostics, 15-minute load
+ * comparison against fixed-hour scheduling, and participant timeline table.
+ */
 export default function StudyPlanPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const studyQuery = useStudy(studyId)
@@ -567,6 +596,7 @@ export default function StudyPlanPage() {
   const date = selectedDate ?? defaultDate
   const planQuery = useStudyPlan(studyId, date)
   const plan = planQuery.data
+  // Live-refresh the active day's plan cache key when SSE notifies of replanning or sends.
   useStudyLiveRefresh(studyId, [studyKeys.plan(studyId, date)])
 
   const dateIndex = days.indexOf(date)
@@ -612,6 +642,7 @@ export default function StudyPlanPage() {
   const activeIds = new Set(activeParticipants.map((participant) => participant.participant_id))
   const activePrompts =
     plan?.prompts.filter((prompt) => activeIds.has(prompt.participant_id)) ?? []
+  // Cap at 12 rows by default so big cohorts don't bog down the initial render.
   const participants = showAll ? activeParticipants : activeParticipants.slice(0, 12)
   const unplannedPrompts = activePrompts.filter(
     (prompt) => prompt.status === 'unplanned' || prompt.unplanned_reason !== null,
@@ -628,6 +659,8 @@ export default function StudyPlanPage() {
 
   const intervalBins = plan ? buildIntervalBins(activePrompts, timezone) : []
   const intervalTotals = binTotals(intervalBins)
+  // Naive baseline: deal each participant's prompts round-robin across 4 fixed hours (08, 12, 16, 20)
+  // to illustrate the slot spike avoided by the CSP scheduler.
   const sameHourCounts = [0, 0, 0, 0]
   if (plan) {
     const perParticipant = new Map<string, number>()
@@ -678,6 +711,7 @@ export default function StudyPlanPage() {
               <button
                 type="button"
                 className="st-btn st-day-button"
+                // Menu button semantics for the study-day selector dropdown.
                 aria-haspopup="menu"
                 aria-expanded={dayPickerOpen}
                 onClick={() => setDayPickerOpen((open) => !open)}
@@ -1060,6 +1094,7 @@ export default function StudyPlanPage() {
                 <span className="st-compare-limit" aria-hidden="true" />
                 <div className="st-compare-bars">
                   {Array.from({ length: INTERVAL_BIN_COUNT }, (_, index) => {
+                    // Bins 0, 16, 32, 48 correspond to 08:00, 12:00, 16:00, and 20:00 (16 bins = 4 hours).
                     const fixedHour = [0, 16, 32, 48].indexOf(index)
                     return (
                       <span
@@ -1079,6 +1114,7 @@ export default function StudyPlanPage() {
             </div>
             <div className="st-compare-labels" aria-hidden="true">
               {['08:00', '12:00', '16:00', '20:00'].map((label, index) => (
+                // 16 bins / 58 total bins = 27.586% per 4-hour step.
                 <span key={label} className="mono" style={{ left: `${index * 27.586}%` }}>
                   {label}
                 </span>
