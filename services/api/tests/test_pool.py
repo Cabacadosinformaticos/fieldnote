@@ -39,10 +39,12 @@ PARTICIPATION_ME = "/api/v1/participation/me"
 
 
 def _pool(credential: str) -> dict[str, str]:
+    """Build the Pool authorization header for volunteer pool endpoints."""
     return {"Authorization": f"Pool {credential}"}
 
 
 def _device(token: str) -> dict[str, str]:
+    """Build the Device authorization header for participant /me checks."""
     return {"Authorization": f"Device {token}"}
 
 
@@ -53,6 +55,7 @@ def _add_member(
     invitations_paused: bool = False,
     **fields: object,
 ) -> tuple[PoolMember, str]:
+    """Insert a PoolMember directly and return (row, raw_credential)."""
     raw = codes.generate_device_token()
     member = PoolMember(
         credential_hash=codes.hash_device_token(raw),
@@ -73,6 +76,7 @@ def _add_researcher(
     email: str = "researcher@example.org",
     role: StudyRole = StudyRole.PRINCIPAL_INVESTIGATOR,
 ):
+    """Create a researcher user and attach them to the study."""
     user = make_user(email=email)
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
     session.commit()
@@ -80,6 +84,7 @@ def _add_researcher(
 
 
 def _send(client: TestClient, study, criteria: dict[str, object], headers):
+    """POST pool invitations for a study with the given filter criteria."""
     return client.post(
         f"/api/v1/studies/{study.id}/pool/invitations", json=criteria, headers=headers
     )
@@ -88,6 +93,7 @@ def _send(client: TestClient, study, criteria: dict[str, object], headers):
 def test_joining_requires_a_concelho_and_stores_only_a_credential_hash(
     client: TestClient, session: Session
 ) -> None:
+    """Verify pool signup requires concelho, deduplicates languages, and stores no PII or raw token."""
     assert client.post(f"{BASE}/members", json={}).status_code == 422
     assert client.post(f"{BASE}/members", json={"concelho": "   "}).status_code == 422
 
@@ -127,6 +133,7 @@ def test_joining_requires_a_concelho_and_stores_only_a_credential_hash(
 
 
 def test_the_profile_can_be_changed_and_paused(client: TestClient) -> None:
+    """Allow patching or clearing optional pool fields while keeping concelho non-null."""
     joined = client.post(f"{BASE}/members", json={"concelho": "Lisboa"})
     headers = _pool(joined.json()["credential"])
 
@@ -164,6 +171,7 @@ def test_the_profile_can_be_changed_and_paused(client: TestClient) -> None:
 def test_leaving_deletes_the_member_and_keeps_the_invitation_without_a_member(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Deleting pool membership removes the PoolMember row and nulls pool_member_id on invitations."""
     study = make_study()
     member, credential = _add_member(session)
     invitation = PoolInvitation(
@@ -191,11 +199,13 @@ def test_leaving_deletes_the_member_and_keeps_the_invitation_without_a_member(
 def test_a_group_below_five_is_hidden_and_criteria_narrow_the_count(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Enforce k-anonymity (min 5), pause filtering, criteria narrowing, and closed-study block."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     headers = bearer_headers(researcher)
     count_url = f"/api/v1/studies/{study.id}/pool/count"
 
+    # menos de 5 voluntários não pode aparecer para ninguém saber quem é
     for _ in range(4):
         _add_member(session, concelho="Lisboa")
     hidden = client.post(count_url, json={"concelho": "Lisboa"}, headers=headers)
@@ -253,6 +263,7 @@ def test_a_group_below_five_is_hidden_and_criteria_narrow_the_count(
 def test_sending_needs_five_members_is_audited_and_pushes_a_generic_text(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Require >=5 matching pool members to send invitations, audit, and emit neutral outbox copy."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     headers = bearer_headers(researcher)
@@ -306,6 +317,7 @@ def test_sending_needs_five_members_is_audited_and_pushes_a_generic_text(
 def test_a_member_sees_the_invitation_and_accepts_it_as_a_new_participant(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Verify full pool invitation flow: list, detail isolation, accept, consent snapshot, and /me."""
     study = make_study(title="Diário de Lisboa")
     study.consent_text = "Texto de consentimento do Diário de Lisboa."
     session.commit()
@@ -383,6 +395,7 @@ def test_a_member_sees_the_invitation_and_accepts_it_as_a_new_participant(
 def test_accepting_twice_by_device_or_account_is_refused(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Prevent the same device from joining a study twice via pool invitations."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     headers = bearer_headers(researcher)
@@ -439,6 +452,7 @@ def test_accepting_twice_by_device_or_account_is_refused(
 def test_accepting_links_the_new_participation_to_the_account(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Link pool-accepted participations to the member's confirmed account and block duplicates."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     joined = client.post(f"{BASE}/members", json={"concelho": "Lisboa"})
@@ -495,6 +509,7 @@ def test_accepting_links_the_new_participation_to_the_account(
 def test_declining_does_not_create_a_participant(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Declining marks the invitation terminal without creating a Participant row."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     members = [_add_member(session) for _ in range(5)]
@@ -524,6 +539,7 @@ def test_declining_does_not_create_a_participant(
 def test_an_expired_invitation_is_shown_as_expired_and_cannot_be_answered(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Report expired invitations as status=expired and reject accept/decline with 409."""
     study = make_study()
     member, credential = _add_member(session)
     other, other_credential = _add_member(session)
@@ -559,6 +575,7 @@ def test_an_expired_invitation_is_shown_as_expired_and_cannot_be_answered(
 def test_a_closed_study_cannot_accept_an_invitation(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Reject accepting a pool invitation once the target study is closed."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     members = [_add_member(session) for _ in range(5)]
@@ -588,6 +605,7 @@ def test_a_duplicate_device_hash_is_answered_with_already_participating(
     bearer_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Map DB unique violation on device_hash to 409 already_participating under concurrent accepts."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     existing = Participant(
@@ -625,6 +643,7 @@ def test_a_duplicate_device_hash_is_answered_with_already_participating(
 def test_admin_pool_overview_aggregates_and_hides_small_groups(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Verify admin-only pool overview folds concelhos <5 into 'other' and aggregates invites."""
     for _ in range(6):
         _add_member(session, concelho="Lisboa", freguesia="Centro", age_band="25-34")
     for _ in range(5):
@@ -696,6 +715,8 @@ def test_admin_pool_overview_aggregates_and_hides_small_groups(
 def test_admin_pool_overview_enforces_minimum_group_size_thresholds(
     client: TestClient, session: Session, make_user, bearer_headers
 ) -> None:
+    """Pin the 4 vs 5 member threshold boundary for hiding pool totals, fields, and concelhos."""
+    # Five is the magic anonymity floor here.
     admin = make_user(email="pool-threshold-admin@example.org", role=UserRole.ADMIN)
     headers = bearer_headers(admin)
 
@@ -740,6 +761,7 @@ def test_admin_pool_overview_enforces_minimum_group_size_thresholds(
 def test_a_closed_study_cannot_send_invitations(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Prevent sending new pool invitations when the study is already closed."""
     study = make_study()
     researcher = _add_researcher(session, study, make_user)
     for _ in range(5):
@@ -758,6 +780,7 @@ def test_a_closed_study_cannot_send_invitations(
 def test_pool_invitation_rejects_stale_consent_version_and_stores_updated_snapshot(
     client: TestClient, session: Session, make_study, make_user, bearer_headers
 ) -> None:
+    """Reject stale consent_version after study edit and require refetching the bumped version."""
     study = make_study(title="Pool consent")
     study.consent_text = "Versão 1"
     session.commit()
@@ -809,6 +832,7 @@ def test_send_invitations_pushes_neutral_notice_only_to_members_with_token(
     bearer_headers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Send neutral push notices only when push_enabled=True and only to members with a token."""
     study = make_study(title="Estudo Confidencial")
     researcher = _add_researcher(session, study, make_user)
     headers = bearer_headers(researcher)

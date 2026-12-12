@@ -14,11 +14,13 @@ EXPECTED_ROLES = (
 
 
 def _sql_text() -> str:
+    """Read the Postgres roles provisioning script from infra/deploy/postgres."""
     assert ROLES_SQL.is_file(), f"missing {ROLES_SQL}"
     return ROLES_SQL.read_text(encoding="utf-8")
 
 
 def test_roles_sql_has_guarded_create_role_for_each_service() -> None:
+    """Verify every service role uses an idempotent CREATE ROLE guard and psql password var."""
     sql = _sql_text()
 
     for role, password_var in EXPECTED_ROLES:
@@ -32,6 +34,7 @@ def test_roles_sql_has_guarded_create_role_for_each_service() -> None:
 
 
 def test_roles_sql_revokes_audit_log_mutations() -> None:
+    """Ensure no service role can UPDATE, DELETE, or TRUNCATE public.audit_log."""
     sql = _sql_text()
 
     for role, _ in EXPECTED_ROLES:
@@ -44,6 +47,7 @@ def test_roles_sql_revokes_audit_log_mutations() -> None:
 
 
 def test_roles_sql_grants_createdb_only_to_backup() -> None:
+    """Verify only fieldnote_backup gets CREATEDB while runtime roles stay NOCREATEDB."""
     sql = _sql_text()
 
     assert re.search(r"CREATE ROLE fieldnote_backup\b[^\n]*\bCREATEDB\b", sql)

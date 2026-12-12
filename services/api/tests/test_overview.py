@@ -1,3 +1,5 @@
+"""Tests for the study overview dashboard endpoint (counts, adherence, alerts, query budget)."""
+
 from collections import Counter
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -32,11 +34,13 @@ from app.models.enums import (
 
 
 def _add_member(session: Session, study: Study, user: UserAccount) -> None:
+    """Attach a regular member to the study so they can read the overview."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=StudyRole.MEMBER))
     session.commit()
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Create a baseline daily walk activity for seeding prompts and entries."""
     activity = Activity(
         study_id=study.id,
         title="Walk",
@@ -64,6 +68,7 @@ def _make_prompt(
     shown_at: datetime | None = None,
     opened_at: datetime | None = None,
 ) -> Prompt:
+    """Insert a prompt row with explicit lifecycle timestamps and status."""
     prompt = Prompt(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -87,6 +92,7 @@ def _make_entry(
     recorded_at: datetime,
     prompt_id=None,
 ) -> Entry:
+    """Insert a text entry, either free or tied to a prompt."""
     entry = Entry(
         participant_id=participant.id,
         prompt_id=prompt_id,
@@ -105,11 +111,13 @@ def _make_entry(
 def test_overview_counts_entries_adherence_and_alerts(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Pin overview counts, adherence math, hidden-status filtering, and query count."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
     activity = _make_activity(session, study)
 
+    # Mix visible and hidden statuses: pending/declined/erasure_scheduled must not leak into entry or adherence totals.
     participants = {}
     for alias, status in (
         ("P01", ParticipantStatus.ACTIVE),
@@ -238,6 +246,7 @@ def test_overview_counts_entries_adherence_and_alerts(
     )
     _make_entry(session, participants["P08"], activity, recorded_at=now)
 
+    # Hook SQLAlchemy execution so we catch N+1 regressions early.
     statements = 0
 
     def count_statement(*_args) -> None:
@@ -252,6 +261,7 @@ def test_overview_counts_entries_adherence_and_alerts(
         event.remove(engine, "before_cursor_execute", count_statement)
 
     assert response.status_code == 200, response.text
+    # 12 queries is plenty; if this creeps up we probably introduced an N+1.
     assert statements <= 12
     body = response.json()
     assert body["date"] == today_local.isoformat()
@@ -322,6 +332,7 @@ def test_overview_counts_entries_adherence_and_alerts(
     ]
     assert body["late_total"] == 0
 
+    # Cross-check today's overview bucket against /plan so the two views never drift apart.
     plan_response = client.get(
         f"/api/v1/studies/{study.id}/plan",
         headers=bearer_headers(user),
@@ -344,6 +355,7 @@ def test_overview_includes_actionable_alert_kinds(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify all five actionable alert types appear with their expected metadata."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -418,6 +430,7 @@ def test_overview_includes_actionable_alert_kinds(
 def test_overview_requires_membership(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Ensure only study members and platform admins can read the study overview."""
     study = make_study()
     member = make_user(email="member@example.org")
     outsider = make_user(email="outsider@example.org")

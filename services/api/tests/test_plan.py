@@ -1,3 +1,5 @@
+"""Tests for the researcher-facing daily plan endpoint (/studies/{id}/plan)."""
+
 from datetime import UTC, date, datetime, time
 
 from fastapi.testclient import TestClient
@@ -26,11 +28,13 @@ MONDAY = date(2026, 1, 5)
 
 
 def _add_member(session: Session, study: Study, user: UserAccount) -> None:
+    """Attach a regular member to the study."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=StudyRole.MEMBER))
     session.commit()
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Create a simple daily activity for plan queries."""
     activity = Activity(
         study_id=study.id,
         title="Walk",
@@ -57,6 +61,7 @@ def _make_prompt(
     scheduled_at: datetime | None = None,
     unplanned_reason: UnplannedReason | None = None,
 ) -> Prompt:
+    """Insert a prompt on the requested plan_date (defaults to MONDAY)."""
     prompt = Prompt(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -74,12 +79,14 @@ def _make_prompt(
 def test_plan_lists_the_day_prompts_and_the_weekday_availability(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Verify /plan filters availability and prompts to the requested date and weekday."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
     participant = make_participant(study, alias="P01")
     activity = _make_activity(session, study)
 
+    # ISO weekday 1 is Monday (2026-01-05); weekday 2 (Tuesday) must be excluded.
     session.add_all(
         [
             Availability(
@@ -162,6 +169,7 @@ def test_plan_lists_the_day_prompts_and_the_weekday_availability(
 def test_plan_flags_who_is_active_and_reports_the_day_plan_run(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Confirm withdrawn participants stay visible with active=False and the main PlanRun wins."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -225,6 +233,7 @@ def test_plan_flags_who_is_active_and_reports_the_day_plan_run(
 def test_plan_reports_any_time_and_hides_other_states(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Ensure availability_any_time is surfaced and pending-approval participants stay hidden."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -254,6 +263,7 @@ def test_plan_reports_any_time_and_hides_other_states(
 def test_plan_requires_membership_and_a_valid_date(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Check auth, membership/admin access, ISO date validation, and 404 on unknown study."""
     study = make_study()
     member = make_user(email="member@example.org")
     outsider = make_user(email="outsider@example.org")

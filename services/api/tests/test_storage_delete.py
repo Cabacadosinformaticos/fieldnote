@@ -12,6 +12,7 @@ from app.services import storage
 
 
 def _stubbed_client(monkeypatch: pytest.MonkeyPatch):
+    """Create a boto3 S3 client wired with dummy creds so Stubber intercepts all calls."""
     client = boto3.client(
         "s3",
         endpoint_url=settings.s3_endpoint,
@@ -25,6 +26,7 @@ def _stubbed_client(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_delete_participant_objects_clean_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify single-page list_objects_v2 + delete_objects returns exact deleted count."""
     client = _stubbed_client(monkeypatch)
     participant_id = uuid.uuid4()
     prefix = f"entries/{participant_id}/"
@@ -53,6 +55,7 @@ def test_delete_participant_objects_clean_run(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_delete_participant_objects_empty_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip delete_objects when the participant prefix has no keys at all."""
     client = _stubbed_client(monkeypatch)
     participant_id = uuid.uuid4()
     prefix = f"entries/{participant_id}/"
@@ -72,6 +75,7 @@ def test_delete_participant_objects_empty_prefix(monkeypatch: pytest.MonkeyPatch
 
 
 def test_delete_participant_objects_several_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Follow NextContinuationToken across paginated S3 listings and sum deleted counts."""
     client = _stubbed_client(monkeypatch)
     participant_id = uuid.uuid4()
     prefix = f"entries/{participant_id}/"
@@ -120,6 +124,7 @@ def test_delete_participant_objects_several_pages(monkeypatch: pytest.MonkeyPatc
 def test_delete_participant_objects_raises_after_attempting_all_pages_on_errors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Attempt all pages before raising StorageDeleteError with only the failed keys."""
     client = _stubbed_client(monkeypatch)
     participant_id = uuid.uuid4()
     prefix = f"entries/{participant_id}/"

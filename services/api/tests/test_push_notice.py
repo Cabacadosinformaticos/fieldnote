@@ -1,3 +1,5 @@
+"""Tests for push notification helper formatting, opt-out guards, and error swallowing."""
+
 import json
 import logging
 
@@ -7,6 +9,7 @@ from app.services import push_notice
 def test_participation_decision_push_uses_neutral_content_and_token(
     monkeypatch,
 ) -> None:
+    """Ensure decision pushes send generic PT copy with no study title or participant alias."""
     monkeypatch.setattr(push_notice.settings, "push_enabled", True)
     calls: list[tuple[str, dict[str, str], bytes, float]] = []
 
@@ -39,6 +42,7 @@ def test_participation_decision_push_uses_neutral_content_and_token(
 def test_participation_decision_push_is_skipped_when_disabled_or_token_missing(
     monkeypatch,
 ) -> None:
+    """Skip HTTP transport when push_enabled is False or the participant has no token."""
     monkeypatch.setattr(push_notice.settings, "push_enabled", False)
     calls = []
 
@@ -56,6 +60,7 @@ def test_participation_decision_push_is_skipped_when_disabled_or_token_missing(
 def test_participation_decision_push_swallows_transport_errors(
     monkeypatch, caplog
 ) -> None:
+    """Log transport failures as warnings instead of breaking the approval HTTP call."""
     caplog.set_level(logging.WARNING, logger=push_notice.__name__)
     monkeypatch.setattr(push_notice.logger, "disabled", False)
     monkeypatch.setattr(push_notice.settings, "push_enabled", True)
@@ -72,6 +77,7 @@ def test_participation_decision_push_swallows_transport_errors(
 
 
 def test_pool_invitation_push_uses_neutral_content_and_token(monkeypatch) -> None:
+    """Ensure pool invitation pushes carry only invitation_id and neutral copy."""
     monkeypatch.setattr(push_notice.settings, "push_enabled", True)
     calls: list[tuple[str, dict[str, str], bytes, float]] = []
 
@@ -102,6 +108,7 @@ def test_pool_invitation_push_uses_neutral_content_and_token(monkeypatch) -> Non
 def test_pool_invitation_push_is_skipped_when_disabled_or_token_missing(
     monkeypatch,
 ) -> None:
+    """Do not call Expo when push notifications are disabled or token is None."""
     monkeypatch.setattr(push_notice.settings, "push_enabled", False)
     calls = []
 
@@ -117,6 +124,7 @@ def test_pool_invitation_push_is_skipped_when_disabled_or_token_missing(
 
 
 def test_pool_invitation_push_swallows_transport_errors(monkeypatch, caplog) -> None:
+    """Log pool push transport errors and continue without raising."""
     caplog.set_level(logging.WARNING, logger=push_notice.__name__)
     monkeypatch.setattr(push_notice.logger, "disabled", False)
     monkeypatch.setattr(push_notice.settings, "push_enabled", True)

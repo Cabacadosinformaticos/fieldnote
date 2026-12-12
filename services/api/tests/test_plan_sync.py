@@ -15,10 +15,12 @@ LISBON = ZoneInfo("Europe/Lisbon")
 
 
 def _device(token: str) -> dict[str, str]:
+    """Build the Device authorization header used by the mobile app."""
     return {"Authorization": f"Device {token}"}
 
 
 def _running_study(session: Session, make_study, title: str = "Diary study") -> Study:
+    """Create a study in RUNNING state so /me/plan returns its scheduled prompts."""
     study = make_study(title=title)
     study.status = StudyStatus.RUNNING
     session.commit()
@@ -33,6 +35,7 @@ def _add_activity(
     window_end: time = time(21, 30),
     options: dict[str, object] | None = None,
 ) -> Activity:
+    """Create an activity with choices so OpenPromptOut field mapping can be checked."""
     activity = Activity(
         study_id=study.id,
         title=title,
@@ -64,6 +67,7 @@ def _add_prompt(
     occurrence: int = 0,
     unplanned_reason: UnplannedReason | None = None,
 ) -> Prompt:
+    """Seed a prompt row, deriving plan_date in Europe/Lisbon if omitted."""
     resolved_date = plan_date or (scheduled_at or datetime.now(UTC)).astimezone(LISBON).date()
     prompt = Prompt(
         activity_id=activity.id,
@@ -83,6 +87,7 @@ def _add_prompt(
 def test_active_participant_gets_only_own_planned_prompts_in_window_ordered(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Verify /me/plan isolates participant prompts, honours the hours window, and sorts chronologically."""
     study = _running_study(session, make_study)
     activity = _add_activity(session, study, window_end=time(22, 0))
     me = make_participant(study, device_token="my-token", alias="P-01")
@@ -184,6 +189,7 @@ def test_active_participant_gets_only_own_planned_prompts_in_window_ordered(
 def test_plan_item_shape_matches_open_prompt_out_and_uses_each_prompt_plan_date(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Ensure plan items expose all OpenPromptOut fields and compute closes_at in study timezone."""
     study = _running_study(session, make_study)
     activity = _add_activity(
         session,
@@ -225,6 +231,7 @@ def test_plan_item_shape_matches_open_prompt_out_and_uses_each_prompt_plan_date(
     assert item["status"] == "planned"
     assert item["sent_at"] is None
     assert datetime.fromisoformat(item["scheduled_at"]) == scheduled_tomorrow
+    # closes_at must combine the prompt's own plan_date with activity.window_end in Lisbon time, not UTC.
     expected_closes = datetime.combine(tomorrow_local, time(21, 15), tzinfo=LISBON)
     assert datetime.fromisoformat(item["closes_at"]) == expected_closes
 
@@ -232,6 +239,7 @@ def test_plan_item_shape_matches_open_prompt_out_and_uses_each_prompt_plan_date(
 def test_plan_hours_parameter_bounds(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Pin the 1..48 inclusive bounds on the hours query parameter."""
     study = _running_study(session, make_study)
     make_participant(study, device_token="bounds-token", alias="P-01")
 
@@ -248,6 +256,7 @@ def test_plan_hours_parameter_bounds(
 def test_non_active_and_erased_participants_are_refused(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Refuse /me/plan with 403 for inactive statuses and 401 once erased."""
     study = _running_study(session, make_study)
     activity = _add_activity(session, study)
 
@@ -285,6 +294,7 @@ def test_non_active_and_erased_participants_are_refused(
 def test_closed_and_draft_studies_return_empty_plan(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Ensure non-running studies hide any planned prompts instead of syncing them to devices."""
     for status in (StudyStatus.CLOSED, StudyStatus.DRAFT):
         study = make_study(title=f"Study {status.value}")
         study.status = status

@@ -61,6 +61,7 @@ LISBON = ZoneInfo("Europe/Lisbon")
 
 
 def _device(token: str) -> dict[str, str]:
+    """Build the Device bearer-style header for participant endpoints."""
     return {"Authorization": f"Device {token}"}
 
 
@@ -77,6 +78,7 @@ def _add_activity(
     max_free_entries_per_day: int | None = None,
     options: dict[str, object] | None = None,
 ) -> Activity:
+    """Insert an activity in the study with sensible diary defaults."""
     activity = Activity(
         study_id=study.id,
         title=title,
@@ -106,6 +108,7 @@ def _add_question(
     options: list[str] | None = None,
     position: int = 0,
 ) -> StudyQuestion:
+    """Create an onboarding StudyQuestion attached to the study."""
     question = StudyQuestion(
         study_id=study.id,
         position=position,
@@ -119,6 +122,7 @@ def _add_question(
 
 
 def _add_team_member(session: Session, study: Study, make_user) -> str:
+    """Add a PI user to the study and return their email for lookup assertions."""
     user = make_user(email="team@example.org")
     user.name = "Inês Marques"
     session.add(
@@ -139,6 +143,7 @@ def _personal_code(
     expired: bool = False,
     used: bool = False,
 ) -> tuple[str, InviteCode]:
+    """Create a personal InviteCode for a pre-created participant and return (raw, row)."""
     raw = codes.generate_personal_code()
     row = InviteCode(
         study_id=participant.study_id,
@@ -169,6 +174,7 @@ def _study_code(
     active: bool = True,
     expired: bool = False,
 ) -> tuple[str, InviteCode]:
+    """Create a shared study-level InviteCode with configurable limits and flags."""
     raw = codes.generate_study_code()
     row = InviteCode(
         study_id=study.id,
@@ -199,6 +205,7 @@ def _accept(
     token: str | None = None,
     account_token: str | None = None,
 ):
+    """POST /invitations/accept with optional Device or Account auth headers."""
     headers = _device(token) if token else {}
     if account_token is not None:
         headers = {"Authorization": f"Account {account_token}"}
@@ -216,6 +223,7 @@ def _accept(
 
 
 def _confirmed_account(client: TestClient) -> str:
+    """Provision and confirm a participant account, returning its bearer Account token."""
     created = client.post(ACCOUNT_RECOVERY)
     assert created.status_code == 201
     token = created.json()["account_token"]
@@ -231,6 +239,7 @@ def _confirmed_account(client: TestClient) -> str:
 def _participant_with_token(
     session: Session, make_participant, study: Study, token: str = "participant-token"
 ) -> Participant:
+    """Create an active participant with a known device token."""
     participant = make_participant(study, device_token=token, alias="P-01")
     return participant
 
@@ -244,6 +253,7 @@ def _add_prompt(
     day: datetime | None = None,
     occurrence: int = 0,
 ) -> Prompt:
+    """Insert a prompt row for the participant on the given day (Lisbon timezone)."""
     plan_date = (day or datetime.now(LISBON)).date()
     prompt = Prompt(
         activity_id=activity.id,
@@ -262,6 +272,7 @@ def _add_prompt(
 def test_lookup_personal_code_returns_the_card_without_using_the_code(
     client: TestClient, session: Session, make_study, make_participant, make_user
 ) -> None:
+    """Verify lookup previews study card, workload, and questions without consuming the invite."""
     study = make_study(title="Daily life")
     study.consent_text = "Texto de consentimento deste estudo."
     session.commit()
@@ -308,6 +319,7 @@ def test_lookup_personal_code_returns_the_card_without_using_the_code(
 def test_lookup_returns_no_consent_text_when_the_study_has_none(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Return consent_text=None cleanly when a study has not configured consent copy."""
     study = make_study()
     participant = make_participant(study)
     raw, code = _personal_code(session, participant)
@@ -323,6 +335,7 @@ def test_lookup_returns_no_consent_text_when_the_study_has_none(
 def test_lookup_rejects_used_expired_and_unavailable_codes(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Collapse bogus, used, expired, inactive, and exhausted codes into 404 invalid_code."""
     study = make_study()
     participant = make_participant(study)
     used_code, _ = _personal_code(session, participant, used=True)
@@ -340,6 +353,7 @@ def test_lookup_rejects_used_expired_and_unavailable_codes(
 def test_lookup_reports_an_existing_participation_and_stores_no_device_hash(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Surface existing_participation on lookup when the device already joined this study."""
     study = make_study()
     participant = make_participant(study)
     participant.device_hash = compute_device_hash(study, "android-1")
@@ -363,6 +377,7 @@ def test_lookup_reports_an_existing_participation_and_stores_no_device_hash(
 def test_lookup_of_a_used_personal_code_answers_its_own_phone(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Allow the original phone to look up its used personal code while blocking other devices."""
     study = make_study()
     participant = make_participant(study)
     participant.device_hash = compute_device_hash(study, "android-1")
@@ -379,6 +394,7 @@ def test_lookup_of_a_used_personal_code_answers_its_own_phone(
 
 
 def test_the_same_android_id_gives_a_different_hash_in_each_study(make_study) -> None:
+    """Ensure device_hash is salted per study so phones cannot be correlated across studies."""
     first = make_study(title="One")
     second = make_study(title="Two")
 
@@ -394,6 +410,7 @@ def test_the_same_android_id_gives_a_different_hash_in_each_study(make_study) ->
 def test_accept_personal_code_issues_a_token_once_and_stores_consent_and_answers(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Verify personal-code acceptance stores consent/answers, issues a token, and handles re-accepts."""
     study = make_study()
     participant = make_participant(study, alias="P-01")
     question = _add_question(session, study, options=["Calm", "Tired"])
@@ -458,6 +475,7 @@ def test_accept_personal_code_issues_a_token_once_and_stores_consent_and_answers
 
     # A second attempt by the same phone is answered by the state of its row and does not use
     # the code again (FR-106); without a valid token it gets a fresh one and the old is revoked.
+    # Second time's the charm, except here it gives you a fresh token and kills the old one.
     again = _accept(client, raw, android_id="android-1")
     assert again.status_code == 200
     again_body = again.json()
@@ -480,6 +498,7 @@ def test_accept_personal_code_issues_a_token_once_and_stores_consent_and_answers
 def test_accept_rejects_answers_that_break_the_rules(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Reject malformed, out-of-range, duplicate, or cross-study answers without consuming the code."""
     study = make_study()
     other_study = make_study(title="Other")
     participant = make_participant(study)
@@ -540,6 +559,7 @@ def test_accept_rejects_answers_that_break_the_rules(
 def test_accept_study_code_with_approval_creates_a_pending_participant(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Verify approval-gated study codes create pending_approval rows, audit entry, and pollable status."""
     study = make_study()
     raw, code = _study_code(session, study, approval=True)
 
@@ -586,6 +606,7 @@ def test_accept_study_code_with_approval_creates_a_pending_participant(
 def test_accept_study_code_without_approval_activates_and_assigns_an_alias(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Verify open study codes immediately activate the participant with a P-xx alias."""
     study = make_study()
     raw, _code = _study_code(session, study, approval=False)
 
@@ -601,6 +622,7 @@ def test_accept_study_code_without_approval_activates_and_assigns_an_alias(
 def test_study_code_entry_limit_is_enforced_and_not_exceeded(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Stop accepting new participants once a study code hits max_uses."""
     study = make_study()
     raw, code = _study_code(session, study, max_uses=1, approval=False)
 
@@ -620,6 +642,7 @@ def test_study_code_entry_limit_is_enforced_and_not_exceeded(
 def test_study_code_per_hour_limit_is_enforced(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Enforce the hourly rate cap configured on a study code."""
     study = make_study()
     raw, code = _study_code(session, study, max_per_hour=1, approval=False)
 
@@ -634,6 +657,7 @@ def test_study_code_per_hour_limit_is_enforced(
 def test_study_code_second_entry_from_the_same_phone_answers_with_the_existing_row(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Ensure re-accepting a study code from the same device reuses the existing participant."""
     study = make_study()
     raw, code = _study_code(session, study, approval=False)
 
@@ -664,6 +688,7 @@ def test_study_code_second_entry_from_the_same_phone_answers_with_the_existing_r
 def test_withdrawn_participant_returns_to_the_same_pseudonym_with_a_new_token(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Allow a withdrawn participant to re-enter under their old alias even if code is full."""
     study = make_study()
     participant = make_participant(study, device_token="old-token", alias="P-01")
     participant.device_hash = compute_device_hash(study, "android-1")
@@ -693,6 +718,7 @@ def test_withdrawn_participant_returns_to_the_same_pseudonym_with_a_new_token(
 def test_removed_erasure_scheduled_and_declined_participations_are_refused(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Refuse re-entry with 409 for removed, erasure_scheduled, and declined participants."""
     study = make_study()
     raw, code = _study_code(session, study, approval=False)
     expected = {
@@ -718,6 +744,7 @@ def test_removed_erasure_scheduled_and_declined_participations_are_refused(
 def test_personal_code_for_another_phone_in_the_study_is_refused(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Prevent a phone already in the study from claiming a different participant's personal code."""
     study = make_study()
     pre_created = make_participant(study, alias="P-01")
     existing = make_participant(study, alias="P-02")
@@ -737,6 +764,7 @@ def test_personal_code_for_another_phone_in_the_study_is_refused(
 def test_study_code_that_requires_an_account_refuses_acceptance(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Require an Account header when the study code has requires_account=True."""
     study = make_study()
     raw, code = _study_code(session, study, requires_account=True)
 
@@ -756,6 +784,7 @@ def test_study_code_that_requires_an_account_refuses_acceptance(
 def test_account_required_code_accepts_a_signed_in_phone_and_links_it(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Link the newly joined participation row to the caller's confirmed account."""
     study = make_study()
     raw, code = _study_code(session, study, requires_account=True, approval=False)
     account_token = _confirmed_account(client)
@@ -780,6 +809,7 @@ def test_account_required_code_accepts_a_signed_in_phone_and_links_it(
 def test_account_required_code_refuses_an_unconfirmed_account(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Reject unconfirmed recovery accounts with 409 account_unconfirmed."""
     study = make_study()
     raw, code = _study_code(session, study, requires_account=True)
     created = client.post(ACCOUNT_RECOVERY)
@@ -802,6 +832,7 @@ def test_account_required_code_refuses_an_unconfirmed_account(
 def test_accept_refuses_an_invalid_account_token(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Return 401 invalid_account_token when the Account authorization token is unknown."""
     study = make_study()
     raw, _code = _study_code(session, study, requires_account=True)
 
@@ -814,6 +845,7 @@ def test_accept_refuses_an_invalid_account_token(
 def test_a_closed_study_refuses_a_code_before_joining(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Ensure joining a closed study fails with 409 without incrementing code uses."""
     study = make_study()
     raw, code = _study_code(session, study, approval=False)
     study.status = StudyStatus.CLOSED
@@ -831,6 +863,7 @@ def test_a_closed_study_refuses_a_code_before_joining(
 def test_a_failed_link_does_not_leave_a_study_code_join_persisted(
     client: TestClient, session: Session, make_study, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Verify transaction rollback removes participant and restores code uses if account linking fails."""
     study = make_study()
     raw, code = _study_code(session, study, requires_account=True, approval=False)
     account_token = _confirmed_account(client)
@@ -855,6 +888,7 @@ def test_a_failed_link_does_not_leave_a_personal_code_join_persisted(
     make_participant,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Verify personal-code acceptance rolls back cleanly if account linking raises."""
     study = make_study()
     participant = make_participant(study)
     raw, code = _personal_code(session, participant)
@@ -877,6 +911,7 @@ def test_a_failed_link_does_not_leave_a_personal_code_join_persisted(
 def test_a_code_without_the_option_links_the_participation_when_signed_in(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Link participation to the account even when requires_account is False if signed in."""
     study = make_study()
     raw, _code = _study_code(session, study, requires_account=False, approval=False)
     account_token = _confirmed_account(client)
@@ -897,6 +932,7 @@ def _add_entry(
     *,
     prompt: Prompt | None = None,
 ) -> Entry:
+    """Seed a text entry for testing free-entry counts in /me/activities."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -915,6 +951,7 @@ def _add_entry(
 def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Return only free-entry-enabled activities and count only today's unprompted entries."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "activities-token")
     scale = {"scale_type": "numbers", "points": 5, "start_label": "Low", "end_label": "High"}
@@ -958,6 +995,7 @@ def test_activities_return_what_the_app_needs_and_count_todays_free_entries(
 def test_activities_are_only_for_a_participant_that_can_record(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Block withdrawn participants from reading /me/activities."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "withdrawn-token")
     _add_activity(session, study, allow_free_entries=True)
@@ -973,6 +1011,7 @@ def test_activities_are_only_for_a_participant_that_can_record(
 def test_get_me_returns_the_study_and_the_state(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Check /me exposes participant status, alias, and core study summary."""
     study = make_study(title="Sleep")
     participant = _participant_with_token(session, make_participant, study, "me-token")
 
@@ -993,6 +1032,7 @@ def test_get_me_returns_the_study_and_the_state(
 def test_get_me_includes_the_description_team_and_daily_request_limit(
     client: TestClient, session: Session, make_study, make_participant, make_user
 ) -> None:
+    """Include study description, team contacts, and daily prompt cap in /me."""
     study = make_study(title="Sleep")
     study.description = "Como é que o bairro dorme."
     study.consent_text = "Texto de consentimento deste estudo."
@@ -1014,6 +1054,7 @@ def test_get_me_includes_the_description_team_and_daily_request_limit(
 def test_get_me_includes_what_today_shows_below_a_request(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Reflect today_free_entry_display changes in /me for the mobile Today tab."""
     study = make_study(title="Sleep")
     _participant_with_token(session, make_participant, study, "display-token")
 
@@ -1029,6 +1070,7 @@ def test_get_me_includes_what_today_shows_below_a_request(
 def test_availability_replaces_intervals_and_supports_any_time(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Replace availability intervals atomically, allow any_time=True, and reject invalid intervals."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "avail-token")
 
@@ -1102,6 +1144,7 @@ def test_availability_replaces_intervals_and_supports_any_time(
 def test_push_token_registration_and_erasure_guard(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Allow registering/clearing push tokens while active, but refuse when erasure is scheduled."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "push-token")
 
@@ -1130,6 +1173,7 @@ def test_push_token_registration_and_erasure_guard(
 def test_open_prompts_lists_only_todays_sent_prompts_of_this_participant(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Ensure /me/prompts shows only today's SENT prompts for the authenticated active participant."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "prompt-token")
     other = make_participant(study, alias="P-02")
@@ -1174,6 +1218,7 @@ def test_open_prompts_lists_only_todays_sent_prompts_of_this_participant(
 def test_prompt_events_store_the_first_shown_and_opened_times(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Persist first shown_at/opened_at timestamps and ignore subsequent client retries."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "event-token")
     activity = _add_activity(session, study)
@@ -1210,6 +1255,7 @@ def test_prompt_events_store_the_first_shown_and_opened_times(
 def test_prompt_events_only_accept_a_prompt_of_this_participant(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Return 404 when posting prompt events for another participant's or unknown prompt."""
     study = make_study()
     _participant_with_token(session, make_participant, study, "event-token")
     other = make_participant(study, alias="P-02")
@@ -1237,6 +1283,8 @@ def test_prompt_events_only_accept_a_prompt_of_this_participant(
 def test_prompt_events_clamp_times_outside_the_believable_band(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Clamp client-reported shown_at/opened_at into [sent_at, server_now]."""
+    # Don't ask how long it took to get the clamping edge cases right.
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "event-token")
     activity = _add_activity(session, study)
@@ -1266,6 +1314,7 @@ def test_prompt_events_clamp_times_outside_the_believable_band(
 def test_leave_deletes_planned_prompts_and_return_reactivates(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Withdrawing drops future planned prompts and exposes left_at; returning clears left_at."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "leave-token")
     activity = _add_activity(session, study)
@@ -1302,6 +1351,7 @@ def test_leave_deletes_planned_prompts_and_return_reactivates(
 def test_leave_and_return_refuse_states_that_do_not_allow_it(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Reject leave/return when the participant is pending_approval or removed."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "state-token")
 
@@ -1321,6 +1371,7 @@ def test_leave_and_return_refuse_states_that_do_not_allow_it(
 def test_erasure_request_and_cancel(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Verify erasure requires confirmation word, schedules 7-day due date, and supports cancel."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "erase-token")
     activity = _add_activity(session, study)
@@ -1382,6 +1433,7 @@ def test_erasure_request_and_cancel(
 def test_a_removed_participant_reads_the_state_and_can_still_erase(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Allow removed participants to read /me and request GDPR erasure."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "removed-token")
     participant.status = ParticipantStatus.REMOVED
@@ -1400,6 +1452,7 @@ def test_a_removed_participant_reads_the_state_and_can_still_erase(
 def test_erasure_request_refuses_declined_and_allows_pending_approval(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Block erasure for declined participants while allowing pending_approval ones to erase."""
     study = make_study()
     declined = _participant_with_token(session, make_participant, study, "declined-token")
     declined.status = ParticipantStatus.DECLINED
@@ -1440,6 +1493,7 @@ def test_prompt_events_refuse_inactive_participants(
     make_participant,
     status: ParticipantStatus,
 ) -> None:
+    """Refuse prompt event telemetry when the participant is not active."""
     study = make_study()
     participant = _participant_with_token(session, make_participant, study, "inactive-event-token")
     activity = _add_activity(session, study)
@@ -1460,6 +1514,7 @@ def test_prompt_events_refuse_inactive_participants(
 
 
 def test_participant_routes_require_a_valid_device_token(client: TestClient) -> None:
+    """Reject missing, wrong-scheme, or unknown Device tokens with 401."""
     missing = client.get(ME)
     assert missing.status_code == 401
     assert missing.json()["error"]["code"] == "not_authenticated"
@@ -1479,6 +1534,7 @@ def test_participant_routes_require_a_valid_device_token(client: TestClient) -> 
 def test_account_joining_from_second_phone_resumes_without_creating_duplicate(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Resume existing account-linked participation on a new phone and rotate device token."""
     study = make_study()
     raw_code, code = _study_code(session, study, approval=False)
     account_token = _confirmed_account(client)
@@ -1523,6 +1579,7 @@ def test_account_joining_from_second_phone_resumes_without_creating_duplicate(
 def test_account_with_personal_code_on_second_phone_resumes_without_consuming_code(
     client: TestClient, session: Session, make_study, make_participant
 ) -> None:
+    """Resume account participation via a personal code on a new phone without consuming that code."""
     study = make_study()
     raw_study_code, _ = _study_code(session, study, approval=False)
     account_token = _confirmed_account(client)
@@ -1556,6 +1613,7 @@ def test_account_with_personal_code_on_second_phone_resumes_without_consuming_co
 def test_account_on_second_phone_respects_withdrawn_and_terminal_states(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Handle return for withdrawn accounts and block removed/erasing/declined on second phone."""
     study = make_study()
     raw_code, code = _study_code(session, study, approval=False)
     account_token = _confirmed_account(client)

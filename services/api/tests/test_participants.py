@@ -1,3 +1,5 @@
+"""Tests for study participant management, approvals, identity access, and adherence."""
+
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
@@ -35,15 +37,18 @@ API = "/api/v1"
 
 
 def _url(study, suffix: str = "") -> str:
+    """Build the study-scoped participants endpoint path."""
     return f"{API}/studies/{study.id}/participants{suffix}"
 
 
 def _add_member(session: Session, study, user, role: StudyRole = StudyRole.MEMBER) -> None:
+    """Add a researcher to the study with the given role."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
     session.commit()
 
 
 def _add_participant(client: TestClient, study, headers, **body) -> dict:
+    """POST a new participant through the API and return the created JSON body."""
     response = client.post(_url(study), headers=headers, json={"alias": "P-01", **body})
     assert response.status_code == 201, response.text
     return response.json()
@@ -52,6 +57,7 @@ def _add_participant(client: TestClient, study, headers, **body) -> dict:
 def test_add_participant_returns_the_personal_code_once_and_stores_only_its_hash(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Verify creating a participant returns the raw personal code once and only hashes it in DB."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -99,6 +105,7 @@ def test_add_participant_returns_the_personal_code_once_and_stores_only_its_hash
 def test_add_participant_without_name_or_email_creates_no_identity_row(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Skip creating ParticipantIdentity when neither name nor email is provided."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -111,6 +118,7 @@ def test_add_participant_without_name_or_email_creates_no_identity_row(
 def test_participant_endpoints_refuse_outsiders_and_anonymous_callers(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Reject unauthenticated callers with 401 and non-members with 403."""
     study = make_study()
     outsider = make_user(email="outsider@example.org")
 
@@ -127,6 +135,7 @@ def test_participant_endpoints_refuse_outsiders_and_anonymous_callers(
 def test_issuing_a_new_personal_code_replaces_the_unused_one(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Ensure re-issuing a personal invite invalidates the previous unused code and audits it."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -161,6 +170,7 @@ def test_issuing_a_new_personal_code_replaces_the_unused_one(
 def test_list_shows_states_and_how_each_participant_entered(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Check participant listing exposes status, entry_route, and hides metadata while erasing."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -233,6 +243,7 @@ def test_approval_decisions_write_outbox_events(
     decision: str,
     expected_status: ParticipantStatus,
 ) -> None:
+    """Verify approving or declining a pending participant records a participant.decided outbox event."""
     from app.services import push_notice
 
     monkeypatch.setattr(push_notice.settings, "push_enabled", False)
@@ -275,6 +286,7 @@ def test_approval_response_succeeds_when_push_transport_fails(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Keep approval decisions 200 OK even if the push notification transport throws."""
     from app.routers import participants as participant_router
     from app.services import push_notice
 
@@ -314,6 +326,7 @@ def test_approval_response_succeeds_when_push_transport_fails(
 def test_list_and_detail_include_consent_availability_and_last_entry(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Ensure list and detail include consent, availability, locale, and last_entry_at without PII."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -370,6 +383,7 @@ def test_list_and_detail_include_consent_availability_and_last_entry(
 def test_get_one_participant_is_scoped_to_the_study(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Return 404 when fetching a participant that belongs to a different study."""
     study = make_study()
     other_study = make_study(title="Other")
     user = make_user()
@@ -392,6 +406,7 @@ def test_get_one_participant_is_scoped_to_the_study(
 def test_remove_cancels_planned_prompts_keeps_sent_ones_and_audits(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Removing a participant deletes future planned prompts while keeping sent prompts and entries."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -458,6 +473,7 @@ def test_remove_cancels_planned_prompts_keeps_sent_ones_and_audits(
 def test_identity_is_readable_only_by_the_owner_and_admins_and_every_read_is_audited(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Restrict /identity PII reads to PI and admins and log every read in AuditLog."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     co_investigator = make_user(email="co@example.org")
@@ -497,6 +513,7 @@ def test_identity_is_readable_only_by_the_owner_and_admins_and_every_read_is_aud
 def test_identity_is_hidden_while_an_erasure_is_scheduled(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Return 404 and write no audit log when reading identity during scheduled erasure."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -521,6 +538,7 @@ def test_identity_is_hidden_while_an_erasure_is_scheduled(
 def test_two_participants_of_a_study_cannot_share_an_alias(
     session: Session, make_study, make_participant
 ) -> None:
+    """Enforce the per-study unique alias constraint at the database level."""
     study = make_study()
     make_participant(study, alias="P-01")
     session.add(
@@ -539,6 +557,7 @@ def test_two_participants_of_a_study_cannot_share_an_alias(
 def test_a_participant_shows_the_invitation_state_until_the_invitation_is_accepted(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Track invite_state transitions from unused -> expired -> None once consent is recorded."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -582,6 +601,7 @@ def test_remove_participant_checks_status(
     expected_status: int,
     expected_code: str | None,
 ) -> None:
+    """Only active and withdrawn participants can be removed; other statuses return 409."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -634,6 +654,7 @@ def test_issue_personal_code_checks_status(
     expected_status: int,
     expected_code: str | None,
 ) -> None:
+    """Only active and withdrawn participants may receive a new personal invite code."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -669,6 +690,7 @@ def test_issue_personal_code_checks_status(
 def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audit_max(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Auto-assign sequential aliases under a study row lock, accounting for erased aliases."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -705,6 +727,7 @@ def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audi
     assert second.status_code == 201, second.text
     assert first.json()["alias"] == "P-06"
     assert second.json()["alias"] == "P-07"
+    # o lock no estudo tem de acontecer antes de calcular o próximo alias
     assert any("FOR UPDATE" in stmt and "study" in stmt for stmt in statements)
 
     explicit = client.post(_url(study), headers=headers, json={"alias": "P-99"})
@@ -715,6 +738,7 @@ def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audi
 def test_list_includes_recent_adherence_for_visible_participants_only(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Include recent adherence only for visible statuses and exclude planned prompts from denominator."""
     study = make_study()
     study.starts_on = date.today() - timedelta(days=5)
     study.ends_on = date.today() + timedelta(days=5)
@@ -821,6 +845,7 @@ def test_list_includes_recent_adherence_for_visible_participants_only(
 def test_list_with_100_participants_runs_bounded_queries(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Keep query count bounded for 100 participants so listing never regresses to N+1."""
     study = make_study()
     study.starts_on = date.today() - timedelta(days=3)
     study.ends_on = date.today() + timedelta(days=3)
@@ -840,6 +865,7 @@ def test_list_with_100_participants_runs_bounded_queries(
     session.add(activity)
     session.flush()
 
+    # Yes, 100 participants takes a moment to seed, worth it to catch N+1 regressions.
     participants = [
         Participant(
             study_id=study.id,

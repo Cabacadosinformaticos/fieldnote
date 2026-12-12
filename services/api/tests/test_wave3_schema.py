@@ -1,3 +1,5 @@
+"""Tests for Wave 3 schema, Alembic upgrade/downgrade safety, and route/weather validators."""
+
 import os
 import subprocess
 import sys
@@ -40,6 +42,7 @@ API_DIR = Path(__file__).resolve().parents[1]
 def _migration(
     database_url: str, revision: str, command: str = "upgrade"
 ) -> subprocess.CompletedProcess[str]:
+    """Run Alembic in a subprocess against the temporary migration database."""
     environment = os.environ.copy()
     environment["FIELDNOTE_DATABASE_URL"] = database_url
     return subprocess.run(
@@ -61,6 +64,8 @@ def _migration(
 
 
 def test_wave3_migration_upgrades_downgrades_and_refuses_drawing_loss() -> None:
+    """Verify Wave 3 Alembic upgrade/downgrade round-trip and guard against dropping 'drawing' data."""
+    # Yes, this spins up a real _mig database; slowest test in the suite by far.
     base_url = make_url(settings.database_url)
     database_name = f"{base_url.database}_mig"
     maintenance_database = base_url.database if base_url.database != database_name else "postgres"
@@ -105,6 +110,7 @@ def test_wave3_migration_upgrades_downgrades_and_refuses_drawing_loss() -> None:
                 {"id": activity_id, "study_id": study_id},
             )
 
+        # Seed a row with 'drawing' on activity and on entry to verify downgrade aborts rather than losing data.
         result = _migration(migration_url.render_as_string(hide_password=False), "head")
         assert result.returncode == 0, result.stderr
 
@@ -165,6 +171,7 @@ def test_wave3_migration_upgrades_downgrades_and_refuses_drawing_loss() -> None:
                 text("SELECT title FROM activity WHERE id = :id"), {"id": activity_id}
             ) == "Existing activity"
 
+        # Seed a row with 'drawing' on activity and on entry to verify downgrade aborts rather than losing data.
         result = _migration(migration_url.render_as_string(hide_password=False), "head")
         assert result.returncode == 0, result.stderr
         with engine.begin() as connection:
@@ -209,6 +216,7 @@ def test_wave3_migration_upgrades_downgrades_and_refuses_drawing_loss() -> None:
         assert result.returncode != 0
         assert "drawing" in result.stderr.lower()
     finally:
+        # esta base de dados temporária é apagada no finally mesmo se falhar
         if engine is not None:
             engine.dispose()
         with maintenance_engine.connect() as connection:
@@ -219,6 +227,7 @@ def test_wave3_migration_upgrades_downgrades_and_refuses_drawing_loss() -> None:
 def test_field_note_media_cascades_and_cannot_be_reused(
     session: Session, make_user
 ) -> None:
+    """Enforce 1-to-1 media ownership across field notes and cascade link deletion on note delete."""
     owner: UserAccount = make_user()
     note = FieldNote(owner_user_id=owner.id, title="Field observation", taken_at=datetime.now(UTC))
     media = [
@@ -266,6 +275,7 @@ def test_field_note_media_cascades_and_cannot_be_reused(
 def test_entry_context_round_trips_and_route_length_is_constrained(
     session: Session, make_study, make_participant
 ) -> None:
+    """Check route/weather JSON columns round-trip and DB rejects routes over 2000 points."""
     study: Study = make_study()
     participant = make_participant(study)
     route = [{"lat": 38.7, "lon": -9.1, "t": "2026-12-09T06:00:00Z", "acc": None}]
@@ -309,6 +319,7 @@ def test_entry_context_round_trips_and_route_length_is_constrained(
 
 
 def test_activity_track_route_defaults_to_false(session: Session, make_study) -> None:
+    """Ensure new Activity rows default track_route to False in the database."""
     study: Study = make_study()
     activity = Activity(
         study_id=study.id,
@@ -328,6 +339,7 @@ def test_activity_track_route_defaults_to_false(session: Session, make_study) ->
 def test_activity_template_name_is_case_insensitive_per_owner(
     session: Session, make_user
 ) -> None:
+    """Enforce case-insensitive unique template names per owner while allowing reuse across owners."""
     owner: UserAccount = make_user()
     another_owner: UserAccount = make_user(email="another@example.org")
     template = ActivityTemplate(
@@ -362,6 +374,7 @@ def test_activity_template_name_is_case_insensitive_per_owner(
 
 
 def test_route_point_bounds_and_route_order_are_validated() -> None:
+    """Validate GPS lat/lon/acc bounds, UTC timestamps, monotonic ordering, and <=2000 length."""
     point = RoutePoint(
         lat=90,
         lon=-180,
@@ -415,6 +428,7 @@ def test_route_point_bounds_and_route_order_are_validated() -> None:
 
 
 def test_weather_bounds_and_extra_fields_are_validated() -> None:
+    """Reject out-of-range weather telemetry values and extra unexpected fields."""
     values = {
         "temperature_c": -90,
         "precipitation_mm": 1000,
@@ -439,6 +453,7 @@ def test_weather_bounds_and_extra_fields_are_validated() -> None:
 
 
 def test_entry_submit_accepts_legacy_payload_and_defaults_route_capture() -> None:
+    """Keep EntrySubmitRequest backwards-compatible when Wave 3 fields are omitted."""
     payload = EntrySubmitRequest(
         id=uuid.uuid4(),
         activity_id=uuid.uuid4(),
@@ -453,6 +468,7 @@ def test_entry_submit_accepts_legacy_payload_and_defaults_route_capture() -> Non
 
 
 def test_activity_create_defaults_track_route_to_false() -> None:
+    """Ensure ActivityCreate defaults track_route to False when omitted by older clients."""
     activity = ActivityCreate(
         title="Walk",
         entry_types=[EntryType.TEXT],

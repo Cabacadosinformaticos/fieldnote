@@ -1,3 +1,5 @@
+"""Tests for investigator-triggered immediate prompt requests (/prompt-requests)."""
+
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
@@ -25,11 +27,13 @@ from app.models.enums import (
 
 
 def _add_member(session: Session, study_id: uuid.UUID, user: UserAccount, role: StudyRole) -> None:
+    """Attach a user to a study with the given role."""
     session.add(StudyMember(study_id=study_id, user_id=user.id, role=role))
     session.commit()
 
 
 def _make_activity(session: Session, study: Study, title: str = "Walk") -> Activity:
+    """Create a running-study activity used as the prompt request target."""
     activity = Activity(
         study_id=study.id,
         title=title,
@@ -47,11 +51,13 @@ def _make_activity(session: Session, study: Study, title: str = "Walk") -> Activ
 
 @pytest.fixture
 def principal(make_user) -> UserAccount:
+    """Default principal investigator account for prompt-request tests."""
     return make_user(email="principal@example.org")
 
 
 @pytest.fixture
 def study(session: Session, make_study, principal: UserAccount) -> Study:
+    """Running study owned by the principal fixture."""
     study = make_study(title="Urban walks")
     study.status = StudyStatus.RUNNING
     session.commit()
@@ -61,6 +67,7 @@ def study(session: Session, make_study, principal: UserAccount) -> Study:
 
 @pytest.fixture
 def co_investigator(session: Session, study: Study, make_user) -> UserAccount:
+    """Study co-investigator who can both list and create prompt requests."""
     user = make_user(email="co@example.org")
     _add_member(session, study.id, user, StudyRole.CO_INVESTIGATOR)
     return user
@@ -68,6 +75,7 @@ def co_investigator(session: Session, study: Study, make_user) -> UserAccount:
 
 @pytest.fixture
 def member(session: Session, study: Study, make_user) -> UserAccount:
+    """Regular study member who can read prompt requests but cannot create them."""
     user = make_user(email="member@example.org")
     _add_member(session, study.id, user, StudyRole.MEMBER)
     return user
@@ -84,6 +92,7 @@ def test_roles_for_prompt_requests(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify RBAC matrix: members may read, only PI/co-I/admin may submit requests."""
     activity = _make_activity(session, study)
     p1 = make_participant(study, alias="P-01")
     p2 = make_participant(study, alias="P-02")
@@ -155,6 +164,7 @@ def test_create_prompt_requests_and_audit_row(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Ensure creating prompt requests returns 202 pending rows and logs an audit entry."""
     activity = _make_activity(session, study)
     p1 = make_participant(study, alias="P-01")
     p2 = make_participant(study, alias="P-02")
@@ -197,6 +207,7 @@ def test_study_must_be_running(
     bearer_headers,
     status: StudyStatus,
 ) -> None:
+    """Reject prompt requests when the study is draft or closed."""
     activity = _make_activity(session, study)
     p1 = make_participant(study, alias="P-01")
     study.status = status
@@ -219,6 +230,7 @@ def test_participant_must_be_active(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Fail the whole batch atomically if any target participant is not active."""
     activity = _make_activity(session, study)
     active = make_participant(study, alias="P-01")
     withdrawn = make_participant(study, alias="P-02")
@@ -247,6 +259,7 @@ def test_validation_errors_for_payload_and_cross_study_references(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Reject empty, oversized (>200), duplicate, and cross-study participant/activity payloads."""
     activity = _make_activity(session, study)
     p1 = make_participant(study, alias="P-01")
 
@@ -309,6 +322,7 @@ def test_duplicate_pending_request_returns_409(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Block duplicate pending requests for the same (participant, activity) until processed."""
     activity = _make_activity(session, study)
     other_activity = _make_activity(session, study, title="Evening walk")
     p1 = make_participant(study, alias="P-01")
@@ -362,6 +376,7 @@ def test_list_prompt_requests_returns_newest_first_with_prompt_times_and_filters
     make_participant,
     bearer_headers,
 ) -> None:
+    """Verify reverse-chronological listing, linked prompt timestamps, and activity_id/limit filters."""
     activity_a = _make_activity(session, study, title="Walk")
     activity_b = _make_activity(session, study, title="Read")
     p1 = make_participant(study, alias="P-01")
@@ -371,6 +386,7 @@ def test_list_prompt_requests_returns_newest_first_with_prompt_times_and_filters
     scheduled_at = base_time + timedelta(minutes=15)
     sent_at = base_time + timedelta(minutes=16)
 
+    # Immediate prompts use occurrence >= 1000 so they never collide with daily plan indices.
     prompt = Prompt(
         activity_id=activity_a.id,
         participant_id=p1.id,
