@@ -1,3 +1,5 @@
+// Notification permission onboarding screen shown at the end of joining (or from Settings).
+// Explains why reminders matter before triggering the OS prompt.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -14,6 +16,7 @@ import { tm } from '@/i18n/tm';
 import { enableNotifications } from '@/notifications';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Permission primer screen that requests push/local notifications and routes onward. */
 export default function NotificationsScreen() {
   const [busy, setBusy] = useState(false);
   const { next, studyId } = useLocalSearchParams<{ next?: string; studyId?: string }>();
@@ -30,6 +33,7 @@ export default function NotificationsScreen() {
     }
   };
 
+  // Triggers the OS permission request; if redirected to Android settings, wait for return instead of navigating.
   const allow = async () => {
     if (busy) {
       return;
@@ -43,6 +47,7 @@ export default function NotificationsScreen() {
     }
   };
 
+  // step 4 is hardcoded because this screen only shows at the tail of the join wizard
   return (
     <Screen contentStyle={styles.content}>
       <StatusBar style="dark" />

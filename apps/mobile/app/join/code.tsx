@@ -1,3 +1,5 @@
+// Manual invite/study code entry screen when the participant does not scan a QR code.
+// Accepts 12-char personal invite codes or 8-char poster study codes and forwards to /join/invitation.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,8 +17,9 @@ import { colors, fonts, radii, spacing, typography } from '@/theme';
 
 const CODE_LENGTH = 12;
 const STUDY_CODE_LENGTH = 8;
-const MAX_INPUT_LENGTH = 14;
+const MAX_INPUT_LENGTH = 14; // 12 chars + 2 dashes (XXXX-XXXX-XXXX)
 
+// Strips non-alphanumeric chars (including dashes) and groups into 4-char blocks.
 function formatCode(value: string): string {
   const characters = value
     .replace(/[^a-z0-9]/gi, '')
@@ -26,12 +29,14 @@ function formatCode(value: string): string {
   return characters.replace(/(.{4})/g, '$1-').replace(/-$/, '');
 }
 
+/** Screen for typing an invitation or study poster code. */
 export default function CodeScreen() {
   const { code: sessionCode, startJoin } = useJoinSession();
   const [code, setCode] = useState(() => (sessionCode ? formatCode(sessionCode) : ''));
   const length = code.replace(/-/g, '').length;
   const isComplete = length === CODE_LENGTH || length === STUDY_CODE_LENGTH;
 
+  // Hydrate from a previously saved "decide later" code only when the session has none.
   useEffect(() => {
     // Returning from a failed lookup keeps the typed code in session instead of replacing it
     // with an older "Decidir mais tarde" code.

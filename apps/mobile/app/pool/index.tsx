@@ -1,3 +1,5 @@
+// Research pool opt-in introduction screen explaining voluntary participation and privacy.
+// Automatically skips to /pool/settings if the device already holds a pool credential.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -42,7 +44,9 @@ const reasons: {
   },
 ];
 
+/** Intro screen inviting the user to join the participant pool. */
 export default function PoolIntroScreen() {
+  // Skip the pitch if the user already has a stored pool credential on this phone.
   useEffect(() => {
     void getPoolCredential()
       .then((credential) => {
@@ -50,7 +54,7 @@ export default function PoolIntroScreen() {
           router.replace(accountHref('/pool/settings'));
         }
       })
-      .catch(() => undefined);
+      .catch(() => undefined); // silent catch: no credential just means stay on the intro
   }, []);
 
   return (

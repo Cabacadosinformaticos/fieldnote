@@ -1,3 +1,5 @@
+// Simulated lock-screen notification preview route (/notifications/[id]).
+// Used to demonstrate or route from notification-style entry points straight into the main tabs.
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -7,6 +9,8 @@ import { Screen } from '@/components/Screen';
 import { tm } from '@/i18n/tm';
 import { fonts, radii, spacing } from '@/theme';
 
+// fake lock screen preview, tapping anywhere drops straight into the tabs
+/** Renders a mock lock-screen notification card that opens the app tabs on tap. */
 export default function LockScreenNotificationScreen() {
   return (
     <Screen

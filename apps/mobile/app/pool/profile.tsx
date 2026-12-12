@@ -1,3 +1,5 @@
+// Pool demographics form used both when joining the pool and when editing an existing profile.
+// Reads stored pool credential to decide between POST join and PATCH update.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -44,6 +46,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 type SheetKind = 'concelho' | 'freguesia';
 
+/** Form screen to create or update the user's research pool demographic profile. */
 export default function PoolProfileScreen() {
   const [credential, setCredential] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -60,6 +63,7 @@ export default function PoolProfileScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
+  // Fetch the existing pool profile when a credential is already stored on device.
   useEffect(() => {
     let active = true;
 
@@ -106,6 +110,7 @@ export default function PoolProfileScreen() {
     };
   }, [attempt]);
 
+  // Adds or removes a spoken language chip from the multi-select list.
   const toggleLanguage = (option: string) => {
     setLanguages((current) =>
       current.includes(option)
@@ -114,6 +119,7 @@ export default function PoolProfileScreen() {
     );
   };
 
+  // Validates required concelho, grabs push token if granted, and saves or joins the pool.
   const save = async () => {
     if (!concelho) {
       setError(ta('account.error'));
@@ -122,6 +128,7 @@ export default function PoolProfileScreen() {
 
     setBusy(true);
     setError(null);
+    // Attach push token silently if permission is already granted; never prompt mid-form.
     const pushToken = await getExpoPushTokenSilently().catch(() => null);
     const body = {
       concelho,
@@ -143,6 +150,7 @@ export default function PoolProfileScreen() {
       return;
     }
 
+    // Store the newly issued pool credential on first join before opening settings.
     if (
       !credential &&
       'credential' in result.data &&
@@ -295,6 +303,7 @@ export default function PoolProfileScreen() {
       <SelectSheet
         onClose={() => setSheet(null)}
         onSelect={(option) => {
+          // changing concelho invalidates the freguesia, wipe it right away
           setConcelho(option);
           setFreguesia('');
           setSheet(null);

@@ -1,3 +1,5 @@
+// Re-entry screen shown when a previously withdrawn participant scans/enters a study code again.
+// Reached from /join/invitation so they can confirm returning without losing past entries.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -18,6 +20,7 @@ import {
 } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+/** Confirmation screen for re-joining a study after a prior withdrawal. */
 export default function ReturnScreen() {
   const { answers, code, lookup, reset } = useJoinSession();
   const [submitting, setSubmitting] = useState(false);
@@ -25,12 +28,14 @@ export default function ReturnScreen() {
   const study = lookup?.study;
   const existing = lookup?.existing_participation;
 
+  // Return home if opened without a lookup in session.
   useEffect(() => {
     if (!lookup) {
       router.replace('/');
     }
   }, [lookup]);
 
+  // Submits the re-entry request and clears the join stack on success.
   const confirm = async () => {
     if (!lookup) {
       router.replace('/');
@@ -40,6 +45,7 @@ export default function ReturnScreen() {
     setSubmitting(true);
     setError(null);
 
+    // re-using acceptInvitation here since re-entering goes through the same endpoint
     const result = await acceptInvitation(lookup, code ?? '', answers);
     setSubmitting(false);
 

@@ -1,3 +1,4 @@
+// Bundled privacy policy screen opened from Settings (offline-ready, no API calls).
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
@@ -13,6 +14,7 @@ type PrivacySection = {
   paragraphs: MoreKey[];
 };
 
+// hardcoded section list so it works even in airplane mode
 const SECTIONS: PrivacySection[] = [
   {
     title: 'privacy.collectTitle',

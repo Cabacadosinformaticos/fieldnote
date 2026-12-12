@@ -1,3 +1,5 @@
+// Pool management screen showing the stored demographic summary, invite pause switch, and open invites.
+// Redirects back to /pool if no pool credential is present on this device.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -32,6 +34,7 @@ import {
 } from '@/state/actions';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Displays the user's pool profile, active invitations, and opt-out controls. */
 export default function PoolSettingsScreen() {
   const [credential, setCredential] = useState<string | null>(null);
   const [member, setMember] = useState<PoolMember | null>(null);
@@ -43,6 +46,7 @@ export default function PoolSettingsScreen() {
   const [showLeave, setShowLeave] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
+  // Loads pool member profile and open invitations in parallel on mount or retry.
   useEffect(() => {
     const load = async () => {
       const stored = await getPoolCredential().catch(() => null);
@@ -67,6 +71,7 @@ export default function PoolSettingsScreen() {
       setMember(data);
       setReceiving(!data.invitations_paused);
       if (invites.data) {
+        // only show unanswered invites here, expired ones would just clutter the card
         setInvitations(invites.data.filter((item) => item.status === 'sent'));
       }
     };
@@ -74,6 +79,7 @@ export default function PoolSettingsScreen() {
     void load();
   }, [attempt]);
 
+  // Optimistically toggles whether the member receives new pool invitations.
   const toggleReceiving = async (value: boolean) => {
     if (!credential) {
       return;
@@ -85,6 +91,7 @@ export default function PoolSettingsScreen() {
       invitations_paused: !value,
     });
     if (!data) {
+      // volta ao estado anterior se o pedido falhar
       setReceiving(!value);
       setError(apiErrorMessage(apiError));
       return;
@@ -93,6 +100,7 @@ export default function PoolSettingsScreen() {
     setMember(data);
   };
 
+  // Permanently leaves the pool on the server and clears the local credential.
   const leave = async () => {
     if (!credential) {
       return;

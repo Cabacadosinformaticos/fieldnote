@@ -1,3 +1,5 @@
+// QR scanner screen for joining a study from a poster or invitation link.
+// Falls back to manual code entry and guides the user through camera permissions.
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { router } from 'expo-router';
@@ -14,6 +16,7 @@ import { tj } from '@/i18n/tj';
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, spacing, typography } from '@/theme';
 
+// Accepts either a deep-link URL (?code=... or /<code >) or a raw alphanumeric invite code.
 function parseInviteCode(data: string): string | null {
   let candidate = data.trim();
 
@@ -35,12 +38,15 @@ function parseInviteCode(data: string): string | null {
   return characters.length > 0 ? characters : null;
 }
 
+/** Camera QR scanner that extracts an invite code and moves into /join/invitation. */
 export default function ScanScreen() {
   const [permission, requestPermission] = useCameraPermissions();
   const [error, setError] = useState<string | null>(null);
   const { startJoin } = useJoinSession();
+  // evita ler o mesmo QR duas vezes seguidas
   const handled = useRef(false);
 
+  // Processes the first valid QR payload and prevents duplicate navigations while closing.
   const handleBarcode = (result: BarcodeScanningResult) => {
     if (handled.current) {
       return;
@@ -133,6 +139,7 @@ export default function ScanScreen() {
             }
             onDark
             onPress={() => {
+              // Ask inline when OS allows; otherwise send permanently-denied users to app settings.
               if (permission.canAskAgain) {
                 void requestPermission();
               } else {
@@ -168,6 +175,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: 20,
   },
+  // decorative blobs behind the viewfinder, matches the welcome screen palette
   backgroundDeep: {
     position: 'absolute',
     left: 0,

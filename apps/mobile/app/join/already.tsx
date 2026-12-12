@@ -1,3 +1,5 @@
+// Screen shown when a lookup detects an already-active (or pending) participation on this device/account.
+// Reached from /join/invitation so the user can jump straight back into the study.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -18,6 +20,7 @@ import {
 } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+/** Confirmation screen to resume an existing study participation without re-consenting. */
 export default function AlreadyScreen() {
   const { code, lookup, reset } = useJoinSession();
   const [submitting, setSubmitting] = useState(false);
@@ -25,12 +28,14 @@ export default function AlreadyScreen() {
   const study = lookup?.study;
   const existing = lookup?.existing_participation;
 
+  // Guard against direct navigation or a cleared session after refresh.
   useEffect(() => {
     if (!lookup) {
       router.replace('/');
     }
   }, [lookup]);
 
+  // Re-binds the device to the existing participation and routes based on approval status.
   const resumeStudy = async () => {
     if (!lookup) {
       router.replace('/');
@@ -40,6 +45,7 @@ export default function AlreadyScreen() {
     setSubmitting(true);
     setError(null);
 
+    // Empty answers array on purpose, screening questions were already answered on first join.
     const result = await acceptInvitation(lookup, code ?? '', []);
     setSubmitting(false);
 
@@ -48,6 +54,7 @@ export default function AlreadyScreen() {
       return;
     }
 
+    // Clear any saved "decide later" invite once the user is back inside the study.
     await clearInviteCode();
     const studyId = result.participant.study.id;
     router.dismissAll();

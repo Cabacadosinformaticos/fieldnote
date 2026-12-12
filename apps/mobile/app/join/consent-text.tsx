@@ -19,11 +19,13 @@ export default function ConsentTextScreen() {
   const [declineVisible, setDeclineVisible] = useState(false);
   const { lookup, setAnswers } = useJoinSession();
 
+  // Confirms decline in the modal and exits the join flow.
   const leaveStudy = () => {
     setDeclineVisible(false);
     router.replace('/');
   };
 
+  // Bounce back to code entry if someone lands here without an active lookup.
   useEffect(() => {
     if (!lookup) {
       router.replace('/join/code');
@@ -37,6 +39,7 @@ export default function ConsentTextScreen() {
   const hasQuestions = lookup.questions.length > 0;
   const { step, total } = joinStepPosition('consent', hasQuestions);
 
+  // Advances to screening questions if the study has any, otherwise straight to availability.
   const acceptConsent = () => {
     if (hasQuestions) {
       router.push('/join/questions');

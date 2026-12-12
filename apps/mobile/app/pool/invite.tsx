@@ -1,3 +1,5 @@
+// Pool study invitation screen opened from push notifications or /pool/settings.
+// Checks for existing participation on this device/account before handing off to the standard join flow.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -46,6 +48,7 @@ type ExistingState = {
   erasureDueAt: string | null;
 };
 
+// Maps an already-present participation status to its status card and jump-to action.
 function existingStateCard(
   existing: ExistingState,
   studyId: string,
@@ -113,6 +116,7 @@ function existingStateCard(
   }
 }
 
+// Checks live device endpoint, local cache, and account list (cheapest/freshest order) for prior participation.
 async function detectExistingParticipation(
   studyId: string,
 ): Promise<ExistingState | null> {
@@ -137,6 +141,7 @@ async function detectExistingParticipation(
     return { status: cached.status, erasureDueAt: due };
   }
 
+  // Fallback to account participations in case they joined from another device.
   const accountToken = await getAccountToken().catch(() => null);
   if (accountToken) {
     const { data } = await getAccount(accountToken);
@@ -152,6 +157,7 @@ async function detectExistingParticipation(
   return null;
 }
 
+/** Displays a pool invitation, guards against duplicate participation, and handles accept/decline. */
 export default function PoolInviteScreen() {
   const params = useLocalSearchParams<{ id?: string; invitationId?: string }>();
   const invitationId =
@@ -169,6 +175,7 @@ export default function PoolInviteScreen() {
   const [showDecline, setShowDecline] = useState(false);
   const [showLater, setShowLater] = useState(false);
 
+  // Loads the pool invitation by id and checks whether the participant is already in this study.
   useEffect(() => {
     let active = true;
 
@@ -206,6 +213,7 @@ export default function PoolInviteScreen() {
     };
   }, [invitationId]);
 
+  // Bridges the pool invitation into the shared join session and enters /join/consent.
   const startJoinFlow = () => {
     if (!invitation) {
       return;
@@ -232,6 +240,7 @@ export default function PoolInviteScreen() {
     router.push('/join/consent');
   };
 
+  // Declines the invitation on the server and returns to pool settings.
   const decline = async () => {
     if (!credential || !invitation) {
       return;

@@ -1,3 +1,5 @@
+// Waiting room screen while a participant's join request awaits researcher approval.
+// Polls /approval in the foreground and displays cached terminal outcomes when offline.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -44,6 +46,7 @@ type PollNotice =
 
 const WAITING_ICON_BACKGROUND = '#FFF3D6';
 const WAITING_ICON_COLOR = '#5C3900';
+// 60 tries is roughly an hour on the 60 s tail, plenty before giving up.
 const MAX_POLL_ATTEMPTS = 60;
 
 /**
@@ -90,6 +93,7 @@ function nextSteps(): { icon: IoniconName; title: string; body: string }[] {
   ];
 }
 
+// Resolves icon and copy for terminal outcomes (declined, removed, or scheduled erasure).
 function terminalHeading(state: Exclude<TerminalState, null>): {
   icon: IoniconName;
   title: string;
@@ -121,6 +125,7 @@ function terminalHeading(state: Exclude<TerminalState, null>): {
   }
 }
 
+/** Approval waiting screen that polls the backend and handles terminal study states. */
 export default function WaitingScreen() {
   const { lookup, reset } = useJoinSession();
   const { focusStudy } = useStudyFocus();
@@ -134,6 +139,7 @@ export default function WaitingScreen() {
   const [pollNonce, setPollNonce] = useState(0);
   const [removing, setRemoving] = useState(false);
 
+  // Load locally cached participation and erasure due date so the screen renders offline.
   useEffect(() => {
     if (!studyId) {
       router.replace('/');
@@ -166,6 +172,7 @@ export default function WaitingScreen() {
     };
   }, [studyId]);
 
+  // Foreground-only polling loop with AppState pause/resume and exponential-ish backoff.
   useEffect(() => {
     if (!studyId) {
       return;
@@ -213,6 +220,7 @@ export default function WaitingScreen() {
           return;
         }
         if (!client) {
+          // Device token missing locally: stop polling and prompt the user.
           setMissingToken(true);
           stopped = true;
           return;
@@ -229,6 +237,7 @@ export default function WaitingScreen() {
 
         if (!data) {
           const status = response.status;
+          // 4xx errors won't resolve on retry; 5xx leaves polling running as a server notice.
           if (status === 401 || status === 404) {
             setPollNotice({ kind: 'http', message: tj('waiting.httpError') });
             stopped = true;
@@ -243,6 +252,7 @@ export default function WaitingScreen() {
         } else {
           setPollNotice(null);
 
+          // Sync any non-pending status into local storage so the Studies tab stays current.
           if (data.status !== 'pending_approval') {
             await updateParticipationStatus(
               studyId,
@@ -296,6 +306,7 @@ export default function WaitingScreen() {
           }
         }
       } catch {
+        // Offline or network failure: keep the poll schedule alive and surface a notice.
         if (active) {
           setPollNotice({ kind: 'offline' });
         }
@@ -306,6 +317,7 @@ export default function WaitingScreen() {
       scheduleNext();
     };
 
+    // Pause timers when backgrounded; reset attempts when the user brings the app back.
     const subscription = AppState.addEventListener('change', (nextState) => {
       const wasBackground = appState !== 'active';
       appState = nextState;
@@ -332,6 +344,7 @@ export default function WaitingScreen() {
     };
   }, [focusStudy, pollNonce, studyId]);
 
+  // Deletes local records for a declined request and routes to Studies or Welcome.
   const removeDeclinedFromPhone = async () => {
     if (!studyId || removing) {
       return;

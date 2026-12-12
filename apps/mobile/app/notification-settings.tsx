@@ -1,3 +1,4 @@
+// Notification status screen reachable from Settings; lets the user enable alerts or jump to Android settings.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -52,11 +53,13 @@ export default function NotificationSettingsScreen() {
   const [state, setState] = useState<NotificationPermissionState>('disabled');
   const [busy, setBusy] = useState(false);
 
+  // Queries OS notification permission state so the UI pill stays synced with system settings.
   const refresh = useCallback(async () => {
     const next = await readNotificationPermissionState();
     setState(next);
   }, []);
 
+  // Re-check whenever this screen regains focus inside the navigation stack.
   useFocusEffect(
     useCallback(() => {
       void refresh();
@@ -79,6 +82,7 @@ export default function NotificationSettingsScreen() {
   const action = notificationActionForState(state);
   const view = STATE_VIEW[state];
 
+  // Requests permission inline when allowed, or opens OS settings if previously blocked.
   const handlePrimary = async () => {
     if (busy) {
       return;

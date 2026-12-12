@@ -1,3 +1,5 @@
+// Audio capture screen for /record/audio: handles mic permissions, 60 s recording cap, and offline queue save.
+// Reached via ActivityScreen redirect or capture type tabs.
 import { Ionicons } from '@expo/vector-icons';
 import {
   RecordingPresets,
@@ -37,6 +39,7 @@ import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 const LIMIT_MS = 60_000;
+// 24 bars looks full without choking JS layout on slow phones
 const METERS = Array.from({ length: 24 }, (_, index) => index);
 
 type Phase = 'idle' | 'recording' | 'stopping' | 'recorded';
@@ -46,11 +49,13 @@ type RecordedAudio = {
   durationMs: number;
 };
 
+// Formats elapsed milliseconds as m:ss for the recording counter.
 function formatDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+// o expo-audio devolve dB negativos, -80 é praticamente silêncio
 function meterLevel(metering: number | undefined): number {
   if (metering === undefined || !Number.isFinite(metering)) {
     return 0.08;
@@ -59,6 +64,7 @@ function meterLevel(metering: number | undefined): number {
   return Math.min(1, Math.max(0.06, normalized));
 }
 
+/** Voice-note recording screen with live metering, permission recovery, and local save. */
 export default function AudioRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -85,10 +91,12 @@ export default function AudioRecordScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Mirror phase in a ref so the unmount cleanup reads the latest state without re-binding.
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
 
+  // Checks OS microphone permission without prompting so denied states render recovery UI.
   const refreshPermission = useCallback(() => {
     void getRecordingPermissionsAsync()
       .then(setPermission)
@@ -96,6 +104,7 @@ export default function AudioRecordScreen() {
       .finally(() => setPermissionChecked(true));
   }, []);
 
+  // Refresh mic permission on screen focus and whenever returning from Android/iOS Settings.
   useFocusEffect(
     useCallback(() => {
       refreshPermission();
@@ -108,6 +117,7 @@ export default function AudioRecordScreen() {
     }, [refreshPermission]),
   );
 
+  // Stop any active recording and release the audio session if the user navigates away.
   useEffect(
     () => () => {
       if (phaseRef.current === 'recording') {
@@ -118,6 +128,7 @@ export default function AudioRecordScreen() {
     [recorder],
   );
 
+  // Stops recording once, resets audio mode, and captures the file URI and duration.
   const stopRecording = useCallback(async () => {
     if (phase !== 'recording') {
       await stopTask.current;
@@ -151,6 +162,7 @@ export default function AudioRecordScreen() {
     stopTask.current = null;
   }, [phase, recorder]);
 
+  // Confirm before leaving if recording is in progress or an unsaved clip exists, then clean up temp media.
   const leaveGuard = useRecordLeaveGuard(
     shouldConfirmLeave({
       recording: phase === 'recording' || phase === 'stopping',
@@ -166,6 +178,7 @@ export default function AudioRecordScreen() {
     },
   );
 
+  // Enforce the 60-second recording cap; setTimeout(0) lets the recorder state settle before stopping.
   useEffect(() => {
     if (phase !== 'recording' || recorderState.durationMillis < LIMIT_MS) {
       return;
@@ -213,6 +226,7 @@ export default function AudioRecordScreen() {
   }
 
   const granted = permission?.granted === true;
+  // Configures the OS audio session for recording and starts the recorder.
   const startRecording = async () => {
     if (!granted || phase !== 'idle') {
       return;
@@ -236,6 +250,7 @@ export default function AudioRecordScreen() {
     }
   };
 
+  // Deletes the temporary audio file and resets the recorder back to idle.
   const discard = () => {
     if (recording?.uri) {
       discardMedia(recording.uri);
@@ -246,6 +261,7 @@ export default function AudioRecordScreen() {
     setPhase('idle');
   };
 
+  // Writes the recording into the offline upload queue before leaving so network isn't required.
   const saveAudio = async () => {
     if (!recording || saving) {
       return;
@@ -319,6 +335,7 @@ export default function AudioRecordScreen() {
                   : td('record.camera.openSettings')
               }
               onPress={() => {
+                // Request inline while allowed; otherwise send to OS settings to unblock mic access.
                 if (permission?.canAskAgain) {
                   void requestRecordingPermissionsAsync()
                     .then(setPermission)

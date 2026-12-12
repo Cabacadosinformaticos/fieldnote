@@ -1,3 +1,5 @@
+// Join step where the participant picks weekly time windows (or "any time") and submits the enrolment.
+// Sits at the end of the join flow right before the notifications prompt.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -24,9 +26,11 @@ import { tj } from '@/i18n/tj';
 import { acceptInvitation, useJoinSession, type AvailabilityInput } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+// Mon-Fri and full-week masks matching weekday indices 1..7 in the API.
 const WEEKDAY_DAYS = [true, true, true, true, true, false, false];
 const ALL_DAYS = [true, true, true, true, true, true, true];
 
+// meia hora por slot, logo 48 slots por dia (e.g. 16 = 08:00, 36 = 18:00)
 const QUICK_ADDS: { label: JoinKey; from: number; to: number }[] = [
   { label: 'availability.quickMorning', from: 16, to: 24 },
   { label: 'availability.quickAfternoon', from: 24, to: 36 },
@@ -81,6 +85,7 @@ type SheetState = {
   initial: AvailabilityDraft;
 };
 
+// Formats a half-hour slot range for the interval cards.
 function rangeLabel(from: number, to: number): string {
   return tj('availability.range', {
     from: formatTime(from),
@@ -88,16 +93,19 @@ function rangeLabel(from: number, to: number): string {
   });
 }
 
+// Converts a 0..47 half-hour slot index into an HH:MM:00 string for the backend.
 function slotToTime(index: number): string {
   const hours = String(Math.floor(index / 2)).padStart(2, '0');
   const minutes = index % 2 === 0 ? '00' : '30';
   return `${hours}:${minutes}:00`;
 }
 
+/** Lets the participant configure notification windows and finalizes study enrolment. */
 export default function AvailabilityScreen() {
   const { answers, code, lookup } = useJoinSession();
   const requestsPerDay = lookup?.study.requests_per_day ?? null;
   const [anyTime, setAnyTime] = useState(false);
+  // 18..22 -> 09:00-11:00, 37..43 -> 18:30-21:30; seemed like sane defaults to start with.
   const [intervals, setIntervals] = useState<Interval[]>([
     { id: 1, from: 18, to: 22, days: [...WEEKDAY_DAYS] },
     { id: 2, from: 37, to: 43, days: [...WEEKDAY_DAYS] },
@@ -107,16 +115,19 @@ export default function AvailabilityScreen() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const nextId = useRef(3);
 
+  // Appends a new time window with a monotonically increasing local key.
   const addInterval = (from: number, to: number, days: boolean[]) => {
     const id = nextId.current;
     nextId.current += 1;
     setIntervals((current) => [...current, { id, from, to, days }]);
   };
 
+  // Drops an interval card by its local id.
   const removeInterval = (id: number) => {
     setIntervals((current) => current.filter((interval) => interval.id !== id));
   };
 
+  // Commits edits from the bottom sheet, creating or updating depending on sheet.id.
   const saveInterval = (draft: AvailabilityDraft) => {
     if (!sheet) {
       return;
@@ -136,6 +147,7 @@ export default function AvailabilityScreen() {
     setSheet(null);
   };
 
+  // Opens the sheet seeded with 15:00-17:00 on weekdays.
   const openNewInterval = () => {
     setSheet({
       id: null,
@@ -143,6 +155,7 @@ export default function AvailabilityScreen() {
     });
   };
 
+  // Opens the sheet pre-filled with a copy of the selected interval's days.
   const openEditInterval = (interval: Interval) => {
     setSheet({
       id: interval.id,
@@ -154,12 +167,14 @@ export default function AvailabilityScreen() {
     });
   };
 
+  // Validates intervals, accepts the invitation if not done yet, and PUTs availability.
   const submit = async () => {
     if (!lookup) {
       router.replace('/join/code');
       return;
     }
 
+    // Client-side checks before hitting the API so empty or inverted ranges fail fast.
     if (!anyTime) {
       if (intervals.length === 0) {
         setSubmitError(tj('availability.emptyError'));
@@ -183,7 +198,7 @@ export default function AvailabilityScreen() {
             start_time: slotToTime(interval.from),
             end_time: slotToTime(interval.to),
             weekdays: interval.days.flatMap((enabled, index) =>
-              enabled ? [index + 1] : [],
+              enabled ? [index + 1] : [], // API expects 1-based weekdays (Mon = 1 .. Sun = 7)
             ),
           })),
         };
@@ -214,6 +229,7 @@ export default function AvailabilityScreen() {
           return;
         }
 
+        // Persist the pending join right away so a flaky connection on the PUT below can recover.
         joined = { deviceToken: result.deviceToken, status };
         await SecureStore.setItemAsync(
           pendingJoinKey(studyId),
@@ -231,6 +247,7 @@ export default function AvailabilityScreen() {
         return;
       }
 
+      // Clean up temporary join state once both server calls have succeeded.
       await SecureStore.deleteItemAsync(pendingJoinKey(studyId)).catch(
         () => undefined,
       );
@@ -247,6 +264,7 @@ export default function AvailabilityScreen() {
         },
       });
     } catch {
+      // Network drop or timeout before either request completed cleanly.
       setSubmitError(networkErrorMessage());
     } finally {
       setSubmitting(false);

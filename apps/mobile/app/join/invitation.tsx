@@ -1,3 +1,5 @@
+// Invitation lookup and summary screen: entry point after scanning a QR or typing a code.
+// Resolves the study details, routes existing participations to their state screen, or starts consent.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -57,6 +59,7 @@ type ApiErrorBody = {
   };
 };
 
+// Safely extracts the API error.code string from an unknown error payload.
 function readErrorCode(error: unknown): string | null {
   const code = (error as ApiErrorBody | undefined)?.error?.code;
   return typeof code === 'string' && code.length > 0 ? code : null;
@@ -176,6 +179,7 @@ function classifyLookupError(
   }
 }
 
+/** Fetches and renders an invitation or study poster card before consent. */
 export default function InvitationScreen() {
   const {
     code,
@@ -204,6 +208,7 @@ export default function InvitationScreen() {
     }, [returnToInvitation, setLookup, setReturnToInvitation]),
   );
 
+  // Runs the invitation lookup whenever code/attempt changes and we don't already have a result.
   useEffect(() => {
     if (returnToInvitation) {
       return;
@@ -224,6 +229,7 @@ export default function InvitationScreen() {
       setView({ kind: 'loading' });
 
       try {
+        // Attach the account token if signed in so the server can match existing participations.
         const accountToken = await getAccountToken().catch(() => null);
         const body = { code, android_id: getAndroidId() };
         let result = await (accountToken ? accountClient(accountToken) : api).POST(
@@ -252,6 +258,7 @@ export default function InvitationScreen() {
           return;
         }
 
+        // yes, we look up the token twice if requires_account is true, keeps the branches clean
         if (result.data.requires_account) {
           const currentAccountToken = await getAccountToken().catch(() => null);
           if (!currentAccountToken) {
@@ -261,6 +268,7 @@ export default function InvitationScreen() {
           }
         }
 
+        // Route straight to the right screen if this device/account already touched this study.
         const existing = result.data.existing_participation;
         if (existing) {
           switch (existing.status) {
@@ -295,6 +303,7 @@ export default function InvitationScreen() {
         setLookup(result.data);
         setView({ kind: 'ready' });
       } catch {
+        // Offline or transport failure: keep the screen retryable.
         if (active) {
           setView({
             kind: 'error',
@@ -361,6 +370,7 @@ export default function InvitationScreen() {
     }
   };
 
+  // Clears any saved code and resets the join session when the user declines.
   const leave = () => {
     setShowDecline(false);
     void clearInviteCode();
@@ -368,6 +378,7 @@ export default function InvitationScreen() {
     router.replace('/');
   };
 
+  // Saves the code locally so the participant can pick up the invitation later.
   const decideLater = () => {
     if (code) {
       void saveInviteCode(code);
@@ -375,6 +386,7 @@ export default function InvitationScreen() {
     setShowLater(false);
   };
 
+  // Avoid a loading flash when returning to this screen with a lookup already in memory.
   const effectiveView: ViewState =
     !returnToInvitation && lookup && view.kind === 'loading'
       ? { kind: 'ready' }
@@ -560,6 +572,7 @@ const styles = StyleSheet.create({
   contentCode: {
     paddingBottom: 12,
   },
+  // poster layout is slightly tighter so everything fits above the fold
   contentPoster: {
     gap: 12,
     paddingBottom: 24,

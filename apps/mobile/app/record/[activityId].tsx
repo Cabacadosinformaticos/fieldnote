@@ -1,3 +1,4 @@
+// Entry router for /record/[activityId]: records prompt open and redirects to the first capture type.
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -40,6 +41,7 @@ export default function ActivityScreen() {
     );
   }
 
+  // Missing local activity cache (e.g. stale notification or cleared storage).
   if (!activity) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -52,6 +54,7 @@ export default function ActivityScreen() {
     );
   }
 
+  // Guard for future/unknown capture types when an activity has zero supported modes.
   const firstType = activity.captureTypes[0];
   if (!firstType) {
     return (

@@ -1,3 +1,5 @@
+// Optional screening questions step between consent and availability in the join flow.
+// Skips itself automatically if the study defines no questions.
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -18,6 +20,7 @@ import { colors, fonts, radii, spacing, typography } from '@/theme';
 type StudyQuestion = components['schemas']['StudyQuestionOut'];
 type QuestionAnswer = string | string[];
 
+// Returns the short input hint shown below each question prompt.
 function hintFor(question: StudyQuestion): string {
   switch (question.kind) {
     case 'single_choice':
@@ -31,6 +34,7 @@ function hintFor(question: StudyQuestion): string {
   }
 }
 
+// Checks whether a question has a non-empty response for the progress counter.
 function isAnswered(value: QuestionAnswer | undefined): boolean {
   if (Array.isArray(value)) {
     return value.length > 0;
@@ -39,11 +43,13 @@ function isAnswered(value: QuestionAnswer | undefined): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+/** Collects answers to the study's screening questions before configuring availability. */
 export default function QuestionsScreen() {
   const { lookup, setAnswers } = useJoinSession();
   const [answers, setLocalAnswers] = useState<Record<string, QuestionAnswer>>({});
   const questions = lookup?.questions ?? [];
 
+  // Redirect if no active lookup exists, or skip ahead if the study has zero questions.
   useEffect(() => {
     if (!lookup) {
       router.replace('/join/code');
@@ -63,10 +69,12 @@ export default function QuestionsScreen() {
 
   const { step, total } = joinStepPosition('questions', true);
 
+  // Records a single-select or yes/no answer.
   const choose = (questionId: string, value: string) => {
     setLocalAnswers((current) => ({ ...current, [questionId]: value }));
   };
 
+  // Adds or removes an option for multiple-choice questions.
   const toggle = (questionId: string, option: string) => {
     setLocalAnswers((current) => {
       const selected = Array.isArray(current[questionId])
@@ -80,6 +88,7 @@ export default function QuestionsScreen() {
     });
   };
 
+  // Updates the draft text for short-text questions.
   const write = (questionId: string, value: string) => {
     setLocalAnswers((current) => ({ ...current, [questionId]: value }));
   };
@@ -88,6 +97,7 @@ export default function QuestionsScreen() {
     isAnswered(answers[question.id]),
   ).length;
 
+  // Normalizes non-empty answers into the join session and advances to availability.
   const continueToHours = () => {
     const prepared: StudyAnswer[] = [];
 
@@ -101,6 +111,7 @@ export default function QuestionsScreen() {
         continue;
       }
 
+      // short-text trims whitespace, blank answers shouldn't count
       if (typeof value === 'string' && value.trim().length > 0) {
         prepared.push({ question_id: question.id, answer: value.trim() });
       }

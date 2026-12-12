@@ -1,3 +1,5 @@
+// Primary join consent screen with a scrollable terms card and pinned accept/decline footer.
+// Separate from consent-text.tsx so the footer buttons stay visible without scrolling.
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -13,15 +15,18 @@ import { tj } from '@/i18n/tj';
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+/** Join consent screen with pinned actions and an inner scrollable consent card. */
 export default function ConsentScreen() {
   const [declineVisible, setDeclineVisible] = useState(false);
   const { lookup, setAnswers } = useJoinSession();
 
+  // Closes the decline confirmation dialog and leaves the join flow.
   const leaveStudy = () => {
     setDeclineVisible(false);
     router.replace('/');
   };
 
+  // Redirect if opened directly without an active invitation lookup in session.
   useEffect(() => {
     if (!lookup) {
       router.replace('/join/code');
@@ -35,6 +40,7 @@ export default function ConsentScreen() {
   const hasQuestions = lookup.questions.length > 0;
   const { step, total } = joinStepPosition('consent', hasQuestions);
 
+  // Skip the screening questions step when the study defines none.
   const acceptConsent = () => {
     if (hasQuestions) {
       router.push('/join/questions');
@@ -44,6 +50,7 @@ export default function ConsentScreen() {
     }
   };
 
+  // scroll={false} on Screen so the footer buttons stay pinned at the bottom.
   return (
     <Screen contentStyle={styles.content} scroll={false}>
       <StatusBar style="dark" />
