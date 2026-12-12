@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for optional accounts, recovery, and the volunteer pool; consumed by ta().
 const account = {
   'common.back': 'Voltar',
   'common.cancel': 'Cancelar',

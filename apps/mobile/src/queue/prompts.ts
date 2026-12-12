@@ -1,3 +1,4 @@
+// Loads open prompts and free-entry activities from the API with offline SQLite and local_plan fallbacks.
 import { deviceClientForStudy } from '@/api/client';
 import type { Participation, ParticipationStatus } from '@/state/participations';
 import { emitParticipationChanged } from '@/state/participationEvents';
@@ -51,20 +52,24 @@ type PromptSource = {
 const CAPTURE_TYPES: CaptureType[] = ['text', 'photo', 'video', 'audio', 'scale', 'choice', 'drawing'];
 const SCALE_TYPES: ScaleType[] = ['numbers', 'faces', 'text', 'slider'];
 
+// Filters raw API entry_types strings down to capture modes this app version supports.
 function captureTypeOf(value: string): CaptureType | null {
   return CAPTURE_TYPES.includes(value as CaptureType) ? (value as CaptureType) : null;
 }
 
+// Validates scale_type from the activity's JSON options.
 function scaleTypeOf(value: unknown): ScaleType | null {
   return typeof value === 'string' && SCALE_TYPES.includes(value as ScaleType)
     ? (value as ScaleType)
     : null;
 }
 
+// Trims optional label text, returning null for blank strings.
 function textValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+// Clamps discrete scale steps to [2, 11]; faces default to 5, others to 7.
 function pointCount(value: unknown, type: ScaleType): number | null {
   if (type === 'slider') {
     return null;
@@ -75,6 +80,7 @@ function pointCount(value: unknown, type: ScaleType): number | null {
   return type === 'faces' ? 5 : 7;
 }
 
+/** Parses activity `options` JSON into a typed ScaleConfig, or null if unconfigured/invalid. */
 export function scaleConfigOf(options: Record<string, unknown> | null): ScaleConfig | null {
   if (!options) {
     return null;
@@ -92,6 +98,7 @@ export function scaleConfigOf(options: Record<string, unknown> | null): ScaleCon
   };
 }
 
+// Extracts valid choice strings; a choice activity needs at least two non-empty options.
 function choicesOf(options: Record<string, unknown> | null): string[] | null {
   const choices = options?.choices;
   if (
@@ -106,6 +113,7 @@ function choicesOf(options: Record<string, unknown> | null): string[] | null {
   return choices.map((choice) => choice.trim());
 }
 
+// Deduplicates supported capture types and drops 'scale' if its config failed to parse.
 function supportedCaptureTypes(
   entryTypes: string[],
   scale: ScaleConfig | null,
@@ -121,6 +129,7 @@ function supportedCaptureTypes(
   return captureTypes.filter((type) => type !== 'scale' || scale !== null);
 }
 
+// Computes which privacy/location/route disclosure banners must appear before recording.
 function warningsOf(
   captureTypes: CaptureType[],
   captureLocation: boolean,
@@ -139,6 +148,7 @@ function warningsOf(
   return warnings;
 }
 
+/** Maps an API prompt object + participation record into the UI's PromptActivity model. */
 export function activityFromPrompt(
   prompt: PromptSource,
   participation: Participation,
@@ -181,6 +191,7 @@ type FreeEntrySource = {
   free_entries_used_today: number;
 };
 
+/** Maps an API free-entry activity definition into the UI's FreeEntryActivity model. */
 export function activityFromFreeEntry(
   activity: FreeEntrySource,
   participation: Participation,
@@ -206,6 +217,7 @@ export function activityFromFreeEntry(
   };
 }
 
+/** Adapts a FreeEntryActivity into a prompt-less PromptActivity so recording screens share one type. */
 export function promptActivityOf(free: FreeEntryActivity): PromptActivity {
   return {
     id: free.id,
@@ -239,6 +251,7 @@ export function shouldCheckApprovalStatus(status: ParticipationStatus): boolean 
   return status === 'pending_approval';
 }
 
+// Statuses that mean the team has decided on a pending_approval participation.
 function isResolvedApprovalStatus(
   status: ParticipationStatus,
 ): status is Extract<
@@ -253,6 +266,7 @@ function isResolvedApprovalStatus(
   );
 }
 
+// Polls the lightweight approval endpoint so Today unblocks without visiting the Studies tab.
 async function refreshPendingApproval(
   participation: Participation,
 ): Promise<void> {
@@ -278,6 +292,7 @@ async function refreshPendingApproval(
   }
 }
 
+// Fetches open prompts and free-entry activities for one active study, refreshing its local cache.
 async function fetchForParticipation(
   participation: Participation,
 ): Promise<ParticipationResult> {
@@ -412,6 +427,7 @@ export function mergeTodayPrompts(
   );
 }
 
+// Looks up a due row from local_plan, refusing to leak any prompt before its scheduledAt.
 async function getDueLocalPlanActivity(
   promptId: string,
   nowMs = Date.now(),
@@ -433,6 +449,7 @@ function isSameLocalDay(iso: string, reference: Date): boolean {
   if (Number.isNaN(parsed.getTime())) {
     return false;
   }
+  // isto tem de respeitar o dia local do telemóvel, não UTC
   return (
     parsed.getFullYear() === reference.getFullYear() &&
     parsed.getMonth() === reference.getMonth() &&
@@ -562,6 +579,10 @@ export async function loadTodayPrompts(
   };
 }
 
+/**
+ * Resolves an activity definition from local caches for the recording screens.
+ * Checks promptId (server cache then due local_plan) before falling back to free-entry/activity caches.
+ */
 export async function cachedActivity(
   activityId: string | undefined,
   promptId?: string | null,
@@ -600,6 +621,7 @@ export async function forgetFreeEntry(activityId: string): Promise<void> {
   await clearCachedFreeActivity(activityId);
 }
 
+/** Looks up a prompt from either the server prompt cache or a due local_plan row. */
 export async function cachedActivityForPrompt(
   promptId: string,
 ): Promise<PromptActivity | null> {

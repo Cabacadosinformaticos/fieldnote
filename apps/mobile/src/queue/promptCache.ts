@@ -1,3 +1,4 @@
+// SQLite cache operations for prompts, free-entry activities, and the offline local_plan table.
 import { queueDatabase } from './database';
 import type { FreeEntryActivity, PromptActivity } from './types';
 
@@ -23,8 +24,10 @@ type LocalPlanRow = {
   notification_id: string | null;
 };
 
+// Yes, every write chains onto one promise; SQLite transactions don't love concurrent writers anyway.
 let pendingWrite: Promise<void> = Promise.resolve();
 
+/** Replaces all cached prompts for one study inside a single transaction. */
 export function replaceCachedPrompts(
   studyId: string,
   activities: PromptActivity[],
@@ -57,6 +60,7 @@ export function replaceCachedPrompts(
   return write;
 }
 
+/** Lists all cached prompt activities ordered by earliest close time. */
 export async function listCachedPromptActivities(): Promise<PromptActivity[]> {
   const db = await queueDatabase();
   const rows = await db.getAllAsync<PromptRow>(
@@ -65,6 +69,7 @@ export async function listCachedPromptActivities(): Promise<PromptActivity[]> {
   return rows.map((row) => JSON.parse(row.payload) as PromptActivity);
 }
 
+/** Looks up the soonest-closing cached prompt matching an activityId (fallback when promptId is unknown). */
 export async function getCachedActivity(
   activityId: string | undefined,
 ): Promise<PromptActivity | null> {
@@ -82,6 +87,7 @@ export async function getCachedActivity(
   return row ? (JSON.parse(row.payload) as PromptActivity) : null;
 }
 
+/** Looks up a specific cached prompt by its promptId. */
 export async function getCachedActivityByPrompt(
   promptId: string,
 ): Promise<PromptActivity | null> {
@@ -93,6 +99,7 @@ export async function getCachedActivityByPrompt(
   return row ? (JSON.parse(row.payload) as PromptActivity) : null;
 }
 
+/** Replaces all cached free-entry activities for a study. */
 export function replaceCachedFreeActivities(
   studyId: string,
   activities: FreeEntryActivity[],
@@ -120,6 +127,7 @@ export function replaceCachedFreeActivities(
   return write;
 }
 
+/** Upserts a single free-entry activity into the cache before opening the recorder. */
 export function cacheFreeActivity(activity: FreeEntryActivity): Promise<void> {
   const write = pendingWrite.then(async () => {
     const db = await queueDatabase();
@@ -139,6 +147,7 @@ export function cacheFreeActivity(activity: FreeEntryActivity): Promise<void> {
   return write;
 }
 
+/** Lists cached free-entry activities belonging to the given active study ids. */
 export async function listCachedFreeActivities(
   studyIds: Set<string>,
 ): Promise<FreeEntryActivity[]> {
@@ -151,6 +160,7 @@ export async function listCachedFreeActivities(
     .filter((activity) => studyIds.has(activity.studyId));
 }
 
+/** Fetches one cached free-entry activity by activityId. */
 export async function getCachedFreeActivity(
   activityId: string | undefined,
 ): Promise<FreeEntryActivity | null> {
@@ -195,6 +205,7 @@ export function clearCachedFreeActivity(activityId: string): Promise<void> {
   return write;
 }
 
+// Deserializes a local_plan row, tagging its source so Today knows it came from the local schedule.
 function parseLocalPlanRow(row: LocalPlanRow): LocalPlanRecord | null {
   try {
     const activity = JSON.parse(row.payload) as PromptActivity;
@@ -211,6 +222,7 @@ function parseLocalPlanRow(row: LocalPlanRow): LocalPlanRecord | null {
   }
 }
 
+/** Lists all local_plan rows ordered by scheduledAt ascending. */
 export async function listLocalPlanRecords(): Promise<LocalPlanRecord[]> {
   const db = await queueDatabase();
   const rows = await db.getAllAsync<LocalPlanRow>(
@@ -223,6 +235,7 @@ export async function listLocalPlanRecords(): Promise<LocalPlanRecord[]> {
     .filter((record): record is LocalPlanRecord => record !== null);
 }
 
+/** Fetches a single local_plan row by promptId. */
 export async function getLocalPlanRecord(
   promptId: string,
 ): Promise<LocalPlanRecord | null> {

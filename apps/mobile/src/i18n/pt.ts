@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for the initial welcome, QR scanner, and code-entry screens.
 const pt = {
   'common.back': 'Voltar',
   'common.continue': 'Continuar',
@@ -47,6 +48,7 @@ const pt = {
 
 export type TranslationKey = keyof typeof pt;
 
+/** Looks up a static welcome/onboarding string by key. */
 export function t(key: TranslationKey): string {
   return pt[key];
 }

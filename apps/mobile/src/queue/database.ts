@@ -1,3 +1,4 @@
+// Opens and initializes the SQLite database used by the offline outbox, prompt caches, and local plan.
 import * as SQLite from 'expo-sqlite';
 
 const DATABASE_NAME = 'fieldnote-queue.db';
@@ -63,6 +64,7 @@ const MIGRATED_PROMPT_CACHE = `
   );
 `;
 
+// Rebuilds prompt_activities if an older install used activity_id as the primary key.
 async function migratePromptCache(db: SQLite.SQLiteDatabase): Promise<void> {
   const columns = await db.getAllAsync<{ name: string; pk: number }>(
     'PRAGMA table_info(prompt_activities)',
@@ -72,6 +74,7 @@ async function migratePromptCache(db: SQLite.SQLiteDatabase): Promise<void> {
   }
 
   const promptColumn = columns.find((column) => column.name === 'prompt_id');
+  // Already migrated if prompt_id is the primary key.
   if (promptColumn?.pk === 1) {
     return;
   }
@@ -144,8 +147,10 @@ const CREATE_LOCAL_PLAN_INDEXES = `
     ON local_plan (scheduled_at);
 `;
 
+// abrir isto em singleton para não bater em locks do SQLite ao arrancar
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
+/** Returns the shared queue SQLite connection, creating tables and running migrations once. */
 export function queueDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!databasePromise) {
     databasePromise = (async () => {

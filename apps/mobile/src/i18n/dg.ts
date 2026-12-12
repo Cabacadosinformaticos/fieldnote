@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for gallery picking and the Open-Meteo weather privacy notice.
 const gallery = {
   'gallery.choose': 'Escolher da galeria',
   'gallery.videoSelected': 'Vídeo escolhido da galeria',
@@ -10,6 +11,7 @@ const gallery = {
 
 export type DailyGalleryKey = keyof typeof gallery;
 
+/** Returns a localized gallery or weather privacy string by key. */
 export function tg(key: DailyGalleryKey): string {
   return gallery[key];
 }

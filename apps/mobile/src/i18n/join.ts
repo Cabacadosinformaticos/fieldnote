@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for the study onboarding flow (consent, questions, hours, waiting) and API errors.
 const join = {
   'step.accessibility': 'Passo {step} de {total}',
 

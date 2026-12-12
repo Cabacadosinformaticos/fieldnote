@@ -1,3 +1,4 @@
+// Manages push token registration, OS notification listeners, and deep-linking into prompts/invites.
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
@@ -43,17 +44,20 @@ let navigationReady = false;
 let pendingPromptId: string | null = null;
 let pendingDecisionStudyId: string | null = null;
 let pendingPoolInvitationId: string | null = null;
+// Deduplicates notification taps; Android occasionally delivers the same response twice.
 const handledNotifications = new Set<string>();
 // Tracks prompts already announced in the foreground this session so a push arriving right after
 // a local notification (or vice versa) never flashes a second banner for the same prompt.
 const foregroundNotifiedPrompts = new Set<string>();
 
+// Reads the EAS projectId from app config; needed by getExpoPushTokenAsync on modern Expo SDKs.
 function projectId(): string | null {
   const extra = Constants.expoConfig?.extra as EasExtra | undefined;
   const value = extra?.eas?.projectId;
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+// Uploads the device push token to a single study using that study's device credential.
 async function registerForParticipation(
   studyId: string,
   pushToken: string,
@@ -169,6 +173,11 @@ export function notificationNavigationReady(): void {
     .catch(() => undefined);
 }
 
+/**
+ * Navigates to the recording screen for `promptId`, or defers until tabs mount.
+ * Checks local answered status first, refreshes from the server, and only falls back to the
+ * cached prompt when offline and still within its close window.
+ */
 async function openPrompt(promptId: string): Promise<void> {
   if (!navigationReady) {
     pendingPromptId = promptId;
@@ -237,6 +246,7 @@ async function openPrompt(promptId: string): Promise<void> {
   });
 }
 
+// Extracts study_id when the notification payload announces an approval/rejection decision.
 function decisionStudyIdFrom(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
     return null;
@@ -248,6 +258,7 @@ function decisionStudyIdFrom(data: unknown): string | null {
     : null;
 }
 
+// Extracts the pool invitation id, tolerating both snake_case (push) and camelCase payloads.
 function poolInvitationIdFrom(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
     return null;
@@ -265,6 +276,7 @@ function poolInvitationIdFrom(data: unknown): string | null {
   return null;
 }
 
+// Routes to the volunteer pool invitation screen, or queues the id until navigation is ready.
 function openPoolInvitation(invitationId: string): void {
   if (!navigationReady) {
     pendingPoolInvitationId = invitationId;
@@ -277,6 +289,10 @@ function openPoolInvitation(invitationId: string): void {
   });
 }
 
+/**
+ * Fetches the updated participation state after a decision notification and sends the user
+ * either straight to Today (if approved) or to the waiting screen to inspect the outcome.
+ */
 async function openParticipationDecision(studyId: string): Promise<void> {
   if (!navigationReady) {
     pendingDecisionStudyId = studyId;
@@ -360,6 +376,7 @@ async function reportForegroundShown(promptId: string): Promise<void> {
   }
 }
 
+// Extracts prompt_id from either snake_case push payloads or camelCase internal payloads.
 function promptIdFrom(data: unknown): string | null {
   if (!data || typeof data !== 'object') {
     return null;
@@ -374,6 +391,7 @@ function promptIdFrom(data: unknown): string | null {
   return null;
 }
 
+// Replan notifications carry no prompt id; they just tell the app to re-sync local_plan.
 function isReplanNotification(data: unknown): boolean {
   if (!data || typeof data !== 'object') {
     return false;
@@ -386,6 +404,10 @@ function isReplanNotification(data: unknown): boolean {
   );
 }
 
+/**
+ * Dispatches a tapped notification (cold or warm start) by payload kind and clears Expo's
+ * last-response cache so the same tap isn't replayed on the next mount.
+ */
 async function handleResponse(
   response: Notifications.NotificationResponse,
 ): Promise<void> {
@@ -417,6 +439,10 @@ async function handleResponse(
   );
 }
 
+/**
+ * Registers notification listeners, channel, and foreground banner handling once per app launch,
+ * then kicks off silent push token sync and local notification plan reconciliation.
+ */
 export function startNotifications(): void {
   if (started) {
     return;
@@ -425,6 +451,7 @@ export function startNotifications(): void {
 
   void ensureDefaultNotificationChannel();
 
+  // Re-sync local alarms whenever a study becomes active or stops being active.
   onParticipationStatusChange((studyId, status) => {
     if (status === 'active') {
       void syncLocalPlan({ force: true });
@@ -433,6 +460,7 @@ export function startNotifications(): void {
     }
   });
 
+  // Suppress OS system banners while foregrounded so TopBanner handles every announcement cleanly.
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: false,

@@ -1,6 +1,9 @@
+// Parses EXIF DateTimeOriginal and OffsetTimeOriginal metadata into UTC ISO timestamps.
+// EXIF timestamps use colons for the date too, e.g. "2026:12:09 14:30:00".
 const DATE_PATTERN = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
 const OFFSET_PATTERN = /^([+-])(\d{2}):(\d{2})$/;
 
+// Checks component bounds and verifies Date doesn't roll over (rejecting e.g. Feb 30).
 function validDateParts(parts: number[]): boolean {
   const [year, month, day, hour, minute, second] = parts;
   if (
@@ -30,6 +33,10 @@ function validDateParts(parts: number[]): boolean {
   );
 }
 
+/**
+ * Extracts `DateTimeOriginal` from an EXIF dictionary and returns an ISO-8601 UTC string.
+ * Uses `OffsetTimeOriginal` when present; otherwise falls back to the device's local timezone.
+ */
 export function exifDateToIso(exif: Record<string, unknown> | null | undefined): string | null {
   const value = exif?.DateTimeOriginal;
   if (typeof value !== 'string') {
@@ -58,6 +65,7 @@ export function exifDateToIso(exif: Record<string, unknown> | null | undefined):
     const localDate = new Date(0);
     localDate.setFullYear(year, month - 1, day);
     localDate.setHours(hour, minute, second, 0);
+    // cuidado com a mudança da hora no fuso local (DST gap shifts hour/day)
     if (
       localDate.getFullYear() !== year ||
       localDate.getMonth() !== month - 1 ||
@@ -88,6 +96,7 @@ export function exifDateToIso(exif: Record<string, unknown> | null | undefined):
   const utcDate = new Date(0);
   utcDate.setUTCFullYear(year, month - 1, day);
   utcDate.setUTCHours(hour, minute, second, 0);
+  // Subtract the offset because local = UTC + offset (e.g. +01:00 means UTC is 1h earlier).
   const offsetMs = sign * (offsetHours * 60 + offsetMinutes) * 60_000;
   return new Date(utcDate.getTime() - offsetMs).toISOString();
 }

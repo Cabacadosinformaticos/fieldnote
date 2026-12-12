@@ -1,3 +1,4 @@
+// System gallery picker wrapper that validates MIME types, file sizes, and capture metadata.
 import { File } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -6,6 +7,7 @@ import { tg } from '@/i18n/dg';
 import { exifDateToIso } from './exif';
 
 const MIB = 1024 * 1024;
+// Upload limits enforced client-side to fail fast before queueing (25 MiB images, 500 MiB video).
 const MEDIA_LIMITS: Record<string, number> = {
   'image/jpeg': 25 * MIB,
   'image/png': 25 * MIB,
@@ -27,6 +29,7 @@ const errorMessages: Record<GalleryPickErrorCode, string> = {
   file_invalid: tg('gallery.error.invalid'),
 };
 
+/** Typed error thrown when a picked file violates format, size, or readability checks. */
 export class GalleryPickError extends Error {
   readonly code: GalleryPickErrorCode;
 
@@ -44,9 +47,14 @@ export type PickedMedia = {
   durationMs: number | null;
 };
 
+/**
+ * Opens the device gallery for a single photo or video and validates it against MEDIA_LIMITS.
+ * Returns null if the user cancels; throws GalleryPickError on unsupported or unreadable files.
+ */
 export async function pickFromGallery(
   kind: 'photo' | 'video',
 ): Promise<PickedMedia | null> {
+  // Expo returns quality: 1 untouched; resizing/compression happens elsewhere if needed.
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: [kind === 'photo' ? 'images' : 'videos'],
     allowsMultipleSelection: false,
@@ -58,6 +66,7 @@ export async function pickFromGallery(
   }
 
   const asset = result.assets[0];
+  // Some providers append parameters (e.g. "image/jpeg; charset=..."), so strip after ';'.
   const mimeType = asset.mimeType?.split(';', 1)[0]?.trim().toLowerCase();
   if (!mimeType) {
     throw new GalleryPickError('unsupported_type');
@@ -67,6 +76,7 @@ export async function pickFromGallery(
     throw new GalleryPickError('unsupported_type');
   }
 
+  // Android gallery providers sometimes omit fileSize; fall back to reading the file URI directly.
   let sizeBytes = asset.fileSize;
   if (sizeBytes === null || sizeBytes === undefined) {
     try {

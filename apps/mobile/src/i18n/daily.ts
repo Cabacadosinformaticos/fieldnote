@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for the Today tab, recording screens, outbox status, and entries; consumed by td().
 const daily = {
   'common.listOr': ' ou ',
   'common.comingSoon': 'Em breve',

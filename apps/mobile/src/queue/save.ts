@@ -1,3 +1,4 @@
+// Validates captured responses, collects optional context (GPS/weather/route), moves media, and queues entries.
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -32,6 +33,7 @@ type Coordinates = {
  * instead, as the activity allows. The permission is asked here, when the entry is saved, which
  * is the moment the warning describes.
  */
+// Races `promise` against a timer, returning null on timeout or rejection so GPS never blocks saving.
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), ms);
@@ -48,6 +50,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
+// Requests a balanced GPS fix if the activity collects location, falling back to last known position.
 async function captureLocation(activity: PromptActivity): Promise<Coordinates | null> {
   if (!activity.captureLocation) {
     return null;
@@ -98,6 +101,7 @@ export type SaveEntryInput = {
   capturedAt?: string | null;
 };
 
+/** Infers MIME type from a file URI extension, falling back to a safe default for `type`. */
 export function mimeTypeForUri(uri: string, type: CaptureType): string {
   const lower = uri.split('?')[0].toLowerCase();
   if (lower.endsWith('.mov')) {
@@ -137,6 +141,7 @@ export function mimeTypeForUri(uri: string, type: CaptureType): string {
   }
 }
 
+// Picks a canonical file extension when the source URI has none.
 function extensionForMime(mimeType: string): string {
   switch (mimeType) {
     case 'image/jpeg':
@@ -172,6 +177,10 @@ function extensionForMime(mimeType: string): string {
   }
 }
 
+/**
+ * Moves (camera/mic temp files) or copies (gallery picks) a media file into durable app
+ * storage, verifies non-empty size, and computes its SHA-256 digest. Rolls back on failure.
+ */
 async function prepareMedia(
   entryId: string,
   source: MediaSource,
@@ -211,6 +220,7 @@ async function prepareMedia(
     try {
       await original.move(target);
     } catch (error) {
+      // Expo move can fail across filesystems on Android, so fall back to copy + delete.
       if (!target.exists || original.exists) {
         if (!original.exists) {
           throw error;
@@ -253,6 +263,7 @@ async function prepareMedia(
   }
 }
 
+/** Best-effort deletion of a temporary media file when discarding or retaking a capture. */
 export function discardMedia(uri: string): void {
   try {
     const file = new File(uri);
@@ -264,6 +275,7 @@ export function discardMedia(uri: string): void {
   }
 }
 
+// Prepares all attachments for an entry, restoring earlier files to their source URIs if one fails.
 async function prepareAllMedia(
   entryId: string,
   sources: MediaSource[],
@@ -297,6 +309,10 @@ async function prepareAllMedia(
   }
 }
 
+/**
+ * Validates, enriches, and persists a new entry into the SQLite outbox, then triggers an
+ * immediate background flush and arms the retry timer. Returns the generated entry UUID.
+ */
 export async function saveEntry(input: SaveEntryInput): Promise<string> {
   const { activity, type } = input;
   if (!activity.captureTypes.includes(type)) {
@@ -325,6 +341,7 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
   const id = Crypto.randomUUID();
   const recordedAt = new Date().toISOString();
   const location = await captureLocation(activity);
+  // Weather is purely opportunistic: skip if offline so saving never blocks on a timeout.
   let weather: WeatherPayload | null = null;
   if (location) {
     const network = await NetInfo.fetch().catch(() => null);
@@ -398,6 +415,7 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
     throw error;
   }
 
+  // Clear the scheduled local notification right away so an answered prompt stops nagging.
   if (activity.promptId) {
     void cancelLocalNotification(activity.promptId, { removeRow: true });
   }

@@ -25,6 +25,7 @@ import {
 } from './permission';
 
 export const PLAN_WINDOW_HOURS = 24;
+// Stay under iOS's 64-notification ceiling and Android's AlarmManager limits with a bit of margin.
 export const MAX_SCHEDULED_NOTIFICATIONS = 60;
 export const PLAN_SYNC_DEBOUNCE_MS = 60_000;
 
@@ -69,6 +70,7 @@ export type ReconcileLocalPlanResult = {
   toDeletePromptIds: string[];
 };
 
+// Deterministic ordering so slicing to the 60-notification cap always drops the same tail.
 function compareByScheduledAt(
   left: { scheduledAt: string; promptId: string },
   right: { scheduledAt: string; promptId: string },
@@ -138,6 +140,7 @@ export function reconcileLocalPlan(
   } = input;
 
   const existingById = new Map<string, LocalPlanRecord>();
+  // Phase 2: carry over existing rows for offline studies or prompts whose window already opened.
   for (const row of existing) {
     existingById.set(row.promptId, row);
   }
@@ -149,6 +152,7 @@ export function reconcileLocalPlan(
   };
   const merged = new Map<string, MergedEntry>();
 
+  // Phase 1: ingest fresh server candidates for every study that answered online.
   for (const [studyId, candidates] of incomingByStudy.entries()) {
     if (!activeStudyIds.has(studyId)) {
       continue;
@@ -175,6 +179,7 @@ export function reconcileLocalPlan(
     }
   }
 
+  // Phase 2: carry over existing rows for offline studies or prompts whose window already opened.
   for (const row of existing) {
     if (
       merged.has(row.promptId) ||
@@ -214,6 +219,7 @@ export function reconcileLocalPlan(
     });
   }
 
+  // Phase 3: diff merged state against existing alarms to cancel, keep, or schedule.
   const desiredToSchedule = canSchedule
     ? selectPromptsToSchedule(
         [...merged.values()].map((entry) => entry.candidate),
@@ -228,6 +234,7 @@ export function reconcileLocalPlan(
 
   const cancelSet = new Set<string>();
   const toDeletePromptIds: string[] = [];
+  // Phase 2: carry over existing rows for offline studies or prompts whose window already opened.
   for (const row of existing) {
     if (!merged.has(row.promptId)) {
       toDeletePromptIds.push(row.promptId);
@@ -291,6 +298,7 @@ let inFlightSync: Promise<void> | null = null;
 let pendingForcedSync = false;
 let lastSyncAt = 0;
 
+// Chains operations onto pendingPlanOp, swallowing errors on the tail so one failure won't wedge the queue.
 function enqueuePlanOp<T>(work: () => Promise<T>): Promise<T> {
   const next = pendingPlanOp.then(work);
   pendingPlanOp = next.then(
@@ -300,6 +308,7 @@ function enqueuePlanOp<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+// Cancels a pending OS trigger and optionally clears an already-delivered banner from the shade.
 async function cancelOsNotification(
   notificationId: string,
   dismiss = true,
@@ -314,6 +323,7 @@ async function cancelOsNotification(
   }
 }
 
+// Schedules one future OS notification for a planned prompt; returns its OS identifier or null.
 async function scheduleLocalPromptNotification(
   candidate: PlannedPromptCandidate,
 ): Promise<string | null> {
@@ -394,6 +404,7 @@ export function cancelStudyLocalNotifications(studyId: string): Promise<void> {
   }).catch(() => undefined);
 }
 
+// Fetches the next 24h plan per active study in parallel, then reconciles OS alarms and SQLite atomically.
 async function runSyncLocalPlan(): Promise<void> {
   const participations = await listParticipations();
   const active = participations.filter(
@@ -526,6 +537,7 @@ export function syncLocalPlan(
   }
   if (inFlightSync) {
     if (options.force) {
+      // se pedirem force a meio de um sync, agenda logo outro no fim
       pendingForcedSync = true;
     }
     return inFlightSync;

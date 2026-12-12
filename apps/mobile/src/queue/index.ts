@@ -1,3 +1,4 @@
+// Public entrypoint for the offline queue: manages foreground retry timers, NetInfo/AppState hooks, and exports.
 import NetInfo from '@react-native-community/netinfo';
 import { AppState } from 'react-native';
 
@@ -10,6 +11,7 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryGeneration = 0;
 let inBackground = false;
 
+// Disarms the pending retry timeout and invalidates any in-flight scheduleRetry read.
 function clearRetryTimer(): void {
   retryGeneration += 1;
   if (retryTimer !== null) {
@@ -64,6 +66,7 @@ export function startQueue(): void {
     void scheduleRetry();
   });
 
+  // Pause timer-driven retries in the background; flush immediately on return to foreground.
   AppState.addEventListener('change', (nextState) => {
     if (nextState === 'background') {
       inBackground = true;
@@ -74,6 +77,7 @@ export function startQueue(): void {
     }
   });
 
+  // Network recovery bypasses backoff so queued entries go out right away.
   NetInfo.addEventListener((state) => {
     if (state.isConnected && state.isInternetReachable !== false) {
       void retryOutbox().catch(() => undefined);

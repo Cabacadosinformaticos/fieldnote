@@ -1,13 +1,16 @@
+// Android notification channel setup and OS permission state helpers.
 import {
   AndroidImportance,
   getPermissionsAsync,
   setNotificationChannelAsync,
 } from 'expo-notifications';
+// Android notification channel setup and OS permission state helpers.
 import { Platform } from 'react-native';
 
+// Android notification channel setup and OS permission state helpers.
 import { td } from '@/i18n/td';
 
-export const DEFAULT_NOTIFICATION_CHANNEL_ID = 'default';
+export const DEFAULT_NOTIFICATION_CHANNEL_ID = 'default'; // Must match backend Expo push channelId.
 
 export type NotificationPermissionState = 'enabled' | 'disabled' | 'blocked';
 
@@ -82,7 +85,7 @@ export async function ensureDefaultNotificationChannel(): Promise<void> {
       name: td('notification.channelName'),
       importance: AndroidImportance.HIGH,
       sound: 'default',
-      vibrationPattern: [0, 250, 250, 250],
+      vibrationPattern: [0, 250, 250, 250], // Two short pulses (delay, vibrate, pause, vibrate) in ms.
     },
   ).catch(() => undefined);
 }

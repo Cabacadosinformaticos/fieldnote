@@ -1,3 +1,4 @@
+// Interactive SVG drawing surface backed by a PanResponder, layered over an optional photo.
 import { Image } from "expo-image";
 import type { RefObject } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ type DrawingCanvasProps = {
   onDrawingActive: (active: boolean) => void;
 };
 
+// Converts view-local touch coordinates into clamped [0, 1] canvas ratios.
 function normalizedPoint(
   x: number,
   y: number,
@@ -41,6 +43,10 @@ function normalizedPoint(
   };
 }
 
+/**
+ * Renders the drawing surface and captures touch strokes via PanResponder.
+ * Uses a ref mirror for props so the responder stays stable across renders without stale closures.
+ */
 export function DrawingCanvas({
   width,
   height,
@@ -97,6 +103,7 @@ export function DrawingCanvas({
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
+      // não deixar o ScrollView roubar o gesto a meio do traço
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (event) => {
         if (!callbacks.current.onStartStroke()) {
@@ -134,12 +141,14 @@ export function DrawingCanvas({
         }
         const dx = (point.x - previous.x) * callbacks.current.width;
         const dy = (point.y - previous.y) * callbacks.current.height;
+        // Ignore jitter under 3 px (3^2 = 9) and stop once the stroke/point cap is hit.
         if (
           dx * dx + dy * dy < 9 ||
           !callbacks.current.onAddPoint(active.points.length)
         ) {
           return;
         }
+        // Cloning points on each move is fine here because MAX_POINTS caps total size.
         const next = { ...active, points: [...active.points, point] };
         activeStrokeRef.current = next;
         setActiveStroke(next);
@@ -156,7 +165,9 @@ export function DrawingCanvas({
       style={[styles.canvas, { width, height, aspectRatio }]}
       testID="drawing-canvas"
     >
-      {backgroundUri ? (
+      {
+        // Only mount the background Image when the participant picked a photo; blank sheets stay pure white.
+        backgroundUri ? (
         <Image
           contentFit="fill"
           onLoad={(event) => {
@@ -171,7 +182,7 @@ export function DrawingCanvas({
         />
       ) : null}
       <View
-        collapsable={false}
+        collapsable={false} // Keeps Android from flattening this wrapper so captureRef can snapshot it.
         ref={captureViewRef}
         style={[
           StyleSheet.absoluteFill,
@@ -193,7 +204,7 @@ export function DrawingCanvas({
               stroke={stroke.color}
               strokeLinecap="round"
               strokeLinejoin="round"
-              strokeWidth={stroke.width * width}
+              strokeWidth={stroke.width * width} // Stroke widths are stored as fractions of canvas width.
             />
           ))}
         </Svg>

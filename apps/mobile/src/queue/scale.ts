@@ -1,3 +1,4 @@
+// Helpers for building rating scale options, face severity indices, and stored scale snapshots.
 import type { ScaleConfig, ScaleShown } from './types';
 
 export type ScaleOption = {
@@ -5,6 +6,7 @@ export type ScaleOption = {
   label: string;
 };
 
+// Clamps discrete scale step counts into [2, 11]; defaults to 7 when unset.
 function clampedPoints(points: number | null): number {
   if (points === null || !Number.isFinite(points)) {
     return 7;
@@ -12,8 +14,10 @@ function clampedPoints(points: number | null): number {
   return Math.min(11, Math.max(2, Math.trunc(points)));
 }
 
+/** Builds the ordered scale options with start, middle (odd counts), and end anchor labels. */
 export function scaleOptions(scale: ScaleConfig): ScaleOption[] {
   const points = clampedPoints(scale.points);
+  // 11-point numeric scales run 0..10; everything else is 1-based.
   const lowest = scale.type === 'numbers' && points === 11 ? 0 : 1;
 
   return Array.from({ length: points }, (_, index) => {
@@ -35,6 +39,7 @@ export function scaleOptions(scale: ScaleConfig): ScaleOption[] {
   });
 }
 
+/** Returns per-face labels aligned with the scale points (start, optional middle, end). */
 export function faceLabels(scale: ScaleConfig): string[] {
   const options = scaleOptions(scale);
   const points = options.length;
@@ -87,6 +92,7 @@ export function faceLevel(position: number, points: number): ScaleFaceLevel {
   return Math.min(4, Math.max(0, level)) as ScaleFaceLevel;
 }
 
+/** Builds the scale metadata snapshot stored with the entry so exports record exact labels shown. */
 export function scaleShownFor(
   scale: ScaleConfig,
   labels: string[],
@@ -114,6 +120,7 @@ export function scaleShownFor(
   return shown;
 }
 
+/** Returns the maximum value for displaying a saved scale answer (e.g. "4 of 5" or "72 of 100"). */
 export function scaleMaximum(scale: ScaleShown | null): number {
   if (!scale) {
     return 0;

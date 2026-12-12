@@ -1,3 +1,4 @@
+// Portuguese (PT-PT) copy for the Studies tab, study details, availability hours, settings, and erasure.
 const more = {
   'common.back': 'Voltar',
   'common.cancel': 'Cancelar',
@@ -259,7 +260,7 @@ const more = {
     'A seguir, o Android pede-lhe autorização para mostrar avisos.',
   'notifications.allow': 'Permitir avisos',
   'notifications.notNow': 'Agora não',
-  // Kept until app/notifications/[id].tsx is deleted by the orchestrator.
+  // Kept while app/notifications/[id].tsx still exists.
   'notifications.lockTime': '14:15',
   'notifications.lockLabel': 'Aviso de nova atividade',
 

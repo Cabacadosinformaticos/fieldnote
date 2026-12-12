@@ -1,3 +1,4 @@
+// Study summary card rendered in the Studies tab list.
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -7,6 +8,7 @@ import { tm } from '@/i18n/tm';
 import { isStudyEnded } from '@/state/actions';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Display states mapped from participation status, study closure, and erasure schedule. */
 export type StudyCardState =
   | 'active'
   | 'pending'
@@ -34,6 +36,7 @@ type StudyCardProps = {
   onDetails: () => void;
 };
 
+// Builds the fallback subtitle when the caller does not pass an active request count.
 function metaFor(study: StudyCardModel): string {
   switch (study.state) {
     case 'erasing':
@@ -55,6 +58,10 @@ function metaFor(study: StudyCardModel): string {
   }
 }
 
+/**
+ * Renders a study card with two separate press targets: tapping the main row opens the study
+ * context, while "Details" jumps straight to the management/consent screen.
+ */
 export function StudyCard({
   study,
   current = false,
@@ -63,6 +70,7 @@ export function StudyCard({
   onDetails,
 }: StudyCardProps) {
   const active = study.state === 'active';
+  // An erasing study may also have closed in the meantime, so we compute ended separately.
   const ended =
     study.state === 'ended' ||
     isStudyEnded({
@@ -104,7 +112,9 @@ export function StudyCard({
             {study.state === 'ended' ? (
               <StatusPill label={tm('studies.ended')} tone="ended" />
             ) : null}
-            {study.state === 'erasing' ? (
+            {
+              // Erasing cards stack the Ended pill if the study period is already over.
+              study.state === 'erasing' ? (
               <>
                 {ended ? (
                   <StatusPill label={tm('studies.ended')} tone="ended" />
@@ -127,7 +137,10 @@ export function StudyCard({
               numberOfLines={2}
               style={[styles.metaText, !active && styles.metaTextMuted]}
             >
-              {requestLabel ?? metaFor(study)}
+              {
+                // requestLabel overrides the status note when there are open prompts waiting.
+                requestLabel ?? metaFor(study)
+              }
             </Text>
           </View>
         </View>
@@ -207,7 +220,7 @@ const styles = StyleSheet.create({
   },
   details: {
     alignSelf: 'flex-start',
-    minHeight: 48,
+    minHeight: 48, // manter os 48dp mínimos para a área de toque
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },

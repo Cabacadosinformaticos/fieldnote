@@ -45,6 +45,7 @@ const REJECTED_NOT_FOUND_CODES = new Set([
   'prompt_not_found',
 ]);
 
+// Internal error carrying both a diagnostic code for the UI and its retry class.
 class SendError extends Error {
   readonly failureClass: FailureClass;
 
@@ -55,6 +56,7 @@ class SendError extends Error {
   }
 }
 
+// Extracts the machine-readable error.code from an openapi-fetch error payload, if present.
 function apiErrorCode(error: unknown): string | null {
   if (typeof error !== 'object' || error === null || !('error' in error)) {
     return null;
@@ -100,15 +102,21 @@ export function classifyFailure(
   return 'transient';
 }
 
+// Wraps an HTTP/API failure into a SendError with its lifecycle failure class.
 function responseError(status: number | undefined, error: unknown): SendError {
   const code = apiErrorCode(error) ?? (status ? `http_${status}` : 'network');
   return new SendError(code, classifyFailure(status, code));
 }
 
+// Restricts presigned upload methods to valid write verbs, defaulting to PUT.
 function uploadMethod(value: string): 'PUT' | 'POST' | 'PATCH' {
   return value === 'POST' || value === 'PATCH' ? value : 'PUT';
 }
 
+/**
+ * Uploads one attachment via a presigned ticket from `/api/v1/media/upload-url`.
+ * Skips the upload if `mediaObjectId` was already persisted on an earlier partial attempt.
+ */
 async function uploadMedia(
   client: DeviceClient,
   entry: OutboxEntry,
@@ -183,6 +191,10 @@ async function uploadMedia(
   return { ...media, mediaObjectId: ticket.media_object_id };
 }
 
+/**
+ * Uploads any pending media attachments (persisting each `mediaObjectId` immediately) and then
+ * POSTs the entry payload to `/api/v1/entries`. Aborts cleanly if erasure begins mid-flight.
+ */
 async function sendEntry(
   client: DeviceClient,
   entry: OutboxEntry,
@@ -244,6 +256,7 @@ async function sendEntry(
   throw responseError(status, result.error);
 }
 
+// Deletes local media files from app storage once the server acknowledges the entry.
 async function deleteLocalMedia(entry: OutboxEntry): Promise<void> {
   for (const media of entry.media) {
     try {
@@ -257,6 +270,10 @@ async function deleteLocalMedia(entry: OutboxEntry): Promise<void> {
   }
 }
 
+/**
+ * Runs one pass over queued outbox entries: recovers crashed 'sending' rows, checks network
+ * reachability, sends entries FIFO, and applies transient backoff or permanent failure marks.
+ */
 async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
   await resetInterruptedEntries();
 
@@ -273,6 +290,7 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
   let failed = 0;
 
   for (const entry of pending) {
+    // se o estudo estiver a ser apagado a meio do envio, abortar logo
     if (isStudyClearing(entry.studyId)) {
       continue;
     }
@@ -335,6 +353,7 @@ let pendingBackoffPass = false;
 let onScheduleRetry: (() => void) | null = null;
 const clearingStudies = new Map<string, number>();
 
+/** True while an erasure/leave operation is actively wiping this study's local queue. */
 export function isStudyClearing(studyId: string): boolean {
   return (clearingStudies.get(studyId) ?? 0) > 0;
 }
@@ -344,6 +363,7 @@ export function beginClearingStudy(studyId: string): void {
   clearingStudies.set(studyId, (clearingStudies.get(studyId) ?? 0) + 1);
 }
 
+/** Decrements the clearing guard ref-count once wiping finishes. */
 export function endClearingStudy(studyId: string): void {
   const next = (clearingStudies.get(studyId) ?? 0) - 1;
   if (next > 0) {
@@ -353,6 +373,7 @@ export function endClearingStudy(studyId: string): void {
   }
 }
 
+/** Waits for any in-flight flush loop to settle before deleting study rows/files. */
 export async function waitForActiveFlush(): Promise<void> {
   while (activeFlush) {
     await activeFlush.catch(() => undefined);
@@ -369,6 +390,7 @@ export function scheduleOutboxRetry(): void {
   onScheduleRetry?.();
 }
 
+// Runs the flush and repeats if a forced (ignore-backoff) request arrived while already flushing.
 async function runFlushLoop(initialIncludeBackoff: boolean): Promise<FlushReport> {
   let report = await runFlush(initialIncludeBackoff);
   while (pendingBackoffPass) {
@@ -383,6 +405,10 @@ async function runFlushLoop(initialIncludeBackoff: boolean): Promise<FlushReport
   return report;
 }
 
+/**
+ * Coalesces concurrent flush calls onto a single active promise, upgrading to a second pass
+ * if `includeBackoff` is requested while a backoff-respecting pass is already running.
+ */
 export function flushOutbox(includeBackoff = false): Promise<FlushReport> {
   if (!activeFlush) {
     activeIncludeBackoff = includeBackoff;

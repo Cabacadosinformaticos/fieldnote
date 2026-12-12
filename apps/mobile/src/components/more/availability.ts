@@ -1,3 +1,4 @@
+// Maps availability windows between the 30-minute UI picker slots (0..47) and the API HH:MM:SS format.
 import type { components } from '@/api/schema';
 
 export type AvailabilityIntervalView = {
@@ -25,12 +26,13 @@ export function timeToSlot(time: string): number {
 
 /** The slot back to the `HH:MM:SS` the API expects. */
 export function slotToTime(slot: number): string {
-  const clamped = Math.max(0, Math.min(47, slot));
+  const clamped = Math.max(0, Math.min(47, slot)); // 47 = 23:30, last half-hour slot of the day
   return `${String(Math.floor(clamped / 2)).padStart(2, '0')}:${
     clamped % 2 === 0 ? '00' : '30'
   }:00`;
 }
 
+// Hydrates an API interval into UI state; API weekdays are 1..7 (Mon..Sun).
 export function fromApiInterval(
   interval: AvailabilityIntervalOut,
   id: number,
@@ -50,6 +52,7 @@ export function fromApiInterval(
   };
 }
 
+// Serialises a UI interval back to the API schema, keeping only toggled weekdays.
 export function toApiInterval(
   interval: AvailabilityIntervalView,
 ): AvailabilityIntervalIn {
@@ -62,6 +65,7 @@ export function toApiInterval(
   };
 }
 
+// Local-only monotonic id so React list keys stay stable while editing intervals.
 export function nextIntervalId(
   intervals: readonly AvailabilityIntervalView[],
 ): number {

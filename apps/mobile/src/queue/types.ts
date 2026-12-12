@@ -1,7 +1,9 @@
+// Shared TypeScript models for activities, entry payloads, outbox records, and queue summary counts.
 export type CaptureType = 'text' | 'photo' | 'video' | 'audio' | 'scale' | 'choice' | 'drawing';
 export type ScaleType = 'numbers' | 'faces' | 'text' | 'slider';
 export type WarningId = 'privacy' | 'locationOn' | 'locationOff' | 'routeOn';
 
+/** Single GPS breadcrumb captured while a route-tracking activity screen stays open. */
 export type RoutePoint = {
   lat: number;
   lon: number;
@@ -9,6 +11,7 @@ export type RoutePoint = {
   acc: number | null;
 };
 
+/** Weather snapshot fetched from Open-Meteo using rounded coordinates when saving online. */
 export type WeatherPayload = {
   temperature_c: number;
   precipitation_mm: number;
@@ -26,6 +29,7 @@ export type ScaleConfig = {
   endLabel: string | null;
 };
 
+/** Snapshot of the scale labels and bounds actually shown to the participant at capture time. */
 export type ScaleShown = {
   scale_type: ScaleType;
   points?: number;
@@ -37,6 +41,7 @@ export type ScaleShown = {
 
 export type PromptSourceKind = 'server' | 'local_plan';
 
+/** Activity model used by Today and recording screens, whether prompted or free-entry. */
 export type PromptActivity = {
   id: string;
   promptId: string | null;
@@ -74,6 +79,7 @@ export type FreeEntryActivity = {
   freeEntriesUsedToday: number;
 };
 
+/** Immutable entry content serialized into SQLite and hashed as contentSha256. */
 export type EntryPayload = {
   activityId: string;
   promptId: string | null;
@@ -91,6 +97,7 @@ export type EntryPayload = {
   capturedAt: string | null;
 };
 
+/** Local media file metadata; `mediaObjectId` is populated once the presigned upload succeeds. */
 export type MediaAttachment = {
   localPath: string;
   mimeType: string;
@@ -101,6 +108,7 @@ export type MediaAttachment = {
 
 export type OutboxState = 'queued' | 'sending' | 'sent' | 'failed';
 
+/** Full SQLite outbox row representing a captured entry through queued/sending/sent/failed states. */
 export type OutboxEntry = {
   id: string;
   studyId: string;
@@ -140,6 +148,7 @@ export type OutboxSummary = {
   failed: number;
 };
 
+/** Counts waiting (queued or sending) and permanently failed entries in the outbox. */
 export function summaryOf(entries: OutboxEntry[]): OutboxSummary {
   let waiting = 0;
   let failed = 0;

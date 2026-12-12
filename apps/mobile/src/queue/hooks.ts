@@ -1,3 +1,4 @@
+// React hooks that subscribe to outbox state and read cached activity definitions.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getOutboxEntry, listOutboxEntries, subscribeOutbox } from './outbox';
@@ -5,6 +6,7 @@ import { cachedActivity } from './prompts';
 import { summaryOf } from './types';
 import type { OutboxEntry, OutboxSummary, PromptActivity } from './types';
 
+/** Subscribes to the full outbox list, ordered newest-first, and refreshes on queue mutations. */
 export function useOutboxEntries(): {
   entries: OutboxEntry[];
   loading: boolean;
@@ -40,6 +42,7 @@ export function useOutboxEntries(): {
         void load(isMounted);
       }
     });
+    // Defer initial load one tick so screen transitions finish before hitting SQLite.
     const initial = setTimeout(() => {
       if (mounted) {
         void load(isMounted);
@@ -56,11 +59,13 @@ export function useOutboxEntries(): {
   return { entries, loading };
 }
 
+/** Live count of waiting (queued/sending) and failed outbox entries for status badges. */
 export function useOutboxSummary(): OutboxSummary {
   const { entries } = useOutboxEntries();
   return summaryOf(entries);
 }
 
+/** Subscribes to a single outbox entry by id for the entry detail screen. */
 export function useOutboxEntry(id: string | undefined): {
   entry: OutboxEntry | null;
   loading: boolean;
@@ -105,6 +110,7 @@ export function useOutboxEntry(id: string | undefined): {
         void load(isMounted);
       }
     });
+    // Defer initial load one tick so screen transitions finish before hitting SQLite.
     const initial = setTimeout(() => {
       if (mounted) {
         void load(isMounted);
@@ -121,6 +127,7 @@ export function useOutboxEntry(id: string | undefined): {
   return { entry, loading };
 }
 
+/** Loads a prompt or free-entry activity from local SQLite caches for recording screens. */
 export function useCachedActivity(
   activityId: string | undefined,
   promptId?: string | null,

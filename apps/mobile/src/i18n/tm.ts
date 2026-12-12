@@ -1,7 +1,9 @@
+// Translator helper for the Studies, Hours, and Settings strings.
 import { more, type MoreKey } from '@/i18n/more';
 
 export type { MoreKey };
 
+/** Looks up a More/Settings translation key and substitutes `{name}` placeholders. */
 export function tm(
   key: MoreKey,
   values?: Record<string, string | number>,

@@ -1,6 +1,11 @@
+// Computes the UI state of a study card from local participation state, study status, and date.
 import type { StudyCardState } from '@/components/more/StudyCard';
 import type { Participation } from '@/state/participations';
 
+/**
+ * Resolves card state in priority order: scheduled erasure overrides everything, followed by
+ * non-active participation statuses, then study closure or past end date.
+ */
 export function studyStateOf(
   participation: Participation,
   studyStatus: string | undefined,
@@ -29,6 +34,7 @@ export function studyStateOf(
   }
 
   if (participation.endsOn) {
+    // End date is inclusive through the end of that local calendar day.
     const end = new Date(`${participation.endsOn}T23:59:59`);
     if (!Number.isNaN(end.getTime()) && end.getTime() < now.getTime()) {
       return 'ended';

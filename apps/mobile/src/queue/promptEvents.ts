@@ -1,3 +1,4 @@
+// Offline queue and uploader for prompt shown_at and opened_at telemetry events (FR-19).
 import { deviceClientForStudy } from '@/api/client';
 
 import { queueDatabase } from './database';
@@ -42,6 +43,7 @@ async function upsertPromptEvent(
   );
 }
 
+/** Records the first time a prompt became visible on Today or in a foreground notification. */
 export async function recordPromptShown(
   studyId: string,
   promptId: string,
@@ -54,11 +56,13 @@ export async function recordPromptShown(
   try {
     await upsertPromptEvent(studyId, promptId, at.toISOString(), null);
   } catch (error) {
+    // Roll back the session guard if the DB write failed so the next refresh can try again.
     shownReported.delete(promptId);
     throw error;
   }
 }
 
+/** Records the first time the participant opened the recording screen for a prompt. */
 export async function recordPromptOpened(
   studyId: string,
   promptId: string,
@@ -71,11 +75,13 @@ export async function recordPromptOpened(
   try {
     await upsertPromptEvent(studyId, promptId, null, at.toISOString());
   } catch (error) {
+    // Roll back the session guard on write failure so opening again still records the timestamp.
     openedReported.delete(promptId);
     throw error;
   }
 }
 
+/** Lists pending prompt telemetry rows oldest-first for the next outbox flush. */
 export async function listPendingPromptEvents(): Promise<
   {
     promptId: string;
@@ -119,6 +125,7 @@ export async function clearStudyPromptEvents(studyId: string): Promise<void> {
   await db.runAsync('DELETE FROM prompt_events WHERE study_id = ?', [studyId]);
 }
 
+// 4xx other than 408 (timeout) and 429 (rate limit) won't recover on retry.
 function isPermanent(status: number | undefined): boolean {
   return (
     status !== undefined &&
@@ -159,6 +166,7 @@ export async function sendPendingPromptEvents(): Promise<void> {
       continue;
     }
 
+    // 204 accepted, 404 prompt gone, or permanent 4xx: safe to clear from local queue.
     if (status === 204 || status === 404 || isPermanent(status)) {
       await deletePromptEvent(
         event.promptId,

@@ -1,3 +1,4 @@
+// SQLite persistence and listener pub/sub for offline outbox entries.
 import { File } from 'expo-file-system';
 
 import { queueDatabase } from './database';
@@ -39,6 +40,7 @@ export function notifyOutbox(): void {
   }
 }
 
+/** Registers a callback invoked after any outbox row changes; returns an unsubscribe function. */
 export function subscribeOutbox(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -46,6 +48,7 @@ export function subscribeOutbox(listener: () => void): () => void {
   };
 }
 
+// Maps a raw SQLite row back to an OutboxEntry, parsing serialized JSON columns.
 function toEntry(row: OutboxRow): OutboxEntry {
   return {
     id: row.id,
@@ -68,6 +71,7 @@ function toEntry(row: OutboxRow): OutboxEntry {
   };
 }
 
+/** Inserts a new entry in 'queued' state with attempts=0 and notifies listeners. */
 export async function insertOutboxEntry(entry: NewOutboxEntry): Promise<void> {
   const db = await queueDatabase();
   await db.runAsync(
@@ -94,6 +98,7 @@ export async function insertOutboxEntry(entry: NewOutboxEntry): Promise<void> {
   notifyOutbox();
 }
 
+/** Lists all outbox entries newest-first for the Entries tab. */
 export async function listOutboxEntries(): Promise<OutboxEntry[]> {
   const db = await queueDatabase();
   const rows = await db.getAllAsync<OutboxRow>(
@@ -102,6 +107,7 @@ export async function listOutboxEntries(): Promise<OutboxEntry[]> {
   return rows.map(toEntry);
 }
 
+/** Fetches one outbox entry by id, or null if it was sent and deleted or never existed. */
 export async function getOutboxEntry(id: string): Promise<OutboxEntry | null> {
   const db = await queueDatabase();
   const row = await db.getFirstAsync<OutboxRow>(
@@ -111,6 +117,10 @@ export async function getOutboxEntry(id: string): Promise<OutboxEntry | null> {
   return row ? toEntry(row) : null;
 }
 
+/**
+ * Lists queued entries in FIFO order. Pass `includeBackoff: true` on manual retry or network
+ * recovery to send entries whose backoff timer hasn't expired yet.
+ */
 export async function listPendingEntries(includeBackoff: boolean): Promise<OutboxEntry[]> {
   const db = await queueDatabase();
   const now = new Date().toISOString();
@@ -129,6 +139,7 @@ export async function listPendingEntries(includeBackoff: boolean): Promise<Outbo
   return rows.map(toEntry);
 }
 
+/** Crash recovery: moves entries left in 'sending' when the app was killed back to 'queued'. */
 export async function resetInterruptedEntries(): Promise<void> {
   const db = await queueDatabase();
   await db.runAsync(
@@ -136,6 +147,7 @@ export async function resetInterruptedEntries(): Promise<void> {
   );
 }
 
+/** Marks an entry as 'sending' and bumps attempts up front so repeated crashes still count. */
 export async function markEntrySending(id: string): Promise<void> {
   const db = await queueDatabase();
   await db.runAsync(
@@ -144,6 +156,7 @@ export async function markEntrySending(id: string): Promise<void> {
   );
 }
 
+/** Marks an entry as 'sent', storing both local send time and the server's received_at. */
 export async function markEntrySent(id: string, serverReceivedAt: string): Promise<void> {
   const db = await queueDatabase();
   const now = new Date().toISOString();
@@ -156,6 +169,7 @@ export async function markEntrySent(id: string, serverReceivedAt: string): Promi
   notifyOutbox();
 }
 
+/** Puts an entry back in 'queued' with a new backoff deadline after a transient failure. */
 export async function markEntryRetry(
   id: string,
   error: string,
@@ -171,6 +185,7 @@ export async function markEntryRetry(
   notifyOutbox();
 }
 
+/** Marks an entry as permanently 'failed' until the participant retries or discards it. */
 export async function markEntryFailed(id: string, error: string): Promise<void> {
   const db = await queueDatabase();
   await db.runAsync(
@@ -226,6 +241,7 @@ export async function deleteOutboxEntry(id: string): Promise<void> {
   notifyOutbox();
 }
 
+/** Persists uploaded mediaObjectIds so a subsequent retry skips already-uploaded files. */
 export async function updateEntryMedia(
   id: string,
   media: MediaAttachment[],

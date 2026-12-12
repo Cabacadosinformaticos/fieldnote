@@ -1,3 +1,4 @@
+// Palette, stroke width selector, undo, and confirmed clear controls for the drawing screen.
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -16,6 +17,7 @@ export const DRAWING_COLORS = [
   { value: '#FFFFFF', name: 'white' },
 ] as const;
 
+// Widths are fractions of the canvas width so lines look the same across screen sizes.
 export const DRAWING_WIDTHS = [
   { value: 0.006, name: 'thin' },
   { value: 0.012, name: 'medium' },
@@ -32,6 +34,7 @@ type DrawingToolbarProps = {
   onClear: () => void;
 };
 
+/** Toolbar below the drawing canvas; clearing asks for confirmation via ConfirmSheet. */
 export function DrawingToolbar({
   color,
   width,
@@ -61,7 +64,7 @@ export function DrawingToolbar({
                   styles.swatch,
                   { backgroundColor: item.value },
                   selected && styles.swatchSelected,
-                  item.name === 'white' && styles.whiteSwatch,
+                  item.name === 'white' && styles.whiteSwatch, // White swatch needs an outline against the light surface.
                   pressed && styles.pressed,
                 ]}
               >
@@ -94,7 +97,13 @@ export function DrawingToolbar({
                   pressed && styles.pressed,
                 ]}
               >
-                <View style={[styles.widthMark, { height: 2 + item.value * 500 }]} />
+                <View
+                  style={[
+                    styles.widthMark,
+                    // 500 turns normalized fractions (0.006..0.024) into visible bar heights in dp.
+                    { height: 2 + item.value * 500 }
+                  ]}
+                />
                 <Text style={[styles.widthLabel, selected && styles.selectedText]}>
                   {td(`record.drawing.width.${item.name}`)}
                 </Text>

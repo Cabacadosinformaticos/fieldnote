@@ -1,3 +1,4 @@
+// Canonical JSON serialization for entry SHA-256 hashing, plus retry backoff and upload timeout helpers.
 import type { EntryPayload, OutboxEntry } from './types';
 
 const MIN_RETRY_DELAY_MS = 5_000;
@@ -8,6 +9,7 @@ const UPLOAD_BYTES_PER_MS = 100; // 100 kB/s budget before capping at 10 minutes
 
 type JsonObject = Record<string, unknown>;
 
+// Recursively normalizes JSON values: sorts object keys, omits undefined fields, turns undefined array items into null.
 function normalize(value: unknown): unknown {
   if (value === null || value === undefined) {
     return null;
@@ -57,10 +59,12 @@ export function contentDocument(payload: EntryPayload, mediaSha256: string[]): J
   };
 }
 
+/** Serializes an entry's content document into the canonical JSON string hashed for dedup. */
 export function canonicalContent(payload: EntryPayload, mediaSha256: string[]): string {
   return stableStringify(contentDocument(payload, mediaSha256));
 }
 
+/** Exponential-ish retry backoff schedule capped at 1 hour (5s, 15s, 1m, 5m, 15m, 1h). */
 export function backoffMs(attempts: number): number {
   const steps = [5_000, 15_000, 60_000, 300_000, 900_000, 3_600_000];
   const index = Math.min(Math.max(attempts - 1, 0), steps.length - 1);

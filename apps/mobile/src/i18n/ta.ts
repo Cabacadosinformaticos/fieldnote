@@ -1,7 +1,9 @@
+// Translator helper for account and volunteer-pool strings.
 import { account, type AccountKey } from '@/i18n/account';
 
 export type { AccountKey };
 
+/** Looks up an account/pool translation key and substitutes `{name}` placeholders. */
 export function ta(
   key: AccountKey,
   values?: Record<string, string | number>,

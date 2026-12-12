@@ -1,3 +1,4 @@
+// Stroke geometry utilities: Douglas-Peucker simplification, SVG path conversion, and stroke caps.
 export type DrawingPoint = { x: number; y: number };
 
 export type Stroke = {
@@ -6,15 +7,18 @@ export type Stroke = {
   points: DrawingPoint[];
 };
 
+// Hard caps keep SVG rendering responsive and bound serialized entry size.
 export const MAX_STROKES = 300;
 export const MAX_POINTS = 15_000;
 
+// Squared Euclidean distance avoids sqrt in the simplification loop.
 function squaredDistance(left: DrawingPoint, right: DrawingPoint): number {
   const dx = left.x - right.x;
   const dy = left.y - right.y;
   return dx * dx + dy * dy;
 }
 
+// Squared distance from `point` to the finite segment [start, end] via clamped projection.
 function squaredDistanceFromSegment(
   point: DrawingPoint,
   start: DrawingPoint,
@@ -40,6 +44,10 @@ function squaredDistanceFromSegment(
   });
 }
 
+/**
+ * Iterative Ramer-Douglas-Peucker simplification for a polyline in normalized coordinates.
+ * Uses an explicit index-pair stack instead of recursion so long strokes never overflow the stack.
+ */
 export function simplify(
   points: readonly DrawingPoint[],
   tolerance: number,
@@ -51,7 +59,7 @@ export function simplify(
   const keep = new Uint8Array(points.length);
   keep[0] = 1;
   keep[points.length - 1] = 1;
-  const pending: [number, number][] = [[0, points.length - 1]];
+  const pending: [number, number][] = [[0, points.length - 1]]; // Explicit stack so long strokes don't blow recursion depth.
   const threshold = tolerance * tolerance;
 
   while (pending.length > 0) {
@@ -89,6 +97,10 @@ export function simplify(
   return points.filter((_, index) => keep[index] === 1).map((point) => ({ ...point }));
 }
 
+/**
+ * Converts a normalized [0, 1] stroke into an SVG path string at the given pixel dimensions.
+ * Single-point taps emit a 1 px horizontal segment so SVG renders a visible dot with round caps.
+ */
 export function strokeToPath(
   stroke: Stroke,
   width: number,
@@ -114,18 +126,22 @@ export function strokeToPath(
   return coordinates.join(' ');
 }
 
+// Appends a deep copy of `stroke` so later mutations cannot alter saved history.
 export function push(strokes: readonly Stroke[], stroke: Stroke): Stroke[] {
   return [...strokes, { ...stroke, points: stroke.points.map((point) => ({ ...point })) }];
 }
 
+// Drops the most recent stroke.
 export function undo(strokes: readonly Stroke[]): Stroke[] {
   return strokes.slice(0, -1);
 }
 
+// Returns an empty canvas; parameter kept to match the undo signature.
 export function clear(_strokes: readonly Stroke[]): Stroke[] {
   return [];
 }
 
+// Enforces both the stroke count ceiling and the total point budget across all strokes.
 export function canAddPoint(strokes: readonly Stroke[]): boolean {
   if (strokes.length >= MAX_STROKES) {
     return false;
