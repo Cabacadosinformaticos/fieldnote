@@ -67,6 +67,7 @@ def request_reset(session: Session, email: str) -> None:
         details={"email": user.email},
     )
     try:
+        # Mail goes out before commit so a transport outage rolls back the token and preserves the hourly quota.
         mail.send_password_reset(user.email, raw)
     except mail.MailUnavailable:
         # The answer stays the same: a different one would reveal that the account exists.
@@ -77,6 +78,7 @@ def request_reset(session: Session, email: str) -> None:
 
 
 def _lock_token(session: Session, raw: str) -> PasswordResetToken | None:
+    """Lock the token row to serialize concurrent submit attempts on the same link."""
     digest = tokens.hash_token(raw)
     return session.scalar(
         select(PasswordResetToken).where(PasswordResetToken.token_hash == digest).with_for_update()
@@ -107,6 +109,7 @@ def confirm_reset(session: Session, raw_token: str, new_password: str) -> uuid.U
         )
         .values(used_at=now)
     )
+    # Kill every active refresh token so any previously signed-in device loses access.
     session.execute(
         update(RefreshToken)
         .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))

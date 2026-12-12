@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 
 class PushSettings(BaseSettings):
+    """Expo push configuration; disabled by default so local dev and tests make no network calls."""
+
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
     push_enabled: bool = False
@@ -26,6 +28,7 @@ PushSender = Callable[[str, dict[str, str], bytes, float], tuple[int, bytes]]
 def _send(
     url: str, headers: dict[str, str], body: bytes, timeout: float
 ) -> tuple[int, bytes]:
+    """Default HTTP POST transport; tests inject a stub via the ``send`` parameter."""
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.status, response.read()
@@ -65,6 +68,7 @@ def _send_notice(
         if not 200 <= status < 300:
             logger.warning("%s returned HTTP %s", log_label, status)
     except Exception:
+        # Best-effort only: the DB/outbox state is already committed, so log and move on.
         logger.warning("%s failed", log_label, exc_info=True)
 
 
@@ -73,6 +77,7 @@ def notify_participation_decided(
     study_id: str,
     send: PushSender | None = None,
 ) -> None:
+    """Send a neutral push telling the phone a pending study entry was decided."""
     _send_notice(
         push_token,
         body="Há novidades sobre a sua entrada num estudo.",

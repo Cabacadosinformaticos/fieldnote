@@ -49,6 +49,7 @@ NOT_A_MEMBER = "You do not have access to this study."
 
 
 def get_study(session: Session, study_id: uuid.UUID) -> Study:
+    """Fetch a study by ID or raise 404."""
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", STUDY_NOT_FOUND)
@@ -56,6 +57,7 @@ def get_study(session: Session, study_id: uuid.UUID) -> Study:
 
 
 def ensure_writable(study: Study) -> None:
+    """Guard mutations that are forbidden once a study is closed."""
     if study.status == StudyStatus.CLOSED:
         raise ApiError(409, "study_closed", STUDY_CLOSED)
 
@@ -86,6 +88,7 @@ def _adherence(counter: Counter) -> dict[str, object]:
 
 
 def _today_in(timezone_name: str, now: datetime) -> date:
+    # Fall back to UTC if a stored timezone string is ever invalid.
     try:
         timezone = ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError:
@@ -117,6 +120,7 @@ def _adherence_counts(
     ).all():
         study_counts[study_id][status] += count
 
+    # Studies can live in different timezones, so filter today's prompts by each study's local date.
     today_counts: dict[uuid.UUID, Counter] = defaultdict(Counter)
     for study_id, plan_date, status, count in session.execute(
         select(Participant.study_id, Prompt.plan_date, Prompt.status, func.count())
@@ -148,6 +152,7 @@ def list_studies(session: Session, user: UserAccount) -> list[StudyListRow]:
         .group_by(Participant.study_id)
         .subquery()
     )
+    # Active participants only (entries above keep withdrawn/removed participants' visible data).
     participant_totals = (
         select(Participant.study_id, func.count(Participant.id).label("participant_count"))
         .where(Participant.status == ParticipantStatus.ACTIVE)
@@ -177,6 +182,7 @@ def list_studies(session: Session, user: UserAccount) -> list[StudyListRow]:
         StudyListRow(
             study=study,
             my_role=(
+                # Admins see every study and act with PI permissions across the dashboard.
                 StudyRole.PRINCIPAL_INVESTIGATOR
                 if user.role == UserRole.ADMIN
                 else role
@@ -209,6 +215,7 @@ def _resolve_collaborators(session: Session, emails: list[str]) -> list[UserAcco
 
 
 def create_study(session: Session, user: UserAccount, payload: StudyCreate) -> Study:
+    """Create a draft study with a fresh per-study device salt and add its initial team."""
     collaborators = _resolve_collaborators(session, payload.collaborators)
     study = Study(
         title=payload.title,
@@ -221,6 +228,7 @@ def create_study(session: Session, user: UserAccount, payload: StudyCreate) -> S
         max_prompts_per_slot=payload.max_prompts_per_slot,
         schedule_style=payload.schedule_style,
         today_free_entry_display=payload.today_free_entry_display or TodayFreeEntryDisplay.BOTH,
+        # Random 32-byte salt isolates device hashes between studies (FR-105).
         device_salt=secrets.token_bytes(32),
         consent_text=payload.consent_text,
     )
@@ -234,6 +242,7 @@ def create_study(session: Session, user: UserAccount, payload: StudyCreate) -> S
         )
     )
     for collaborator in collaborators:
+        # se o criador também vier na lista de colaboradores, saltamos para não duplicar
         if collaborator.id == user.id:
             continue
         session.add(StudyMember(study_id=study.id, user_id=collaborator.id, role=StudyRole.MEMBER))
@@ -262,9 +271,11 @@ def create_study(session: Session, user: UserAccount, payload: StudyCreate) -> S
 def update_study(
     session: Session, user: UserAccount, study_id: uuid.UUID, payload: StudyUpdate
 ) -> Study:
+    """Apply partial edits to a study, re-running full cross-field validation and consent versioning."""
     study = get_study(session, study_id)
     ensure_writable(study)
 
+    # Merging onto current fields and feeding it back to StudyCreate saves duplicating all the cross-field checks.
     merged = {
         "title": study.title,
         "description": study.description,
@@ -333,6 +344,7 @@ def _missing_start_requirements(session: Session, study: Study, now: datetime) -
 
 
 def start_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Study:
+    """Move a draft study to RUNNING once activity, consent text and valid dates are present."""
     study = get_study(session, study_id)
     if study.status != StudyStatus.DRAFT:
         raise ApiError(409, "invalid_status_transition", "Only a draft study can start.")
@@ -350,6 +362,7 @@ def start_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Stu
 
 
 def close_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Study:
+    """Close a running study permanently (one-way transition)."""
     study = get_study(session, study_id)
     if study.status != StudyStatus.RUNNING:
         raise ApiError(409, "invalid_status_transition", "Only a running study can be closed.")
@@ -360,6 +373,7 @@ def close_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Stu
 
 
 def list_members(session: Session, study_id: uuid.UUID) -> list[tuple[StudyMember, UserAccount]]:
+    """List study team members ordered by email."""
     statement = (
         select(StudyMember, UserAccount)
         .join(UserAccount, UserAccount.id == StudyMember.user_id)
@@ -384,6 +398,7 @@ def _principal_count(session: Session, study_id: uuid.UUID) -> int:
 def add_member(
     session: Session, actor: UserAccount, study_id: uuid.UUID, email: str, role: StudyRole
 ) -> tuple[StudyMember, UserAccount]:
+    """Add an existing researcher account to the study team."""
     study = get_study(session, study_id)
     ensure_writable(study)
 
@@ -419,9 +434,11 @@ def _get_member(session: Session, study_id: uuid.UUID, user_id: uuid.UUID) -> St
 def change_member_role(
     session: Session, actor: UserAccount, study_id: uuid.UUID, user_id: uuid.UUID, role: StudyRole
 ) -> StudyMember:
+    """Update a study member's role while ensuring at least one PI remains."""
     study = get_study(session, study_id)
     ensure_writable(study)
     # Lock every member row for this study so concurrent changes cannot both pass the PI check.
+    # order_by(user_id) keeps lock acquisition deterministic; populate_existing refreshes cached ORM state.
     members = list(
         session.scalars(
             select(StudyMember)
@@ -462,6 +479,7 @@ def change_member_role(
 def remove_member(
     session: Session, actor: UserAccount, study_id: uuid.UUID, user_id: uuid.UUID
 ) -> None:
+    """Remove a researcher from the study team unless they are the last PI."""
     study = get_study(session, study_id)
     ensure_writable(study)
     # Lock the study's member rows before counting PIs (FOR UPDATE cannot wrap COUNT(*)).
@@ -498,6 +516,7 @@ def remove_member(
 
 
 def list_questions(session: Session, study_id: uuid.UUID) -> list[StudyQuestion]:
+    """List onboarding questions for a study in display order."""
     statement = (
         select(StudyQuestion)
         .where(StudyQuestion.study_id == study_id)
@@ -516,6 +535,7 @@ def _get_question(session: Session, study_id: uuid.UUID, question_id: uuid.UUID)
 def create_question(
     session: Session, actor: UserAccount, study_id: uuid.UUID, payload: StudyQuestionCreate
 ) -> StudyQuestion:
+    """Append a new onboarding question at the end of the study's list."""
     study = get_study(session, study_id)
     ensure_writable(study)
     last = session.scalar(
@@ -548,6 +568,7 @@ def update_question(
     question_id: uuid.UUID,
     payload: StudyQuestionUpdate,
 ) -> StudyQuestion:
+    """Edit an onboarding question, revalidating text and options together when kind changes."""
     study = get_study(session, study_id)
     ensure_writable(study)
     question = _get_question(session, study_id, question_id)
@@ -578,6 +599,7 @@ def update_question(
 def delete_question(
     session: Session, actor: UserAccount, study_id: uuid.UUID, question_id: uuid.UUID
 ) -> None:
+    """Delete an onboarding question (existing StudyAnswer rows keep their text snapshot)."""
     study = get_study(session, study_id)
     ensure_writable(study)
     question = _get_question(session, study_id, question_id)
@@ -595,6 +617,7 @@ def delete_question(
 def reorder_questions(
     session: Session, actor: UserAccount, study_id: uuid.UUID, question_ids: list[uuid.UUID]
 ) -> list[StudyQuestion]:
+    """Renumber all onboarding questions 1..N; requires an exact permutation of existing IDs."""
     study = get_study(session, study_id)
     ensure_writable(study)
     questions = list_questions(session, study_id)
@@ -621,6 +644,7 @@ def reorder_questions(
 
 
 def consent_summary(session: Session, study_id: uuid.UUID) -> dict[str, object]:
+    """Count distinct active participants who accepted the study's current consent version."""
     study = get_study(session, study_id)
     version = consent_version_label(study)
     accepted = session.scalar(
@@ -636,11 +660,13 @@ def consent_summary(session: Session, study_id: uuid.UUID) -> dict[str, object]:
 
 
 def list_tags(session: Session, study_id: uuid.UUID) -> list[Tag]:
+    """List study tags alphabetically."""
     statement = select(Tag).where(Tag.study_id == study_id).order_by(Tag.name, Tag.id)
     return list(session.scalars(statement).all())
 
 
 def create_tag(session: Session, actor: UserAccount, study_id: uuid.UUID, name: str) -> Tag:
+    """Create a tag on a study (allowed even on closed studies for post-hoc coding)."""
     get_study(session, study_id)
     tag = Tag(study_id=study_id, name=name)
     session.add(tag)
@@ -659,6 +685,7 @@ def create_tag(session: Session, actor: UserAccount, study_id: uuid.UUID, name: 
 def delete_tag(
     session: Session, actor: UserAccount, study_id: uuid.UUID, tag_id: uuid.UUID
 ) -> None:
+    """Delete a tag scoped to the given study."""
     tag = session.get(Tag, tag_id)
     if tag is None or tag.study_id != study_id:
         raise ApiError(404, "tag_not_found", "The tag does not exist.")

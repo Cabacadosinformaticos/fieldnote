@@ -110,6 +110,7 @@ class PreparedAnswer:
 
 
 def _invalid_code() -> ApiError:
+    # Collapse every missing, inactive, expired or full code into one 404 to prevent code enumeration.
     return ApiError(404, "invalid_code", GENERIC_CODE_MESSAGE)
 
 
@@ -137,6 +138,7 @@ def invite_attempt_ip_hash(client_ip: str) -> str:
 
 
 def _check_invite_rate_limit(session: Session, client_ip: str | None, now: datetime) -> None:
+    """Reject IPs that hit too many bad invite codes within the sliding window."""
     if client_ip is None:
         return
     ip_hash = invite_attempt_ip_hash(client_ip)
@@ -171,10 +173,12 @@ def _record_failed_invite_attempt(
 
 
 def _aware(value: datetime) -> datetime:
+    # SQLite in unit tests returns naive datetimes; tag them as UTC before comparing.
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
 def study_timezone(study: Study) -> ZoneInfo:
+    """Resolve the study's IANA timezone, falling back to UTC if invalid."""
     try:
         return ZoneInfo(study.timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -191,6 +195,7 @@ def compute_device_hash(study: Study, android_id: str | None) -> str | None:
 
 
 def _find_code(session: Session, canonical: str) -> InviteCode | None:
+    """Look up a personal (hashed) or study (plaintext) invite code and verify in constant time."""
     if codes.is_personal_code(canonical):
         digest = codes.hash_code(canonical)
         row = session.scalar(
@@ -215,6 +220,7 @@ def _find_code(session: Session, canonical: str) -> InviteCode | None:
 
 
 def _load_code(session: Session, raw: str) -> tuple[InviteCode, Study]:
+    """Normalise an invite code string and load both its row and parent study."""
     canonical = codes.normalize_code(raw)
     if canonical is None:
         raise _invalid_code()
@@ -274,6 +280,7 @@ def _check_code_available(
 
 
 def _match_device(session: Session, study_id: uuid.UUID, digest: str | None) -> Participant | None:
+    """Find an existing participant in this study by HMAC device hash."""
     if digest is None:
         return None
     participant = session.scalar(
@@ -289,6 +296,7 @@ def _match_device(session: Session, study_id: uuid.UUID, digest: str | None) -> 
 def _match_account(
     session: Session, study_id: uuid.UUID, account: ParticipantAccount | None
 ) -> Participant | None:
+    """Find an existing participant linked to the authenticated participant account."""
     if account is None:
         return None
     return session.scalar(
@@ -316,6 +324,7 @@ def _match_existing(
 
 def _next_alias(session: Session, study_id: uuid.UUID) -> str:
     """Aliases share the ``P-01`` form used when the team approves an entry."""
+    # Fills the first unused P-NN gap among current rows (unlike participants.py which also checks AuditLog).
     aliases = {
         alias
         for alias in session.scalars(
@@ -396,6 +405,7 @@ def _prepare_answers(
 def _store_answers(
     session: Session, participant: Participant, prepared: list[PreparedAnswer], now: datetime
 ) -> None:
+    """Upsert onboarding answers, snapshotting question text and kind at answer time."""
     for item in prepared:
         existing = session.scalar(
             select(StudyAnswer).where(
@@ -428,6 +438,7 @@ def _add_consent(
     presented_version: str,
     now: datetime,
 ) -> None:
+    """Verify the presented consent version is current and record an immutable consent snapshot."""
     version = check_consent_version(study, presented_version)
     session.add(
         Consent(
@@ -440,6 +451,7 @@ def _add_consent(
 
 
 def _rotate_token(participant: Participant) -> str:
+    """Issue a fresh device bearer token and overwrite the stored hash."""
     raw = codes.generate_device_token()
     participant.device_token_hash = codes.hash_device_token(raw)
     return raw
@@ -489,6 +501,7 @@ def _resume_participation(
         return Acceptance("returned", raw, participant)
 
     if participant.status == ParticipantStatus.PENDING_APPROVAL:
+        # Two taps in the app shouldn't rotate a valid token out from under itself.
         raw = None if _token_matches(participant, presented_token) else _rotate_token(participant)
         session.commit()
         return Acceptance("waiting_approval", raw, participant)
@@ -506,11 +519,13 @@ def lookup_invitation(
     account: ParticipantAccount | None = None,
     client_ip: str | None = None,
 ) -> InvitationLookup:
+    """Read-only invite code preview; only enforces expiry/limits if the caller is a newcomer."""
     now = datetime.now(UTC)
     _check_invite_rate_limit(session, client_ip, now)
     try:
         code, study = _load_code(session, raw_code)
         digest = compute_device_hash(study, android_id)
+        # Yes, checking active before matching and limits after looks redundant, it's for FR-90.
         _check_code_available(session, code, study, now, check_limits=False)
         existing = _match_existing(session, study.id, digest, account)
         if existing is None:
@@ -570,6 +585,7 @@ def _accept_invitation(
     if preliminary is None:
         raise _invalid_code()
 
+    # atenção à ordem dos locks: Study primeiro, InviteCode depois, para não dar deadlock
     # Locking the study serialises entries and keeps the study code counter exact. The code row
     # is locked after it, so parallel accepts cannot pass the limit.
     study = session.scalar(select(Study).where(Study.id == preliminary.study_id).with_for_update())
@@ -691,6 +707,7 @@ def accept_invitation(
     account: ParticipantAccount | None = None,
     client_ip: str | None = None,
 ) -> Acceptance:
+    """Join or resume a study with an invite code, enforcing IP rate limits on bad codes."""
     now = datetime.now(UTC)
     _check_invite_rate_limit(session, client_ip, now)
     try:
@@ -754,6 +771,7 @@ def set_availability(
     any_time: bool,
     intervals: list[tuple[time, time, list[int]]],
 ) -> list[Availability]:
+    """Replace the participant's weekly availability windows (or switch to any-time)."""
     _ensure_status(participant, _AVAILABILITY_STATUSES)
     participant.availability_any_time = any_time
     session.execute(delete(Availability).where(Availability.participant_id == participant.id))
@@ -783,13 +801,16 @@ def list_availability(session: Session, participant: Participant) -> list[Availa
 
 
 def register_push_token(session: Session, participant: Participant, push_token: str | None) -> None:
+    """Store or clear the participant's Expo push token."""
     _ensure_status(participant, _PUSH_STATUSES)
+    # If the phone sends a blank token we clear it instead of storing "".
     token = push_token.strip() if push_token else None
     participant.push_token = token or None
     session.commit()
 
 
 def leave_study(session: Session, participant: Participant) -> Participant:
+    """Withdraw an active participant and remove any future planned prompts."""
     _ensure_status(participant, frozenset({ParticipantStatus.ACTIVE}))
     participant.status = ParticipantStatus.WITHDRAWN
     participant.left_at = datetime.now(UTC)
@@ -804,6 +825,7 @@ def leave_study(session: Session, participant: Participant) -> Participant:
 
 
 def return_to_study(session: Session, participant: Participant) -> Participant:
+    """Reactivate a withdrawn participant (never allowed if removed or erasure is pending)."""
     if participant.status == ParticipantStatus.REMOVED:
         raise ApiError(
             409,
@@ -824,6 +846,7 @@ def return_to_study(session: Session, participant: Participant) -> Participant:
 
 
 def request_erasure(session: Session, participant: Participant, confirmation: str) -> Participant:
+    """Schedule participant data erasure after the 7-day cooling-off period."""
     if participant.status == ParticipantStatus.ERASURE_SCHEDULED:
         raise ApiError(409, "erasure_already_scheduled", "An erasure is already scheduled.")
     if participant.status == ParticipantStatus.DECLINED:
@@ -838,6 +861,7 @@ def request_erasure(session: Session, participant: Participant, confirmation: st
         )
     now = datetime.now(UTC)
     due = now + ERASURE_DELAY
+    # Remember previous status so cancel_erasure can restore ACTIVE vs WITHDRAWN.
     participant.status_before_erasure = participant.status
     participant.status = ParticipantStatus.ERASURE_SCHEDULED
     participant.erasure_requested_at = now
@@ -861,6 +885,7 @@ def request_erasure(session: Session, participant: Participant, confirmation: st
 
 
 def cancel_erasure(session: Session, participant: Participant) -> Participant:
+    """Abort a scheduled erasure and restore the participant's prior status."""
     if participant.status != ParticipantStatus.ERASURE_SCHEDULED:
         raise ApiError(409, "no_erasure_scheduled", "No erasure is scheduled.")
     participant.status = participant.status_before_erasure or ParticipantStatus.ACTIVE
@@ -927,6 +952,7 @@ def report_prompt_events(
 
 
 def open_prompts(session: Session, participant: Participant) -> tuple[date, list[OpenPrompt]]:
+    """Return today's sent (unanswered, unexpired) prompts for the participant's Today tab."""
     study = get_study(session, participant)
     zone = study_timezone(study)
     today = datetime.now(zone).date()
@@ -1026,6 +1052,7 @@ def free_entry_activities(session: Session, participant: Participant) -> list[Fr
 
 
 def study_card(session: Session, study: Study) -> dict[str, object]:
+    """Assemble the public study summary card shown before a participant joins."""
     team = [
         {"name": name, "email": email}
         for name, email in session.execute(

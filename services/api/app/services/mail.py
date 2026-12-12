@@ -27,6 +27,8 @@ ACCOUNT_LINK_BODY = (
 
 
 class MailSettings(BaseSettings):
+    """SMTP configuration loaded from FIELDNOTE_* env vars (defaults to local Mailpit)."""
+
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
     smtp_host: str = "127.0.0.1"
@@ -46,6 +48,7 @@ class MailUnavailable(RuntimeError):
 
 
 def _send(to: str, subject: str, body: str) -> None:
+    """Deliver one plain-text email, raising MailUnavailable on any transport error."""
     message = EmailMessage()
     message["From"] = settings.smtp_from
     message["To"] = to
@@ -61,19 +64,23 @@ def _send(to: str, subject: str, body: str) -> None:
                 smtp.login(settings.smtp_username, settings.smtp_password or "")
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException) as exc:
+        # Collapse network and SMTP protocol failures so callers can decide whether to mask them.
         raise MailUnavailable("The mail server is unavailable.") from exc
 
 
 def send_email_code(to: str, code: str) -> None:
+    """Send a 10-minute verification code for researcher login."""
     _send(to, SUBJECT, BODY.format(code=code))
 
 
 def password_reset_link(token: str) -> str:
+    """Build the dashboard recovery URL with the token kept in the # fragment."""
     base = app_settings.dashboard_base_url.rstrip("/")
     return f"{base}/recuperar#token={token}"
 
 
 def send_password_reset(to: str, token: str) -> None:
+    """Send a 1-hour password recovery link."""
     _send(
         to,
         PASSWORD_RESET_SUBJECT,
@@ -82,6 +89,7 @@ def send_password_reset(to: str, token: str) -> None:
 
 
 def send_account_link(to: str, token: str) -> None:
+    """Send the initial account-setup link for a newly created researcher."""
     _send(
         to,
         ACCOUNT_LINK_SUBJECT,

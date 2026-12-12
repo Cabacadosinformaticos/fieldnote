@@ -36,33 +36,40 @@ class StorageDeleteError(RuntimeError):
 
 
 def public_endpoint() -> str:
+    """Base S3 gateway URL reachable from the mobile app."""
     return settings.media_public_endpoint.rstrip("/")
 
 
 def dashboard_endpoint() -> str:
+    """Base S3 gateway URL reachable from the researcher dashboard."""
     return settings.media_dashboard_endpoint.rstrip("/")
 
 
 def upload_object_key(
     participant_id: uuid.UUID, entry_id: uuid.UUID, media_object_id: uuid.UUID
 ) -> str:
+    """Object key under entries/<participant>/<entry>/<media> so erasure can purge by prefix."""
     return f"{OBJECT_KEY_PREFIX}/{participant_id}/{entry_id}/{media_object_id}"
 
 
 def upload_object_prefix(participant_id: uuid.UUID, entry_id: uuid.UUID) -> str:
+    """Key prefix used to verify an entry media upload belongs to that participant and entry."""
     return f"{OBJECT_KEY_PREFIX}/{participant_id}/{entry_id}/"
 
 
 def field_note_object_key(owner_id: uuid.UUID, note_id: uuid.UUID, media_id: uuid.UUID) -> str:
+    """Object key for researcher field-note attachments, kept separate from entry uploads."""
     return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/{media_id}"
 
 
 def field_note_object_prefix(owner_id: uuid.UUID, note_id: uuid.UUID) -> str:
+    """Key prefix used to enforce field-note ownership on uploaded media."""
     return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/"
 
 
 @lru_cache(maxsize=4)
 def _client(endpoint: str) -> BaseClient:
+    # Cache one boto3 client per endpoint (internal, public, dashboard); Garage requires path-style addressing.
     return boto3.client(
         "s3",
         endpoint_url=endpoint,

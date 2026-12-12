@@ -19,10 +19,12 @@ from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 
 
 def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[str, object]:
+    """Assemble participants' availability, planned prompts and latest scheduler run for one date."""
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
 
+    # ISO weekday (1=Monday .. 7=Sunday) matches Availability.weekdays stored on each interval.
     weekday = plan_date.isoweekday()
     participants = list(
         session.scalars(
@@ -36,6 +38,7 @@ def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[s
     )
     participant_ids = [participant.id for participant in participants]
 
+    # Only return intervals that cover this weekday; any_time participants have none here.
     intervals: dict[uuid.UUID, list[dict[str, object]]] = {
         participant.id: [] for participant in participants
     }
@@ -86,6 +89,7 @@ def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[s
 
     # The scheduler can write several rows for the same day (the day plan and its replans). The
     # row that planned the most prompts is the day plan; the others only add or move prompts.
+    # Picking by max(planned) is a slight heuristic, but replans only touch a handful of slots so the main run wins.
     run_row = session.scalars(
         select(PlanRun)
         .where(PlanRun.study_id == study_id, PlanRun.plan_date == plan_date)

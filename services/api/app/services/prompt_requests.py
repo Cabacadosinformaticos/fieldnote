@@ -1,4 +1,8 @@
-"""Business logic for immediate researcher-triggered prompt requests."""
+"""Business logic for immediate researcher-triggered prompt requests.
+
+The API only enqueues pending PromptRequest rows here; the scheduler picks them up on its next
+tick and creates the actual occurrence 1000+ prompts.
+"""
 
 import uuid
 from datetime import UTC, datetime
@@ -21,6 +25,7 @@ def _to_out(
     scheduled_at: datetime | None = None,
     sent_at: datetime | None = None,
 ) -> PromptRequestOut:
+    """Serialize one PromptRequest together with linked prompt timestamps when already scheduled."""
     return PromptRequestOut(
         id=request.id,
         study_id=request.study_id,
@@ -44,6 +49,7 @@ def create_prompt_requests(
     study_id: uuid.UUID,
     payload: PromptRequestCreate,
 ) -> list[PromptRequestOut]:
+    """Queue immediate prompt requests for active participants in a running study."""
     study = get_study(session, study_id)
     if study.status != StudyStatus.RUNNING:
         raise ApiError(
@@ -60,6 +66,7 @@ def create_prompt_requests(
             "The activity does not belong to this study.",
         )
 
+    # Check every target participant up front so we fail the whole batch cleanly on any invalid id.
     participants = list(
         session.scalars(
             select(Participant).where(Participant.id.in_(payload.participant_ids))
@@ -81,6 +88,7 @@ def create_prompt_requests(
                 "All participants must be active.",
             )
 
+    # Reject duplicates while a request is still pending so double-clicks cannot stack prompts.
     existing_pending = session.scalar(
         select(PromptRequest.id)
         .where(
@@ -139,7 +147,9 @@ def list_prompt_requests(
     activity_id: uuid.UUID | None = None,
     limit: int = 100,
 ) -> list[PromptRequestOut]:
+    """List recent prompt requests for a study, optionally filtered by activity."""
     get_study(session, study_id)
+    # Left-join Prompt because pending or rejected requests do not have a generated prompt row yet.
     statement = (
         select(PromptRequest, Participant.alias, Prompt.scheduled_at, Prompt.sent_at)
         .outerjoin(Participant, Participant.id == PromptRequest.participant_id)

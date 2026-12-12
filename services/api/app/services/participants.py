@@ -43,6 +43,7 @@ _ALIAS_AUDIT_ACTIONS = ("participant_added", "participant_approved", "participan
 def get_participant(
     session: Session, study_id: uuid.UUID, participant_id: uuid.UUID
 ) -> Participant:
+    """Fetch one participant scoped to the given study or raise 404."""
     participant = session.get(Participant, participant_id)
     if participant is None or participant.study_id != study_id:
         raise ApiError(
@@ -52,6 +53,7 @@ def get_participant(
 
 
 def list_participants(session: Session, study_id: uuid.UUID) -> list[Participant]:
+    """List study participants ordered by entry time (unactivated invites last), then alias."""
     return list(
         session.scalars(
             select(Participant)
@@ -84,6 +86,7 @@ def participant_metadata(
     ids = [participant.id for participant in participants]
     consented: dict[uuid.UUID, datetime] = {}
     consent_versions: dict[uuid.UUID, str] = {}
+    # Ordered ascending so the loop overwrites earlier rows and keeps each participant's latest consent.
     for participant_id, accepted_at, version in session.execute(
         select(Consent.participant_id, Consent.accepted_at, Consent.version)
         .where(Consent.participant_id.in_(ids))
@@ -129,6 +132,7 @@ def participant_metadata(
 
 
 def _study_today(study: Study) -> date:
+    # Fall back to UTC if the stored timezone is invalid rather than breaking the participant table.
     try:
         zone = ZoneInfo(study.timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -144,6 +148,7 @@ def recent_study_days(study: Study, today: date) -> list[date]:
     if study.ends_on is not None and last > study.ends_on:
         last = study.ends_on
     days: list[date] = []
+    # Walk 3..0 days back from the clamped end date so the list comes out oldest-to-newest.
     for offset in range(3, -1, -1):
         day = last - timedelta(days=offset)
         if study.starts_on is not None and day < study.starts_on:
@@ -250,6 +255,7 @@ def entry_routes(session: Session, participants: list[Participant]) -> dict[uuid
 
 
 def _new_personal_code(session: Session) -> str:
+    """Generate a unique personal invite code, checking collisions via its stored hash."""
     for _ in range(20):
         raw = codes.generate_personal_code()
         if (
@@ -272,6 +278,7 @@ def issue_personal_code(
             "participant_not_invitable",
             "A personal invite code can only be issued to an active or withdrawn participant.",
         )
+    # Only one active personal invite can sit open per participant; caller commits.
     session.execute(
         sa_delete(InviteCode).where(
             InviteCode.kind == InviteCodeKind.PERSONAL,
@@ -312,6 +319,7 @@ def add_participant(
     name: str | None,
     email: str | None,
 ) -> tuple[Participant, InviteCode, str]:
+    """Create a participant manually, optionally storing PII and issuing a personal invite code."""
     # Serialise creations with approvals on the same study so auto-assigned P-NN aliases never race.
     session.execute(select(Study.id).where(Study.id == study_id).with_for_update())
     if alias is None:
@@ -328,6 +336,7 @@ def add_participant(
     session.add(participant)
     session.flush()
 
+    # Keep the identity table empty unless the researcher explicitly supplied a name or email.
     name = name.strip() if name and name.strip() else None
     email = email.strip() if email and email.strip() else None
     if name is not None or email is not None:
@@ -348,6 +357,7 @@ def add_participant(
 def remove_participant(
     session: Session, participant: Participant, actor: UserAccount
 ) -> Participant:
+    """Remove an active or withdrawn participant and drop their unsent planned prompts."""
     # A pending entry has not been admitted yet; declining it frees the invite code slot too.
     if participant.status == ParticipantStatus.PENDING_APPROVAL:
         raise ApiError(
@@ -384,6 +394,7 @@ def remove_participant(
 def read_identity(
     session: Session, participant: Participant, actor: UserAccount
 ) -> ParticipantIdentity | None:
+    """Read optional participant PII and commit an audit trail entry for the access."""
     identity = session.get(ParticipantIdentity, participant.id)
     record(
         session,
@@ -399,6 +410,7 @@ def read_identity(
 def list_waiting(
     session: Session, study_id: uuid.UUID
 ) -> list[tuple[int, Participant, InviteCode | None]]:
+    """Return pending participants in FIFO entry order with a 1-based queue number."""
     rows = session.execute(
         select(Participant, InviteCode)
         .outerjoin(InviteCode, Participant.admitted_by_code_id == InviteCode.id)
@@ -414,6 +426,7 @@ def list_waiting(
 def _next_alias(session: Session, study_id: uuid.UUID) -> str:
     # Include aliases from erased or earlier participants recorded in the audit log so a
     # pseudonym number is never reused after an erasure when the log still remembers it.
+    # Yes, querying AuditLog JSONB looks quirky, but it saves maintaining a per-study counter table.
     existing = {
         alias
         for alias in session.scalars(
@@ -451,6 +464,7 @@ def _next_alias(session: Session, study_id: uuid.UUID) -> str:
 def approve_participant(
     session: Session, participant: Participant, actor: UserAccount
 ) -> Participant:
+    """Admit a waiting participant, assign their P-NN alias and enqueue a decision push."""
     if participant.status != ParticipantStatus.PENDING_APPROVAL:
         raise ApiError(
             409, "participant_not_pending", "The participant is not waiting for approval."
@@ -480,18 +494,21 @@ def decline_participant(
     *,
     reason: str | None = None,
 ) -> Participant:
+    """Reject a waiting participant, wipe their onboarding data and free the study-code seat."""
     if participant.status != ParticipantStatus.PENDING_APPROVAL:
         raise ApiError(
             409, "participant_not_pending", "The participant is not waiting for approval."
         )
     participant.status = ParticipantStatus.DECLINED
     participant.push_token = None
+    # actor is None when declined automatically (e.g. cleanup/timeout); keep decided_by nullable.
     participant.decided_by = actor.id if actor is not None else None
     participant.decided_at = datetime.now(UTC)
     session.execute(sa_delete(Consent).where(Consent.participant_id == participant.id))
     session.execute(sa_delete(StudyAnswer).where(StudyAnswer.participant_id == participant.id))
     session.execute(sa_delete(Availability).where(Availability.participant_id == participant.id))
     if participant.admitted_by_code_id is not None:
+        # Clamp at 0 in case uses was reset or edited manually.
         session.execute(
             update(InviteCode)
             .where(InviteCode.id == participant.admitted_by_code_id)

@@ -1,4 +1,8 @@
-"""Counts and alerts for the study overview page."""
+"""Counts and alerts for the study overview page.
+
+Called by the study overview endpoint; aggregates prompts, entries, participants and researcher
+alerts in a small fixed number of grouped queries.
+"""
 
 import uuid
 from collections import Counter, defaultdict
@@ -42,6 +46,7 @@ _COUNTED_STATUSES = (
 
 
 def _timezone(name: str) -> ZoneInfo:
+    # Fall back to UTC if a bad IANA string ever slipped into the DB so the page still loads.
     try:
         return ZoneInfo(name)
     except ZoneInfoNotFoundError:
@@ -49,16 +54,19 @@ def _timezone(name: str) -> ZoneInfo:
 
 
 def _local_day_bounds(day: date, timezone: ZoneInfo) -> tuple[datetime, datetime]:
+    """UTC [start, end) bounds for one local calendar day, accounting for DST shifts."""
     start = datetime.combine(day, time.min, tzinfo=timezone).astimezone(UTC)
     end = (datetime.combine(day, time.min, tzinfo=timezone) + timedelta(days=1)).astimezone(UTC)
     return start, end
 
 
 def _adherence(statuses: Counter, shown: int, opened: int) -> dict[str, object]:
+    """Compute adherence from prompts that actually went out (matches studies.py)."""
     answered = statuses.get(PromptStatus.ANSWERED, 0)
     sent = statuses.get(PromptStatus.SENT, 0)
     expired = statuses.get(PromptStatus.EXPIRED, 0)
     planned = statuses.get(PromptStatus.PLANNED, 0)
+    # só conta o que já saiu; os planned ainda não entram na conta
     denominator = answered + sent + expired
     return {
         "answered": answered,
@@ -72,6 +80,7 @@ def _adherence(statuses: Counter, shown: int, opened: int) -> dict[str, object]:
 
 
 def _visible_entry_clause(study_id: uuid.UUID):
+    """Filter out pending, declined and erasure-scheduled participants from study metrics."""
     return (
         Participant.study_id == study_id,
         Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
@@ -79,6 +88,7 @@ def _visible_entry_clause(study_id: uuid.UUID):
 
 
 def _study_days(study: Study, today: date) -> list[date]:
+    """Local dates from starts_on up to today, capped at the last OVERVIEW_DAYS_LIMIT days."""
     if study.starts_on is None or study.starts_on > today:
         return []
     start = max(study.starts_on, today - timedelta(days=OVERVIEW_DAYS_LIMIT - 1))
@@ -86,6 +96,7 @@ def _study_days(study: Study, today: date) -> list[date]:
 
 
 def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
+    """Build the full overview payload (counts, daily series, recent entries and alerts)."""
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
@@ -101,6 +112,7 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     study_shown = 0
     study_opened = 0
 
+    # Aggregate prompt lifecycle counts across all visible participants in one query.
     prompt_rows = session.execute(
         select(
             Prompt.plan_date,
@@ -118,15 +130,18 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     ).all()
     for plan_date, status, count, shown, opened in prompt_rows:
         study_statuses[status] += count
+        # Unplanned prompts never left the scheduler, so ignore any stale shown/opened timestamps.
         if status != PromptStatus.UNPLANNED:
             study_shown += shown
             study_opened += opened
+        # Always populate today even when days_dates is empty (e.g. study starts in the future).
         if plan_date == today or plan_date in days_dates:
             day_counts[plan_date][status] += count
             if status != PromptStatus.UNPLANNED:
                 day_shown[plan_date] += shown
                 day_opened[plan_date] += opened
 
+    # Participant breakdown intentionally omits erasure_scheduled (counted only via _COUNTED_STATUSES).
     participant_counts = Counter(
         dict(
             session.execute(
@@ -138,6 +153,8 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     )
     counts = {status: participant_counts.get(status, 0) for status in _COUNTED_STATUSES}
 
+    # Map each entry's UTC recorded_at into its local study day inside SQL so we group once.
+    # Yes, building a big CASE expression for 60 days looks weird, but it keeps the breakdown in one query.
     entry_dates = days_dates if today in days_dates else [today, *days_dates]
     day_conditions = []
     for day in entry_dates:
@@ -232,6 +249,7 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
         for entry, alias, activity_title in last_rows
     ]
 
+    # Build the researcher alerts list: waiting approvals, broken media, unplanned slots, expiring codes/invites.
     alerts: list[dict[str, object]] = []
     pending = session.scalars(
         select(Participant)
@@ -251,6 +269,7 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
             }
         )
 
+    # Group by entry so an entry with two failed attachments raises only one alert.
     failed_media = session.execute(
         select(Entry.id, Participant.alias, Activity.title)
         .join(MediaObject, MediaObject.entry_id == Entry.id)
@@ -277,6 +296,7 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     if unplanned_today:
         alerts.append({"kind": "unplanned_prompts", "count": unplanned_today})
 
+    # Warn about study codes expiring in the next 24h only when people are still waiting on them.
     alert_deadline = now + ALERT_WINDOW
     ending_codes = session.execute(
         select(

@@ -57,6 +57,7 @@ def _clean_token(value: str | None) -> str | None:
 
 
 def _language_values(languages: list[object] | None) -> list[str] | None:
+    """Deduplicate language enums/strings in order, returning None when empty."""
     if not languages:
         return None
     values = [
@@ -67,6 +68,7 @@ def _language_values(languages: list[object] | None) -> list[str] | None:
 
 
 def join_pool(session: Session, profile: PoolJoinRequest) -> tuple[PoolMember, str]:
+    """Register an anonymous volunteer profile and return its one-time device credential."""
     now = datetime.now(UTC)
     raw = codes.generate_device_token()
     member = PoolMember(
@@ -88,6 +90,7 @@ def join_pool(session: Session, profile: PoolJoinRequest) -> tuple[PoolMember, s
 
 
 def member_for_credential(session: Session, raw_credential: str) -> PoolMember | None:
+    """Authenticate a pool member by bearer credential with constant-time hash check."""
     digest = codes.hash_device_token(raw_credential.strip())
     member = session.scalar(select(PoolMember).where(PoolMember.credential_hash == digest))
     if member is None or member.credential_hash is None:
@@ -96,6 +99,7 @@ def member_for_credential(session: Session, raw_credential: str) -> PoolMember |
 
 
 def update_profile(session: Session, member: PoolMember, changes: dict[str, object]) -> PoolMember:
+    """Apply partial updates to a pool member's demographic profile or push token."""
     if "languages" in changes:
         member.languages = _language_values(changes.pop("languages"))
     if "push_token" in changes:
@@ -113,6 +117,7 @@ def leave_pool(session: Session, member: PoolMember) -> None:
 
 
 def _conditions(criteria: PoolCriteria) -> list[object]:
+    """Build SQLAlchemy filters for non-paused pool members matching the given criteria."""
     conditions: list[object] = [PoolMember.invitations_paused.is_(False)]
     if criteria.concelho is not None:
         conditions.append(PoolMember.concelho == criteria.concelho)
@@ -144,6 +149,7 @@ def count_matching(session: Session, criteria: PoolCriteria) -> int | None:
 def send_invitations(
     session: Session, user: UserAccount, study: Study, criteria: PoolCriteria
 ) -> tuple[int, datetime]:
+    """Send study invitations to all matching pool members if the group meets k-anonymity."""
     members = list(
         session.scalars(select(PoolMember).where(*_conditions(criteria)).order_by(PoolMember.id))
     )
@@ -166,6 +172,7 @@ def send_invitations(
             expires_at=expires_at,
         )
         session.add(invitation)
+        # Flush inside the loop just to grab invitation.id for the push payload; pools are small enough.
         session.flush()
         if member.push_token:
             outbox.enqueue(
@@ -178,6 +185,7 @@ def send_invitations(
                 },
             )
             pending_pushes.append((member.push_token, str(invitation.id)))
+    # Audit logs record the filter criteria and count, never which pool members matched.
     record(
         session,
         user,
@@ -197,6 +205,7 @@ def send_invitations(
 
 
 def _expire_if_due(invitation: PoolInvitation, now: datetime) -> bool:
+    """Lazy-expire a SENT invitation once its deadline passes."""
     if invitation.status == PoolInvitationStatus.SENT and invitation.expires_at <= now:
         invitation.status = PoolInvitationStatus.EXPIRED
         return True
@@ -204,6 +213,7 @@ def _expire_if_due(invitation: PoolInvitation, now: datetime) -> bool:
 
 
 def list_invitations(session: Session, member: PoolMember) -> list[PoolInvitation]:
+    """List a pool member's invitations, lazily marking any overdue ones expired."""
     now = datetime.now(UTC)
     invitations = list(
         session.scalars(
@@ -223,6 +233,8 @@ def list_invitations(session: Session, member: PoolMember) -> list[PoolInvitatio
 def get_invitation(
     session: Session, member: PoolMember, invitation_id: uuid.UUID
 ) -> PoolInvitation:
+    """Fetch and row-lock one pool invitation owned by the member."""
+    # Locked FOR UPDATE because accept/decline mutate status immediately after calling this.
     invitation = session.get(PoolInvitation, invitation_id, with_for_update=True)
     if invitation is None or invitation.pool_member_id != member.id:
         raise ApiError(404, "invitation_not_found", "The invitation does not exist.")
@@ -234,6 +246,7 @@ def get_invitation(
 def _existing_participation(
     session: Session, member: PoolMember, study: Study, digest: str | None
 ) -> Participant | AccountParticipation | None:
+    """Check whether this phone or linked account is already enrolled in the target study."""
     if digest is not None:
         matched = session.scalar(
             select(Participant).where(
@@ -262,6 +275,7 @@ def accept_invitation(
     invitation_id: uuid.UUID,
     request: PoolInvitationAcceptRequest,
 ) -> PoolAcceptance:
+    """Accept a pool invitation and create an unlinked Participant row for the study."""
     invitation = get_invitation(session, member, invitation_id)
     now = datetime.now(UTC)
     if invitation.status == PoolInvitationStatus.EXPIRED:
@@ -347,6 +361,7 @@ def accept_invitation(
 def decline_invitation(
     session: Session, member: PoolMember, invitation_id: uuid.UUID
 ) -> PoolInvitation:
+    """Mark an open pool invitation as declined."""
     invitation = get_invitation(session, member, invitation_id)
     now = datetime.now(UTC)
     if invitation.status == PoolInvitationStatus.EXPIRED:
@@ -393,6 +408,7 @@ def admin_overview(session: Session) -> dict[str, object]:
         or 0
     )
 
+    # Top 8 concelhos above MINIMUM_GROUP_SIZE; everything smaller folds into "is_other" if >= 5.
     concelho_rows = session.execute(
         select(PoolMember.concelho, func.count())
         .group_by(PoolMember.concelho)
@@ -414,6 +430,7 @@ def admin_overview(session: Session) -> dict[str, object]:
         else None
     )
 
+    # Suppress profile field completeness counts until the whole pool has at least 5 people.
     fields: dict[str, int] | None = None
     if members_total >= MINIMUM_GROUP_SIZE:
         field_counts = session.execute(
@@ -436,6 +453,7 @@ def admin_overview(session: Session) -> dict[str, object]:
             "languages": field_counts[5],
         }
 
+    # Per-study invitation outcome funnel, sorted by study title for deterministic display.
     status_counts: dict[uuid.UUID, dict[str, int]] = {}
     for study_id, status, count in session.execute(
         select(PoolInvitation.study_id, PoolInvitation.status, func.count()).group_by(

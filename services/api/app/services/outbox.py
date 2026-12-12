@@ -1,4 +1,8 @@
-"""Outbox events written in the same transaction as the change they describe."""
+"""Outbox events written in the same transaction as the change they describe.
+
+Staged in the caller's session without committing so downstream workers only see events whose
+parent write actually succeeded.
+"""
 
 import uuid
 from datetime import datetime
@@ -13,12 +17,14 @@ PARTICIPANT_DECIDED_EVENT = "participant.decided"
 
 
 def enqueue(session: Session, event_type: str, payload: dict[str, object]) -> OutboxEvent:
+    """Stage an outbox row in the active transaction (caller commits)."""
     event = OutboxEvent(event_type=event_type, payload=payload)
     session.add(event)
     return event
 
 
 def enqueue_media_process(session: Session, media: MediaObject) -> OutboxEvent:
+    """Queue an uploaded media file for validation and thumbnail generation."""
     return enqueue(
         session,
         MEDIA_PROCESS_EVENT,
@@ -40,6 +46,7 @@ def enqueue_entry_created(
     recorded_at: datetime,
     received_at: datetime,
 ) -> OutboxEvent:
+    """Emit an entry-created event with ISO timestamps for JSONB storage."""
     return enqueue(
         session,
         ENTRY_CREATED_EVENT,
@@ -59,6 +66,7 @@ def enqueue_participant_decided(
     participant: Participant,
     decision: str,
 ) -> OutboxEvent:
+    """Emit an approval or rejection event so the participant can receive a neutral push."""
     return enqueue(
         session,
         PARTICIPANT_DECIDED_EVENT,

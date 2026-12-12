@@ -1,4 +1,7 @@
-"""Business logic for reusable study codes for posters and leaflets."""
+"""Business logic for reusable study codes for posters and leaflets.
+
+Called by the study invite-codes router; single-use personal codes live in participants.py.
+"""
 
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
@@ -21,11 +24,13 @@ _REQUIRED_UPDATE_FIELDS = frozenset(
 
 
 def _today(study: Study) -> date:
+    # End dates are calendar dates in the study's own timezone, not UTC.
     return datetime.now(UTC).astimezone(ZoneInfo(study.timezone)).date()
 
 
 def end_of_day(study: Study, on: date) -> datetime:
     """The last instant of ``on`` in the study's time zone, stored as UTC."""
+    # Stepping back 1 us from next-day midnight handles 23h/25h DST days without guessing 23:59:59.
     start_of_next_day = datetime.combine(
         on + timedelta(days=1), time.min, tzinfo=ZoneInfo(study.timezone)
     )
@@ -38,6 +43,8 @@ def _validate_end_date(study: Study, on: date) -> None:
 
 
 def _new_code_value(session: Session) -> str:
+    """Generate a unique study code string, retrying on collision."""
+    # 20 tries is way more than we'll ever need unless the RNG breaks, in which case 503 is fair.
     for _ in range(20):
         raw = codes.generate_study_code()
         if session.scalar(select(InviteCode.id).where(InviteCode.code_value == raw)) is None:
@@ -46,6 +53,7 @@ def _new_code_value(session: Session) -> str:
 
 
 def get_study_code(session: Session, study_id: uuid.UUID, code_id: uuid.UUID) -> InviteCode:
+    """Fetch one reusable study code, rejecting personal codes and codes from other studies."""
     code = session.get(InviteCode, code_id)
     if code is None or code.study_id != study_id or code.kind != InviteCodeKind.STUDY:
         raise ApiError(404, "study_code_not_found", "The study code does not exist in this study.")
@@ -53,6 +61,7 @@ def get_study_code(session: Session, study_id: uuid.UUID, code_id: uuid.UUID) ->
 
 
 def list_study_codes(session: Session, study_id: uuid.UUID) -> list[InviteCode]:
+    """List reusable study codes for a study in creation order."""
     return list(
         session.scalars(
             select(InviteCode)
@@ -74,6 +83,7 @@ def create_study_code(
     requires_approval: bool,
     requires_account: bool,
 ) -> InviteCode:
+    """Create an active reusable study code and record an audit entry."""
     _validate_end_date(study, end_date)
     name = name.strip()
     if not name:
@@ -108,6 +118,7 @@ def create_study_code(
 def update_study_code(
     session: Session, study: Study, code: InviteCode, changes: dict[str, Any], actor: UserAccount
 ) -> InviteCode:
+    """Apply partial edits to a study code, auditing on/off toggles separately."""
     for field in changes:
         if field in _REQUIRED_UPDATE_FIELDS and changes[field] is None:
             raise ApiError(422, "validation_error", f"{field} cannot be empty.")
@@ -149,6 +160,7 @@ def update_study_code(
 def regenerate_study_code(
     session: Session, study: Study, code: InviteCode, actor: UserAccount
 ) -> InviteCode:
+    """Replace the printed code value in place while preserving limits, stats and linked participants."""
     code.code_value = _new_code_value(session)
     record(
         session,
@@ -162,6 +174,7 @@ def regenerate_study_code(
 
 
 def state_of(code: InviteCode, now: datetime | None = None) -> str:
+    """Derived display state of a code; manual switch-off takes precedence over expiry and cap."""
     now = now or datetime.now(UTC)
     if not code.active:
         return "off"
@@ -193,5 +206,6 @@ def usage_counts(session: Session, code_ids: list[uuid.UUID]) -> dict[uuid.UUID,
         elif status == ParticipantStatus.DECLINED:
             counts[code_id]["declined_count"] += count
         else:
+            # Active, withdrawn, removed and erasure-scheduled all passed entry approval.
             counts[code_id]["approved_count"] += count
     return counts

@@ -1,4 +1,8 @@
-"""Owner-scoped field notebook operations and media lifecycle."""
+"""Owner-scoped field notebook operations and media lifecycle.
+
+Called by the field_notes router for a researcher's own notes; reuses the MediaObject table and
+outbox pipeline from entry uploads so thumbnails and processing work the same way.
+"""
 
 import logging
 import uuid
@@ -44,6 +48,7 @@ def list_notes(
     """Return one owner's notes, newest first, with optional text and UTC-day filters."""
     conditions = [FieldNote.owner_user_id == owner.id]
     if q:
+        # Escape LIKE wildcards so a literal "%" or "_" in the search box matches itself.
         escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         conditions.append(
@@ -55,6 +60,7 @@ def list_notes(
             FieldNote.taken_at >= datetime.combine(date_from, time.min, tzinfo=UTC)
         )
     if date_to is not None:
+        # Upper bound is exclusive at next-day 00:00 UTC so the whole date_to day is included.
         conditions.append(
             FieldNote.taken_at < datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=UTC)
         )
@@ -79,6 +85,7 @@ def create_note(
     session: Session, owner: UserAccount, payload: FieldNoteCreate
 ) -> tuple[FieldNoteOut, bool]:
     """Create a note and attach its already-uploaded media in the same transaction."""
+    # Client picks the UUID offline/upfront so retries with the same payload stay idempotent.
     existing = session.get(FieldNote, payload.id)
     if existing is not None:
         if existing.owner_user_id != owner.id:
@@ -101,6 +108,7 @@ def create_note(
         .returning(FieldNote.id)
     ).scalar_one_or_none()
     if inserted_id is None:
+        # Two simultaneous creates with the same id raced; drop cached state and read the winner.
         session.expire_all()
         existing = session.get(FieldNote, payload.id)
         if existing is None or existing.owner_user_id != owner.id:
@@ -137,6 +145,7 @@ def update_note(
     if ("latitude" in changes) != ("longitude" in changes):
         raise ApiError(422, "location_incomplete", "Both coordinates must be sent together.")
 
+    # Distinguish "omitted" (keep current media) from "explicit []" (clear) and "null" (error).
     media_ids = changes.pop("media_object_ids", None)
     if "media_object_ids" in payload.model_fields_set:
         if media_ids is None:
@@ -147,6 +156,7 @@ def update_note(
     for field in ("title", "body", "taken_at"):
         if field in changes and changes[field] is None:
             raise ApiError(422, "field_note_value_required", f"The {field} cannot be empty.")
+    # Coordinates are the only nullable fields in a PATCH: sending both as null clears the pin.
     if (
         "latitude" in changes
         and "longitude" in changes
@@ -187,6 +197,7 @@ def delete_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> Non
     ]
     for media in media_rows:
         try:
+            # se falhar no S3 seguimos na mesma para não deixar a nota presa na BD
             storage.delete_object(media.object_key)
         except Exception:
             logger.exception(
@@ -213,6 +224,7 @@ def request_upload(
     """Create a pending media row and sign its upload against the dashboard gateway."""
     mime_type = payload.mime_type.strip().lower()
     max_bytes = entries_upload.MEDIA_LIMITS.get(mime_type)
+    # Field notes only take images and audio, even though the shared error text mentions video.
     if max_bytes is None or not mime_type.startswith(("image/", "audio/")):
         raise ApiError(422, "unsupported_media_type", MEDIA_ERROR_MESSAGE)
     if payload.size_bytes > max_bytes:
@@ -220,6 +232,7 @@ def request_upload(
 
     media_id = uuid.uuid4()
     key = storage.field_note_object_key(owner.id, payload.note_id, media_id)
+    # Signed against dashboard_endpoint() because field notes are uploaded from the browser, not mobile.
     upload_url, expires_at = storage.presign_put(
         key, mime_type, payload.size_bytes, endpoint=storage.dashboard_endpoint()
     )
@@ -244,6 +257,7 @@ def request_upload(
 
 
 def _owned_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> FieldNote:
+    # Return 404 for another user's note too so callers cannot probe note UUIDs.
     note = session.get(FieldNote, note_id)
     if note is None or note.owner_user_id != owner.id:
         raise ApiError(404, "field_note_not_found", "The field note does not exist.")
@@ -260,6 +274,7 @@ def _validate_media(
     note_id: uuid.UUID,
     media_ids: list[uuid.UUID],
 ) -> list[MediaObject]:
+    """Verify every media id belongs to this owner/note and has actually landed in S3."""
     if len(media_ids) > MAX_MEDIA_PER_NOTE:
         raise ApiError(422, "too_many_media", "A field note can have at most 10 media files.")
     if len(set(media_ids)) != len(media_ids):
@@ -270,6 +285,7 @@ def _validate_media(
         raise ApiError(409, "media_object_not_found", "A media object does not exist.")
 
     prefix = storage.field_note_object_prefix(owner.id, note_id)
+    # Catch media already attached to another note (e.g. forged reuse of an older upload id).
     linked_elsewhere = set(
         session.scalars(
             select(FieldNoteMedia.media_object_id).where(
@@ -325,6 +341,7 @@ def _replace_media(
         session.add(
             FieldNoteMedia(field_note_id=note.id, media_object_id=media.id, position=position)
         )
+        # On updates we only re-enqueue newly attached media so untouched files are not reprocessed.
         if enqueue_all or media.id not in existing_ids:
             session.execute(
                 update(MediaObject)
@@ -336,6 +353,7 @@ def _replace_media(
 
 
 def _note_out(session: Session, note: FieldNote) -> FieldNoteOut:
+    """Serialize a field note with its media ordered by position."""
     links = session.scalars(
         select(FieldNoteMedia)
         .where(FieldNoteMedia.field_note_id == note.id)
@@ -360,6 +378,7 @@ def _note_out(session: Session, note: FieldNote) -> FieldNoteOut:
 
 
 def _media_out(media: MediaObject) -> FieldNoteMediaOut:
+    """Expose presigned read URLs only after the media worker finishes processing."""
     url = expires_at = thumbnail_url = None
     if media.status == MediaStatus.PROCESSED:
         url, expires_at = storage.presign_get(media.object_key)
