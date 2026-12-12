@@ -22,7 +22,9 @@ def record(
     details: dict[str, Any] | None = None,
     actor_type: AuditActorType | None = None,
 ) -> AuditLog:
+    """Append one audit event to the current session without committing."""
     if actor_type is None:
+        # Infer actor kind from the ORM instance when the caller didn't force one.
         if isinstance(actor, UserAccount):
             actor_type = AuditActorType.USER
         elif isinstance(actor, Participant):
@@ -37,6 +39,7 @@ def record(
         target=target,
         details=details,
     )
+    # Attach request origin when inside an HTTP call, or fall back to the worker's process tag.
     request_origin = origin.current()
     if request_origin is not None:
         entry.origin_client = request_origin.client

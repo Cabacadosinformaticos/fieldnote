@@ -159,6 +159,7 @@ def erase_participant(
     study_id = locked.study_id
     alias = locked.alias
     entries = _count_entries(session, participant_id)
+    # apagar primeiro na BD e só depois no S3, nunca ao contrário
     session.execute(
         delete(MediaObject).where(MediaObject.object_key.like(f"entries/{participant_id}/%"))
     )
@@ -172,6 +173,7 @@ def erase_participant(
     session.delete(locked)
     session.commit()
 
+    # Delete objects outside the DB transaction; complete_file_deletion settles the marker row.
     files = remover(participant_id)
     complete_file_deletion(session, participant_id, files=files, actor=actor, alias=alias)
     return ErasureResult(participant_id=participant_id, entries=entries, files=files)

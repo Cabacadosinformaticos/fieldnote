@@ -16,6 +16,7 @@ from app.models.enums import (
 
 
 def _required_text(value: str) -> str:
+    """Strip text and reject whitespace-only values."""
     stripped = value.strip()
     if not stripped:
         raise ValueError("must not be empty")
@@ -23,6 +24,7 @@ def _required_text(value: str) -> str:
 
 
 def _timezone(value: str) -> str:
+    """Validate an IANA zone name so the scheduler and exports can use ZoneInfo safely."""
     name = value.strip()
     try:
         ZoneInfo(name)
@@ -52,6 +54,8 @@ def validate_question(kind: QuestionKind, text: str, options: list[str]) -> tupl
 
 
 class StudyCreate(BaseModel):
+    """Initial study configuration when a researcher creates a draft study."""
+
     title: str = Field(min_length=1)
     description: str | None = None
     starts_on: date | None = None
@@ -82,6 +86,8 @@ class StudyCreate(BaseModel):
 
 
 class StudyUpdate(BaseModel):
+    """Partial study patch; cross-field checks run after merging with the stored row in the service."""
+
     title: str | None = None
     description: str | None = None
     starts_on: date | None = None
@@ -95,6 +101,8 @@ class StudyUpdate(BaseModel):
 
 
 class StudyOut(BaseModel):
+    """Full study configuration returned by detail and mutation endpoints."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -112,6 +120,8 @@ class StudyOut(BaseModel):
 
 
 class StudyAdherenceOut(BaseModel):
+    """Simple answered/sent ratio for study list cards."""
+
     answered: int = 0
     out: int = 0
     percentage: float = 0.0
@@ -128,6 +138,8 @@ class StudyListItemOut(StudyOut):
 
 
 class StudyMemberCreate(BaseModel):
+    """Invite an existing researcher account to the study team."""
+
     email: str = Field(min_length=3)
     role: StudyRole
 
@@ -137,6 +149,8 @@ class StudyMemberUpdate(BaseModel):
 
 
 class StudyMemberOut(BaseModel):
+    """Researcher team member row."""
+
     user_id: uuid.UUID
     email: str
     name: str | None
@@ -144,6 +158,8 @@ class StudyMemberOut(BaseModel):
 
 
 class StudyQuestionCreate(BaseModel):
+    """New onboarding question attached to a study."""
+
     kind: QuestionKind
     text: str = Field(min_length=1)
     options: list[str] = Field(default_factory=list)
@@ -155,12 +171,15 @@ class StudyQuestionCreate(BaseModel):
 
 
 class StudyQuestionUpdate(BaseModel):
+    """Partial update for a question; explicit nulls are blocked because fields are required."""
+
     kind: QuestionKind | None = None
     text: str | None = None
     options: list[str] | None = None
 
     @model_validator(mode="after")
     def _no_explicit_nulls(self) -> "StudyQuestionUpdate":
+        # Distinguish "omitted" from "explicitly sent as null" so callers can't blank required fields.
         for field in ("kind", "text", "options"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
@@ -168,6 +187,8 @@ class StudyQuestionUpdate(BaseModel):
 
 
 class StudyQuestionOrder(BaseModel):
+    """Full ordered list of question UUIDs used to persist drag-and-drop reordering."""
+
     question_ids: list[uuid.UUID]
 
 
@@ -182,6 +203,8 @@ class StudyQuestionOut(BaseModel):
 
 
 class TagCreate(BaseModel):
+    """New researcher tag within a study."""
+
     name: str = Field(min_length=1)
 
     @field_validator("name")

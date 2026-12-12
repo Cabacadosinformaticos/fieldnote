@@ -75,6 +75,7 @@ _FAILURE_WINDOW_SECONDS = 15 * 60
 
 
 def _decode_email_encryption_key(material: str) -> bytes:
+    """Decode and validate the 32-byte AES-GCM key from base64 config."""
     try:
         key = base64.b64decode(material, validate=True)
     except (ValueError, binascii.Error) as exc:
@@ -111,6 +112,7 @@ class AccountSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_account_keys(self) -> "AccountSettings":
+        # Refuse to boot in production with the baked-in dev secrets.
         is_production = self.environment.strip().lower() == "production"
         if is_production:
             if (
@@ -178,6 +180,7 @@ def reset_rate_limits() -> None:
 
 
 def _prune(key: str, now: float) -> None:
+    """Drop timestamps outside the 15-minute sliding failure window."""
     queue = _failures.get(key)
     if queue is None:
         return
@@ -188,10 +191,12 @@ def _prune(key: str, now: float) -> None:
 
 
 def _note_failure(key: str) -> int:
+    """Record one failed attempt and return the current window count for that key."""
     now = time.monotonic()
     with _failures_lock:
         _failures.setdefault(key, deque()).append(now)
         _prune(key, now)
+        # limpar isto se passar das 10 mil entradas para não rebentar a RAM
         if len(_failures) > 10_000:
             _failures.clear()
         return len(_failures.get(key, ()))
@@ -210,6 +215,7 @@ def _clear_failures(key: str) -> None:
 
 
 def _check_limits(ip: str, account_id: object | None) -> None:
+    """Reject early with 429 if either the IP or account failure cap is exhausted."""
     if _failure_count(f"ip:{ip}") >= settings.account_max_failures_per_ip:
         raise ApiError(429, "too_many_attempts", "Too many attempts. Try again later.")
     if account_id is not None and (
@@ -219,9 +225,11 @@ def _check_limits(ip: str, account_id: object | None) -> None:
 
 
 def _fail(ip: str, account_id: object | None) -> None:
+    """Bump failure counters, apply a capped backoff delay, and raise a uniform 401."""
     count = _note_failure(f"ip:{ip}")
     if account_id is not None:
         count = max(count, _note_failure(f"account:{account_id}"))
+    # Yes, we sleep synchronously here; capped at 5x so a single caller doesn't tie up a worker forever.
     delay = min(count, 5) * settings.account_failure_delay_seconds
     if delay > 0:
         time.sleep(delay)
@@ -255,6 +263,7 @@ def normalize_recovery_code(typed: str) -> str | None:
 
 
 def _recovery_lookup(canonical: str) -> str:
+    """Keyed HMAC lookup digest so the DB can find the row before running Argon2id."""
     return hmac.new(
         _key(settings.account_recovery_lookup_key), canonical.encode("utf-8"), hashlib.sha256
     ).hexdigest()
@@ -265,6 +274,7 @@ def _normalise_email(email: str) -> str:
 
 
 def _email_lookup(email: str) -> str:
+    """Keyed HMAC digest of the normalised email so plain addresses are never indexed."""
     return hmac.new(
         _key(settings.account_email_lookup_key),
         _normalise_email(email).encode("utf-8"),
@@ -273,6 +283,7 @@ def _email_lookup(email: str) -> str:
 
 
 def _email_code_hash(lookup: str, code: str) -> str:
+    # Bind the 6-digit OTP to the email lookup digest so a code can't cross addresses.
     return hmac.new(_email_code_key(), f"{lookup}:{code}".encode(), hashlib.sha256).hexdigest()
 
 
@@ -284,6 +295,7 @@ def _email_encryption_key() -> bytes:
 
 
 def _email_aad(account_id: uuid.UUID | str | None) -> bytes:
+    """Bind ciphertext to the owning account id when one exists, preventing row swaps."""
     return b"" if account_id is None else str(account_id).encode("ascii")
 
 
@@ -297,9 +309,11 @@ def encrypt_email(email: str, account_id: uuid.UUID | str | None) -> bytes:
 
 
 def decrypt_email(blob: bytes | None, account_id: uuid.UUID | str | None) -> str | None:
+    """Decrypt and authenticate an encrypted email blob; returns None on any mismatch."""
     if blob is None:
         return None
     prefix_length = len(_EMAIL_BLOB_PREFIX)
+    # Blob layout: b"v1" || 12-byte nonce || ciphertext || 16-byte GCM tag.
     if len(blob) < prefix_length + _EMAIL_NONCE_BYTES + _EMAIL_TAG_BYTES:
         return None
     if not blob.startswith(_EMAIL_BLOB_PREFIX):
@@ -319,6 +333,7 @@ def decrypt_email(blob: bytes | None, account_id: uuid.UUID | str | None) -> str
 
 
 def mask_email(email: str | None) -> str | None:
+    """Redact the local part for display (e.g. ``a•••@example.com``)."""
     if not email:
         return None
     local, _, domain = email.partition("@")
@@ -380,9 +395,11 @@ def _link(
     device_tokens: list[str],
     pool_credential: str | None,
 ) -> None:
+    """Attach study participations and an optional pool membership to ``account``."""
     for participant in _participants_for_tokens(session, device_tokens):
         if session.get(AccountParticipation, participant.id) is not None:
             continue
+        # Only one linked participation per study per account to avoid duplicate study cards.
         same_study = session.scalar(
             select(AccountParticipation).where(
                 AccountParticipation.account_id == account.id,
@@ -421,6 +438,7 @@ def linked_participations(
 def create_recovery_account(
     session: Session,
 ) -> tuple[ParticipantAccount, str, str]:
+    """Generate a recovery code, store its Argon2id + lookup hashes, and return an unconfirmed account."""
     now = datetime.now(UTC)
     code = generate_recovery_code()
     account = ParticipantAccount(
@@ -441,6 +459,7 @@ def confirm_account(
     device_tokens: list[str],
     pool_credential: str | None,
 ) -> ParticipantAccount:
+    """Mark a recovery account confirmed once the user saved the code and link initial data."""
     now = datetime.now(UTC)
     first_time = account.confirmed_at is None
     if first_time:
@@ -493,6 +512,7 @@ def _restore(
     *,
     created: bool = False,
 ) -> SignInResult:
+    """Rotate all device/pool credentials onto the new phone and return the full session bundle."""
     now = datetime.now(UTC)
     _link(session, account, device_tokens, pool_credential)
     # Revoke older device tokens so restoring on a new phone cuts off the old one.
@@ -506,6 +526,7 @@ def _restore(
     )
     account_token = _issue_account_token(session, account, now)
 
+    # Rotate every linked study's device_token_hash too so the previous device loses study access.
     restored: list[RestoredParticipation] = []
     for participant in session.scalars(
         select(Participant)
@@ -542,9 +563,11 @@ def sign_in_with_recovery(
     pool_credential: str | None,
     ip: str,
 ) -> SignInResult:
+    """Verify a recovery code in constant-ish time (dummy Argon2id on miss) and restore."""
     canonical = normalize_recovery_code(raw_code)
     account = None
     if canonical is not None:
+        # Lock the account row so concurrent restores don't interleave credential rotations.
         account = session.scalar(
             select(ParticipantAccount)
             .where(ParticipantAccount.recovery_lookup == _recovery_lookup(canonical))
@@ -553,7 +576,7 @@ def sign_in_with_recovery(
 
     _check_limits(ip, account.id if account is not None else None)
     if account is None or canonical is None or account.recovery_hash is None:
-        passwords.dummy_verify(raw_code)
+        passwords.dummy_verify(raw_code)  # keep Argon2id latency uniform when lookup misses
         _fail(ip, None)
     if not passwords.verify_password(account.recovery_hash, canonical):
         _fail(ip, account.id)
@@ -570,6 +593,7 @@ def request_email_code(
     email: str,
     account: ParticipantAccount | None,
 ) -> None:
+    """Issue and email a 6-digit OTP after enforcing hourly and resend cooldown limits."""
     now = datetime.now(UTC)
     lookup = _email_lookup(email)
 
@@ -611,6 +635,7 @@ def request_email_code(
 
     purpose = EmailCodePurpose.ADD_METHOD if account is not None else EmailCodePurpose.SIGN_IN
     code = f"{secrets.randbelow(1_000_000):06d}"
+    # Supersede any unconsumed code for this address before creating the new one.
     session.execute(
         update(AccountEmailCode)
         .where(
@@ -637,6 +662,7 @@ def request_email_code(
     try:
         mail.send_email_code(_normalise_email(email), code)
     except mail.MailUnavailable as exc:
+        # Roll back so failed SMTP delivery does not burn the per-hour code budget.
         session.rollback()
         raise ApiError(503, "mail_unavailable", MAIL_UNAVAILABLE_MESSAGE) from exc
     session.commit()
@@ -651,6 +677,7 @@ def _consume_email_code(
     account_id: object | None,
     ip: str,
 ) -> AccountEmailCode:
+    """Verify the latest active 6-digit code, burn it on success/exhaustion, and scrub email."""
     now = datetime.now(UTC)
     lookup = _email_lookup(email)
     _check_limits(ip, account_id)
@@ -676,7 +703,7 @@ def _consume_email_code(
         _fail(ip, account_id)
 
     row.consumed_at = now
-    row.email_encrypted = None
+    row.email_encrypted = None  # drop the encrypted address once the OTP is used
     return row
 
 
@@ -689,6 +716,7 @@ def sign_in_with_email(
     pool_credential: str | None,
     ip: str,
 ) -> SignInResult:
+    """Sign in via email OTP, creating the participant account lazily on first sign-in."""
     lookup = _email_lookup(email)
     row = _consume_email_code(
         session,
@@ -735,6 +763,7 @@ def add_email_method(
     code: str,
     ip: str,
 ) -> ParticipantAccount:
+    """Attach a verified email sign-in method to an already confirmed recovery account."""
     if account.confirmed_at is None:
         raise ApiError(
             409,
@@ -770,6 +799,7 @@ def add_email_method(
 
 
 def remove_method(session: Session, account: ParticipantAccount, method: str) -> ParticipantAccount:
+    """Remove a sign-in method while guaranteeing at least one remains."""
     present = {
         "recovery_code": account.recovery_hash is not None,
         "email": account.email_lookup is not None,
@@ -796,6 +826,7 @@ def remove_method(session: Session, account: ParticipantAccount, method: str) ->
 
 
 def _schedule_erasure(session: Session, participant: Participant, now: datetime) -> None:
+    """Schedule 7-day erasure for one linked study participation and drop future planned prompts."""
     if participant.status == ParticipantStatus.ERASURE_SCHEDULED:
         return
     due = now + ERASURE_DELAY
@@ -822,6 +853,7 @@ def _schedule_erasure(session: Session, participant: Participant, now: datetime)
 def delete_account(
     session: Session, account: ParticipantAccount, *, erase_study_data: bool
 ) -> None:
+    """Delete the participant account, optionally cascading to study erasure and pool removal."""
     now = datetime.now(UTC)
     participants = [participant for participant, _study in linked_participations(session, account)]
     member = member_for_account(session, account)

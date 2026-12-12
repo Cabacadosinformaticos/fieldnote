@@ -9,11 +9,15 @@ from app.models.enums import PromptStatus, UnplannedReason
 
 
 class PlanAvailabilityInterval(BaseModel):
+    """Local time window when a participant can receive prompts on that weekday."""
+
     start_time: time
     end_time: time
 
 
 class PlanParticipant(BaseModel):
+    """Participant row and availability displayed alongside the day's planned prompts."""
+
     participant_id: uuid.UUID
     alias: str | None
     active: bool
@@ -22,6 +26,8 @@ class PlanParticipant(BaseModel):
 
 
 class PlanRunOut(BaseModel):
+    """Solver telemetry from the scheduler run that produced this day's plan."""
+
     finished: bool
     nodes_expanded: int
     planned: int
@@ -31,6 +37,8 @@ class PlanRunOut(BaseModel):
 
 
 class PlanPrompt(BaseModel):
+    """Single scheduled (or unplanned) prompt occurrence shown in the plan grid."""
+
     prompt_id: uuid.UUID
     participant_id: uuid.UUID
     participant_alias: str | None
@@ -44,6 +52,8 @@ class PlanPrompt(BaseModel):
 
 
 class StudyPlanOut(BaseModel):
+    """Full day plan response for a study date."""
+
     date: date
     weekday: int
     participants: list[PlanParticipant]

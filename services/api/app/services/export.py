@@ -114,6 +114,7 @@ _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 # Leading characters that spreadsheets interpret as formulas (CSV formula injection, BK-012).
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
+# Portuguese headers/reasons here because the unavailable-media CSV is rendered directly in PT.
 REASON_PROCESSING = "em processamento"
 REASON_FAILED = "falhou"
 REASON_MISSING = "ficheiro em falta"
@@ -161,6 +162,7 @@ class ExportFilter:
     late_only: bool = False
 
     def conditions(self, study_id: uuid.UUID) -> list:
+        """Build the SQLAlchemy filter clauses shared with the entries list view."""
         return entry_conditions(
             study_id,
             participant_id=self.participant_id,
@@ -175,6 +177,7 @@ class ExportFilter:
         )
 
     def audit_details(self) -> dict[str, object]:
+        """Serialise active filter parameters for the export audit record."""
         details: dict[str, object] = {}
         if self.participant_id is not None:
             details["participant_id"] = str(self.participant_id)
@@ -255,6 +258,7 @@ class _ChunkSink:
 
 
 def _safe_cell(value: object) -> object:
+    """Prefix leading formula triggers on strings to prevent CSV formula injection."""
     # Neutralise formula prefixes on free text while leaving numbers, dates, booleans and None raw.
     if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
         return "'" + value
@@ -262,6 +266,7 @@ def _safe_cell(value: object) -> object:
 
 
 def _write_csv(headers: list[str], rows: list[list[object]]) -> str:
+    """Serialise one CSV table in memory with LF line endings and formula-safe cells."""
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(headers)
@@ -307,6 +312,7 @@ def _entry_rows(
     include_media: bool,
     media_files: dict[uuid.UUID, list[str]],
 ) -> list[list[object]]:
+    """Query matching entries and build ``entries.csv`` rows according to the chosen options."""
     rows = session.execute(
         select(
             Entry,
@@ -371,6 +377,7 @@ def _entry_rows(
 
 
 def _route_rows(session: Session, conditions: list) -> list[list[object]]:
+    """Flatten GPS route arrays into 1-indexed ``routes.csv`` rows."""
     rows = session.execute(
         select(Entry.id, Entry.route)
         .join(Participant, Participant.id == Entry.participant_id)
@@ -397,6 +404,7 @@ def _answer_rows(
     study_id: uuid.UUID,
     participant_ids: set[uuid.UUID] | None = None,
 ) -> list[list[object]]:
+    """Build ``study_answers.csv`` rows, narrowed to filtered participants when scoped."""
     return [
         [alias or "", answer.question_text, answer.kind.value, answer.answer]
         for answer, alias, _question in study_answer_rows(session, study_id)
@@ -524,6 +532,7 @@ def _stream_zip(
     written_media: dict[uuid.UUID, list[str]] = defaultdict(list)
     occurrences: dict[uuid.UUID, int] = defaultdict(int)
 
+    # o ZipFile não faz seek aqui, tem de sair tudo em streaming
     with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
         # Stream media first so missing objects (NoSuchKey) never take a suffix slot or appear
         # in entries.csv's media_file column.
@@ -679,6 +688,7 @@ def create_export_ticket(
 def decode_export_ticket(
     token: str, study_id: uuid.UUID
 ) -> tuple[uuid.UUID, ExportTicketRequest]:
+    """Validate a signed export ticket and check that it belongs to ``study_id``."""
     try:
         claims = jwt.decode(
             token,
@@ -715,6 +725,7 @@ def build_export(
     include_csv: bool = True,
     export_filter: ExportFilter | None = None,
 ) -> BuiltExport:
+    """Prepare metadata and return the lazy zip-byte stream for a study export."""
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "not_found", "The study was not found.")

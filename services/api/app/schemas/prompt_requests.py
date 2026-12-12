@@ -10,18 +10,23 @@ PromptRequestStatus = Literal["pending", "planned", "unplanned"]
 
 
 class PromptRequestCreate(BaseModel):
+    """Batch request to queue an immediate prompt for selected active participants."""
+
     activity_id: uuid.UUID
     participant_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
 
     @field_validator("participant_ids")
     @classmethod
     def _unique_participants(cls, value: list[uuid.UUID]) -> list[uuid.UUID]:
+        # Reject duplicates up front so the service doesn't create two requests for one person.
         if len(set(value)) != len(value):
             raise ValueError("participant_ids must be unique")
         return value
 
 
 class PromptRequestOut(BaseModel):
+    """Status and resulting prompt details of an immediate prompt request."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

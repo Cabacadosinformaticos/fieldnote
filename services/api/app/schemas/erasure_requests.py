@@ -10,10 +10,14 @@ from app.models.enums import StudyRole, StudyStatus
 
 
 class ErasureRequestCreate(BaseModel):
+    """Payload from the research team when logging an external erasure request."""
+
     received_at: datetime
 
 
 class ErasureRequestSummaryOut(BaseModel):
+    """Compact view of a request kept in the study list even after erasure."""
+
     id: uuid.UUID
     status: Literal["pending", "done", "cancelled"]
     # Null once the participant is erased; the alias and the counts stay on the request.
@@ -27,6 +31,8 @@ class ErasureRequestSummaryOut(BaseModel):
 
 
 class ErasureRequestCountsOut(BaseModel):
+    """Impact numbers shown to the admin before confirming an irreversible wipe."""
+
     entries: int
     files: int
     entry_types: dict[str, int]
@@ -36,6 +42,8 @@ class ErasureRequestCountsOut(BaseModel):
 
 
 class PendingErasureRequestOut(ErasureRequestSummaryOut):
+    """Admin queue item combining the request with study context and current counts."""
+
     alias: str | None
     study_title: str
     study_status: StudyStatus | None = None

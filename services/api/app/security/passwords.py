@@ -20,7 +20,7 @@ _hasher = PasswordHasher(
     type=Type.ID,
 )
 
-# Unknown emails are verified against a real hash so both paths spend the same Argon2id work.
+# Yes, we hash a dummy password at import time so unknown emails burn the same Argon2id CPU.
 _DUMMY_HASH = _hasher.hash("fieldnote-dummy-password")
 
 
@@ -46,10 +46,12 @@ def validate_new_password(password: str, email: str | None = None) -> None:
 
 
 def hash_password(password: str) -> str:
+    """Hash a plaintext password or recovery code with Argon2id."""
     return _hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
+    """Verify a candidate password against a stored Argon2id hash without throwing."""
     try:
         return _hasher.verify(password_hash, password)
     except (VerificationError, InvalidHashError):

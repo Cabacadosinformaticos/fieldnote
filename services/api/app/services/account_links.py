@@ -58,6 +58,7 @@ def send_link(session: Session, actor: UserAccount, user: UserAccount) -> bool:
     try:
         mail.send_account_link(user.email, raw)
     except mail.MailUnavailable:
+        # Roll back the token + sent audit row so a downed SMTP server doesn't eat the user's quota.
         logger.exception("could not send an account link")
         session.rollback()
         record(

@@ -33,6 +33,7 @@ ACTIVITY_TEMPLATE_FIELDS = (
 
 
 def _activity_payload(activity: Activity) -> dict[str, object]:
+    """Snapshot an Activity row into a JSON-safe dict for template storage."""
     payload = {
         field: (
             getattr(activity, field, False)
@@ -42,6 +43,7 @@ def _activity_payload(activity: Activity) -> dict[str, object]:
         for field in ACTIVITY_TEMPLATE_FIELDS
     }
     serialized = ActivityCreate.model_validate(payload).model_dump(mode="json")
+    # Keep options straight from the JSONB column so ActivityCreate doesn't strip extra keys.
     serialized["options"] = activity.options
     return serialized
 
@@ -52,6 +54,7 @@ def save_as_template(
     activity: Activity,
     name: str,
 ) -> ActivityTemplate:
+    """Save an existing activity as a named personal template under the 50-template cap."""
     # Locking the owner row makes the count-and-insert limit safe across concurrent saves.
     session.scalar(select(UserAccount).where(UserAccount.id == owner.id).with_for_update())
     count = session.scalar(
@@ -72,6 +75,7 @@ def save_as_template(
         payload=_activity_payload(activity),
     )
     try:
+        # Savepoint keeps the outer transaction alive if we hit the unique name constraint.
         with session.begin_nested():
             session.add(template)
             session.flush()
@@ -95,6 +99,7 @@ def save_as_template(
 
 
 def list_templates(session: Session, owner: UserAccount) -> list[ActivityTemplateOut]:
+    """List the researcher's templates newest first."""
     statement = (
         select(ActivityTemplate)
         .where(ActivityTemplate.owner_user_id == owner.id)
@@ -123,6 +128,7 @@ def activity_payload_from_template(
     template_id: uuid.UUID,
     title: str | None,
 ) -> ActivityCreate:
+    """Load an owner-scoped template and validate it into an ``ActivityCreate`` payload."""
     template = session.scalar(
         select(ActivityTemplate).where(
             ActivityTemplate.id == template_id,
@@ -149,6 +155,7 @@ def record_created_from_template(
     activity: Activity,
     template_id: uuid.UUID,
 ) -> None:
+    """Audit when a new activity is instantiated from a template."""
     record(
         session,
         actor,
@@ -162,6 +169,7 @@ def record_created_from_template(
 def delete_template(
     session: Session, owner: UserAccount, template_id: uuid.UUID
 ) -> None:
+    """Delete a template owned by the current researcher."""
     template = session.scalar(
         select(ActivityTemplate).where(
             ActivityTemplate.id == template_id,

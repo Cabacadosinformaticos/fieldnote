@@ -32,6 +32,7 @@ class StudyAccess:
 def _resolve_user(
     credentials: HTTPAuthorizationCredentials | None, session: Session
 ) -> UserAccount:
+    """Decode the Bearer JWT, load the user row and reject locked/deactivated accounts."""
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise ApiError(401, "not_authenticated", "Authentication is required.")
     try:
@@ -50,6 +51,7 @@ def _resolve_user(
         raise ApiError(
             401, "invalid_token", "The access token is invalid.", {"WWW-Authenticate": "Bearer"}
         )
+    # Check lock state on every request so locking an account cuts off even valid JWTs.
     if user.locked_until is not None and user.locked_until > datetime.now(UTC):
         raise ApiError(403, "account_locked", "This account is locked.")
     return user
@@ -59,12 +61,14 @@ def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     session: Annotated[Session, Depends(get_session)],
 ) -> UserAccount:
+    """FastAPI dependency returning the authenticated portal user."""
     return _resolve_user(credentials, session)
 
 
 def require_admin(
     user: Annotated[UserAccount, Depends(current_user)],
 ) -> UserAccount:
+    """Restrict an endpoint to global administrators."""
     if user.role != UserRole.ADMIN:
         raise ApiError(403, "forbidden", "Administrator access is required.")
     return user
@@ -82,6 +86,7 @@ def require_study_role(*roles: StudyRole):
         user: Annotated[UserAccount, Depends(current_user)],
         session: Annotated[Session, Depends(get_session)],
     ) -> StudyAccess:
+        # Admin bypasses StudyMember on purpose; keep this check before the membership lookup.
         if user.role == UserRole.ADMIN:
             return StudyAccess(user=user, role=None, is_admin=True)
         member = session.get(StudyMember, (study_id, user.id))
@@ -98,6 +103,7 @@ def current_participant(
     session: Annotated[Session, Depends(get_session)],
     authorization: Annotated[str | None, Header(alias="Authorization")] = None,
 ) -> Participant:
+    """Authenticate a mobile participant via ``Authorization: Device <token>``."""
     scheme, _, raw = (authorization or "").partition(" ")
     token = raw.strip()
     if scheme.lower() != "device" or not token:
@@ -107,6 +113,7 @@ def current_participant(
     participant = session.scalar(select(Participant).where(Participant.device_token_hash == digest))
     if participant is None or participant.device_token_hash is None:
         raise ApiError(401, "invalid_device_token", "The device token is invalid.")
+    # Compare digest in constant time as defence in depth alongside the DB equality lookup.
     if not hmac.compare_digest(participant.device_token_hash, digest):
         raise ApiError(401, "invalid_device_token", "The device token is invalid.")
     return participant

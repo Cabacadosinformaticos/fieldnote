@@ -1,3 +1,5 @@
+"""Schemas for researcher-side participant management, identities and approvals."""
+
 import uuid
 from datetime import date, datetime, time
 from typing import Literal
@@ -8,18 +10,24 @@ from app.models.enums import Locale, ParticipantStatus
 
 
 class ParticipantCreate(BaseModel):
+    """Optional alias and contact details when inviting a participant individually."""
+
     alias: str | None = Field(default=None, min_length=1, max_length=80)
     name: str | None = Field(default=None, max_length=200)
     email: str | None = Field(default=None, max_length=320)
 
 
 class RecentAdherenceDay(BaseModel):
+    """One day's answered/sent totals for the mini adherence sparkline."""
+
     date: date
     answered: int
     sent: int
 
 
 class PersonalInviteCodeOut(BaseModel):
+    """Single-use personal code returned once at creation time."""
+
     code: str
     expires_at: datetime
 
@@ -31,11 +39,15 @@ class AvailabilityIntervalOut(BaseModel):
 
 
 class AvailabilitySummaryOut(BaseModel):
+    """Read-only summary of a participant's declared availability windows."""
+
     any_time: bool
     intervals: list[AvailabilityIntervalOut]
 
 
 class ParticipantOut(BaseModel):
+    """Pseudonymous participant row shown in the study roster."""
+
     id: uuid.UUID
     alias: str | None
     status: ParticipantStatus
@@ -53,10 +65,14 @@ class ParticipantOut(BaseModel):
 
 
 class ParticipantAddedOut(ParticipantOut):
+    """Creation response carrying the plaintext personal invite code before hashing."""
+
     invite_code: PersonalInviteCodeOut
 
 
 class ParticipantIdentityOut(BaseModel):
+    """Contact fields kept in the separate identity table."""
+
     name: str | None
     email: str | None
 

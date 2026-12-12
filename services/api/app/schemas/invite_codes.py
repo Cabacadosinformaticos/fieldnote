@@ -1,3 +1,5 @@
+"""Request and response schemas for reusable study invite codes."""
+
 import uuid
 from datetime import date, datetime
 
@@ -5,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class StudyCodeCreate(BaseModel):
+    """Configuration for a new study-wide invite code (poster/QR/link)."""
+
     name: str = Field(min_length=1, max_length=120)
     end_date: date
     max_uses: int | None = Field(default=None, ge=1)
@@ -26,6 +30,8 @@ class StudyCodeUpdate(BaseModel):
 
 
 class StudyCodeOut(BaseModel):
+    """Study invite code with derived lifecycle state and approval counters."""
+
     id: uuid.UUID
     name: str
     code: str

@@ -75,6 +75,7 @@ class SubmissionResult:
 def request_upload_url(
     session: Session, participant: Participant, payload: MediaUploadRequest
 ) -> UploadTicket:
+    """Validate media metadata/size, stage a ``PENDING`` row, and return a presigned PUT URL."""
     _require_active(participant, "upload media")
     mime_type = payload.mime_type.strip().lower()
     max_bytes = MEDIA_LIMITS.get(mime_type)
@@ -120,8 +121,10 @@ def request_upload_url(
 def submit_entry(
     session: Session, participant: Participant, payload: EntrySubmitRequest
 ) -> SubmissionResult:
+    """Persist an entry idempotently, attach media, mark any prompt answered, and enqueue events."""
     _require_active(participant, "submit entries")
 
+    # o cliente escolhe o UUID antes de enviar para isto ser idempotente
     content_sha256 = payload.content_sha256.lower()
     existing = session.get(Entry, payload.id)
     if existing is not None:
@@ -232,6 +235,7 @@ def submit_entry(
 def _resolve_existing(
     existing: Entry, participant: Participant, content_sha256: str
 ) -> SubmissionResult:
+    """Treat matching participant + content hash as an idempotent retry; reject anything else."""
     if (
         existing.participant_id == participant.id
         and existing.content_sha256.lower() == content_sha256
@@ -293,6 +297,7 @@ def _ensure_prompt_open(prompt: Prompt, now: datetime) -> None:
 
 
 def _validate_fields(payload: EntrySubmitRequest, activity: Activity) -> None:
+    """Check entry payload fields against the activity's configured type and options."""
     entry_type = payload.entry_type
     if entry_type.value not in set(activity.entry_types):
         raise ApiError(422, "entry_type_not_allowed", "The activity does not accept this type.")
@@ -323,6 +328,7 @@ def _validate_fields(payload: EntrySubmitRequest, activity: Activity) -> None:
 
 
 def _validate_entry_context(payload: EntrySubmitRequest) -> None:
+    """Validate weather-location pairing, freshness window, and gallery capture metadata."""
     if payload.weather is not None:
         if payload.latitude is None or payload.longitude is None:
             raise ApiError(
@@ -355,6 +361,7 @@ def _validate_entry_context(payload: EntrySubmitRequest) -> None:
 
 
 def _validate_route(payload: EntrySubmitRequest, activity: Activity) -> None:
+    """Ensure route tracking was enabled and GPS breadcrumbs stay near ``recorded_at``."""
     if payload.route is None:
         return
     if not activity.track_route:
@@ -372,6 +379,7 @@ def _validate_route(payload: EntrySubmitRequest, activity: Activity) -> None:
 
 
 def _validate_scale(payload: EntrySubmitRequest, activity: Activity) -> None:
+    """Verify the scale shown on the phone matches the activity and its value is in range."""
     if payload.value is None:
         raise ApiError(422, "value_required", "A scale entry needs the chosen value.")
     if payload.scale_shown is None:
@@ -398,7 +406,7 @@ def _validate_scale(payload: EntrySubmitRequest, activity: Activity) -> None:
         raise invalid
     if options.get("points") is not None and points != options["points"]:
         raise invalid
-    # An eleven-point numbers scale shows 0 to 10 (FR-111); the other scales count from 1.
+    # 11-point numbers scale is 0..10 while everything else starts at 1, because surveys are weird.
     lowest = 0 if scale_type == "numbers" and points == 11 else 1
     highest = 10 if scale_type == "numbers" and points == 11 else points
     if not lowest <= value <= highest:
@@ -479,6 +487,7 @@ def _check_free_entry(
     recorded_at: datetime,
     now: datetime,
 ) -> None:
+    """Enforce the per-local-day free-entry cap while allowing older offline submissions."""
     if not activity.allow_free_entries:
         raise ApiError(403, "free_entries_not_allowed", "The activity does not allow free entries.")
     if activity.max_free_entries_per_day is None:
@@ -497,6 +506,7 @@ def _check_free_entry(
 def _validate_media(
     session: Session, participant: Participant, payload: EntrySubmitRequest
 ) -> list[MediaObject]:
+    """Verify ownership, MIME compatibility, S3 presence, and drawing file constraints."""
     ids = payload.media_object_ids
     if len(set(ids)) != len(ids):
         raise ApiError(422, "duplicate_media_object", "A media file was sent twice.")
@@ -529,6 +539,7 @@ def _validate_media(
             raise ApiError(409, "media_not_uploaded", "The media file has not been uploaded.")
 
     if payload.entry_type == EntryType.DRAWING:
+        # Drawings carry a PNG plus an optional background photo, never two PNGs.
         mime_types = [by_id[media_id].mime_type.lower() for media_id in ids]
         if (
             len(mime_types) not in (1, 2)

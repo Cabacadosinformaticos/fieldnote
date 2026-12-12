@@ -10,6 +10,8 @@ from app.models.enums import EntryType
 
 
 class OverviewParticipantCounts(BaseModel):
+    """Participant totals broken down by lifecycle status."""
+
     total: int = 0
     active: int = 0
     pending_approval: int = 0
@@ -19,6 +21,8 @@ class OverviewParticipantCounts(BaseModel):
 
 
 class OverviewEntryCounts(BaseModel):
+    """Summary counters for submitted entries overall and on the current study day."""
+
     total: int = 0
     today: int = 0
     today_answered: int = 0
@@ -26,6 +30,8 @@ class OverviewEntryCounts(BaseModel):
 
 
 class OverviewAdherence(BaseModel):
+    """Prompt funnel counts and response percentage for a window."""
+
     answered: int = 0
     sent: int = 0
     shown: int = 0
@@ -36,6 +42,8 @@ class OverviewAdherence(BaseModel):
 
 
 class OverviewDay(BaseModel):
+    """Per-day breakdown used by the overview adherence chart."""
+
     date: date
     answered: int = 0
     expired: int = 0
@@ -46,6 +54,8 @@ class OverviewDay(BaseModel):
 
 
 class OverviewActivityEntries(BaseModel):
+    """Entry volume per activity, split by free and late submissions."""
+
     activity_id: uuid.UUID
     title: str
     total: int = 0
@@ -54,6 +64,8 @@ class OverviewActivityEntries(BaseModel):
 
 
 class OverviewEntry(BaseModel):
+    """Minimal entry preview shown in the overview's recent activity feed."""
+
     id: uuid.UUID
     participant_id: uuid.UUID
     participant_alias: str | None
@@ -66,6 +78,8 @@ class OverviewEntry(BaseModel):
 
 
 class OverviewAlert(BaseModel):
+    """Actionable warning card surfaced on the overview (e.g. silent participants, failing media)."""
+
     kind: Literal[
         "pending_approval",
         "no_entries",
@@ -87,6 +101,8 @@ class OverviewAlert(BaseModel):
 
 
 class StudyOverviewOut(BaseModel):
+    """Top-level payload for the study overview dashboard."""
+
     study_id: uuid.UUID
     date: date
     timezone: str

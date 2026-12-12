@@ -44,8 +44,8 @@ from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 from app.services.erasure import ERASED_ACTION
 from app.services.erasure_requests import DONE_ACTION as REQUEST_DONE_ACTION
 
-# The schema has no ``active`` column, so an account deactivated by an administrator is locked
-# until this moment. The access token already issued keeps working until it expires (UC14).
+# 9999-12-31 is our "forever" lock until we ever add a boolean column (we probably won't).
+# The access token already issued keeps working until it expires (UC14).
 LOCKED_UNTIL = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
 
 ACCOUNT_NOT_FOUND = "The account does not exist."
@@ -132,6 +132,7 @@ def is_deactivated(user: UserAccount) -> bool:
 
 
 def account_state(user: UserAccount, now: datetime | None = None) -> str:
+    """Map ``locked_until`` into the three UI states: deactivated, locked, or active."""
     if is_deactivated(user):
         return "deactivated"
     if is_locked(user, now):
@@ -185,6 +186,7 @@ def list_accounts(session: Session) -> list[AccountSummary]:
 
 
 def account_summary(session: Session, user: UserAccount) -> AccountSummary:
+    """Single-account version of ``list_accounts`` used after mutations."""
     studies = session.scalar(
         select(func.count()).select_from(StudyMember).where(StudyMember.user_id == user.id)
     )
@@ -329,6 +331,7 @@ def lock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> Us
 
 
 def unlock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> UserAccount:
+    """Clear either an admin deactivation or an automatic login-failure lockout."""
     user = _get_account(session, user_id)
     was_deactivated = is_deactivated(user)
     user.locked_until = None
@@ -448,6 +451,7 @@ def _audit_search(term: str):
     (FR-104, NFR-77). A pseudonym matches only the rows of participants with that alias, and a
     study title only the rows whose target or details name that study.
     """
+    # Escape LIKE wildcards so a search for "%" or "_" doesn't match every row.
     escaped = term.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     pattern = f"%{escaped}%"
 
@@ -480,6 +484,7 @@ def list_audit(
     cursor: int | None = None,
     limit: int = 50,
 ) -> AuditPage:
+    """Filter and keyset-paginate the audit log newest-first."""
     conditions = []
     if actor_type is not None:
         conditions.append(AuditLog.actor_type == actor_type)
@@ -509,6 +514,7 @@ def list_audit(
     if cursor is not None:
         conditions.append(AuditLog.id < cursor)
 
+    # Fetch limit + 1 rows so we know whether a next page exists without a second query.
     rows = list(
         session.scalars(
             select(AuditLog).where(*conditions).order_by(AuditLog.id.desc()).limit(limit + 1)
@@ -655,11 +661,13 @@ def _request_participants(
 
 
 def _encode_erasure_cursor(at: datetime, kind: str, audit_id: int, request_id: str) -> str:
+    """Pack the 4-part keyset tuple of the merged erasure union into an opaque cursor."""
     raw = f"{_as_utc(at).isoformat()}|{kind}|{audit_id}|{request_id}"
     return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
 
 
 def _decode_erasure_cursor(value: str) -> tuple[datetime, str, int, str]:
+    """Decode and validate a completed-erasures keyset cursor."""
     try:
         padded = value + "=" * (-len(value) % 4)
         raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
@@ -734,6 +742,8 @@ def list_erasures(
         ~linked_via_participant,
     )
 
+    # Use the same 4-column tuple in SQL as the sort order so keyset pagination stays exact across
+    # ties between requests and standalone audit rows.
     combined = union_all(requests_q, audits_q).subquery()
     statement = select(
         combined.c.at, combined.c.kind, combined.c.audit_id, combined.c.request_id
@@ -911,7 +921,7 @@ def detail_study_titles(session: Session, events: list[AuditLog]) -> dict[str, s
 def _bound_as_utc(value: datetime | date, *, end_of_day: bool) -> datetime:
     if isinstance(value, datetime):
         return _as_utc(value)
-    # Date-only bounds come from the Lisbon calendar day filter, not UTC midnight.
+    # Lisbon switches to UTC+1 in March, so never replace this with UTC midnight.
     boundary = time.max if end_of_day else time.min
     return datetime.combine(value, boundary, tzinfo=ZoneInfo("Europe/Lisbon")).astimezone(UTC)
 

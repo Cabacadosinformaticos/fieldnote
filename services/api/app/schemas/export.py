@@ -10,10 +10,14 @@ from app.models.enums import EntryType
 
 
 class ExportColumnsResponse(BaseModel):
+    """Ordered list of CSV headers that will be generated for the chosen export options."""
+
     columns: list[str] = Field(default_factory=list)
 
 
 class ExportTicketRequest(BaseModel):
+    """Parameters baked into a short-lived download ticket for the streaming endpoint."""
+
     include_location: bool = False
     include_identity: bool = False
     include_media: bool = False
@@ -33,10 +37,13 @@ class ExportTicketRequest(BaseModel):
 
 class ExportTicketResponse(BaseModel):
     url: str
+    # Short TTL: enough for the browser to kick off the download, not to bookmark or share it.
     expires_in: int = 60
 
 
 class ExportHistoryItem(BaseModel):
+    """One past export reconstructed from the study's audit log."""
+
     id: int
     who: str
     when: datetime
@@ -51,4 +58,6 @@ class ExportHistoryItem(BaseModel):
 
 
 class ExportHistoryResponse(BaseModel):
+    """Recent export audit entries for the study."""
+
     items: list[ExportHistoryItem] = Field(default_factory=list)

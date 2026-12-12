@@ -58,11 +58,13 @@ _SCALE_LABEL_KEYS = {
 
 
 def encode_cursor(recorded_at: datetime, entry_id: uuid.UUID) -> str:
+    """Encode the (recorded_at, id) keyset pair for entries pagination."""
     raw = f"{recorded_at.isoformat()}|{entry_id}"
     return base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii").rstrip("=")
 
 
 def decode_cursor(value: str) -> tuple[datetime, uuid.UUID]:
+    """Parse a pagination cursor or return 400 on malformed input."""
     try:
         padded = value + "=" * (-len(value) % 4)
         raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
@@ -81,6 +83,7 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _visible_participant_clause(study_id: uuid.UUID):
+    """Gate every researcher query to statuses whose data may be shown."""
     return and_(
         Participant.study_id == study_id,
         Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
@@ -142,6 +145,7 @@ def _entry_dict(
     urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
     thumbnail_urls: dict[uuid.UUID, tuple[str, datetime]] | None = None,
 ) -> dict[str, object]:
+    """Assemble the API representation of an entry; omits heavy route points on list views."""
     urls = urls or {}
     thumbnail_urls = thumbnail_urls or {}
     return {
@@ -270,6 +274,7 @@ def list_entries(
     cursor: str | None = None,
     limit: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, object]:
+    """Return a keyset-paginated slice of entries along with faceted filter counts."""
     limit = max(1, min(limit, MAX_PAGE_SIZE))
 
     # The type chips show how many entries of each type match every other filter, so the type
@@ -310,8 +315,7 @@ def list_entries(
     ):
         type_totals[kind] = count
 
-    # Free and late badges keep counting against all other active filters so toggling one does not
-    # zero the other out.
+    # Counting free and late separately so ticking one filter chip doesn't wipe the other badge.
     flag_base_conditions = entry_conditions(
         study_id,
         participant_id=participant_id,
@@ -400,6 +404,7 @@ def list_entries(
         for entry, alias, activity_title in rows
     ]
     if thumbnail_urls:
+        # Yes, this logs one audit row per page load if thumbnails are present.
         record(
             session,
             user,
@@ -430,6 +435,7 @@ def get_entry(
     entry_id: uuid.UUID,
     user: UserAccount,
 ) -> dict[str, object]:
+    """Fetch a single entry with presigned media URLs and audit sensitive accesses."""
     row = session.execute(_entry_statement(study_id).where(Entry.id == entry_id)).one_or_none()
     if row is None:
         raise ApiError(404, "not_found", "The entry was not found.")
@@ -606,6 +612,7 @@ def timeline(
     end: datetime | None = None,
     zoom: str = "day",
 ) -> dict[str, object]:
+    """Build per-participant lanes of entries and expired-prompt markers over a time window."""
     end = _as_utc(end) if end is not None else datetime.now(UTC)
     start = _as_utc(start) if start is not None else end - timedelta(days=7)
     if start >= end:
@@ -698,6 +705,7 @@ def timeline(
 
 
 def _study_days(study: Study, prompts: list[Prompt]) -> list[date]:
+    """Return the inclusive date axis for the adherence grid, falling back to prompt dates."""
     if study.starts_on is not None and study.ends_on is not None:
         days = []
         current = study.starts_on
@@ -717,6 +725,7 @@ def _study_days(study: Study, prompts: list[Prompt]) -> list[date]:
 
 
 def _cell_state(prompts: list[Prompt]) -> str:
+    """Pick the highest-priority status when multiple prompts share a (day, occurrence) cell."""
     statuses = {prompt.status for prompt in prompts}
     if PromptStatus.ANSWERED in statuses:
         return "answered"
@@ -730,6 +739,7 @@ def _cell_state(prompts: list[Prompt]) -> str:
 def adherence(
     session: Session, study_id: uuid.UUID, participant_id: uuid.UUID
 ) -> dict[str, object]:
+    """Compute the day-by-occurrence adherence matrix and summary rate for one participant."""
     participant = session.get(Participant, participant_id)
     if (
         participant is None
@@ -801,6 +811,7 @@ def adherence(
     expired = sum(1 for prompt in prompts if prompt.status == PromptStatus.EXPIRED)
     sent_pending = sum(1 for prompt in prompts if prompt.status == PromptStatus.SENT)
     not_sent = sum(1 for prompt in prompts if prompt.status == PromptStatus.PLANNED)
+    # Exclude still-planned future prompts from the denominator so adherence isn't artificially low.
     denominator = answered + expired + sent_pending
     percentage = round(answered * 100 / denominator, 1) if denominator else 0.0
 

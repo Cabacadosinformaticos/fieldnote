@@ -36,11 +36,14 @@ _BROWSERS = (
 
 @dataclass(frozen=True)
 class RequestOrigin:
+    """Client category, parsed peer IP and simplified browser name for one request."""
+
     client: str
     ip: str | None
     browser: str | None
 
 
+# ContextVars isolate concurrent async/threaded requests and background jobs.
 _request_origin: ContextVar[RequestOrigin | None] = ContextVar("request_origin", default=None)
 _process_client: ContextVar[str | None] = ContextVar("process_origin_client", default=None)
 
@@ -58,10 +61,12 @@ def bind(request: Request) -> Token[RequestOrigin | None]:
 
 
 def reset(token: Token[RequestOrigin | None]) -> None:
+    """Restore the previous ContextVar value at the end of a request."""
     _request_origin.reset(token)
 
 
 def current() -> RequestOrigin | None:
+    """Return the bound origin for the active request, or None outside HTTP."""
     return _request_origin.get()
 
 
@@ -79,6 +84,7 @@ def process_client() -> str | None:
 
 
 def _client(request: Request) -> str:
+    """Classify the caller as portal vs Android/iOS app from auth scheme or route prefix."""
     scheme, _, _ = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() in _APP_SCHEMES or request.url.path.startswith(_APP_PATHS):
         return APP_IOS if _is_ios(request.headers.get("user-agent", "")) else APP_ANDROID
@@ -114,6 +120,7 @@ def client_address(request: Request) -> str | None:
 
 
 def _browser(user_agent: str) -> str | None:
+    # Edge and Chrome both pretend to be Safari in their UA string, so Safari goes last.
     for markers, name in _BROWSERS:
         if any(marker in user_agent for marker in markers):
             return name

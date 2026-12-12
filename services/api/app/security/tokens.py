@@ -40,18 +40,22 @@ class RefreshTokenReuse(Exception):
 
 @dataclass(frozen=True)
 class AccessTokenClaims:
+    """Verified claims extracted from a portal access JWT."""
+
     user_id: uuid.UUID
     role: str
     expires_at: datetime
 
 
 def _jwt_secret() -> str:
+    """Fail loudly if the signing secret is missing rather than signing with an empty key."""
     if not settings.jwt_secret:
         raise RuntimeError("The JWT secret is not configured.")
     return settings.jwt_secret
 
 
 def create_access_token(user: UserAccount, expires_in: timedelta | None = None) -> str:
+    """Mint a short-lived HS256 JWT carrying user id, role and issuer."""
     now = datetime.now(UTC)
     lifetime = expires_in or timedelta(minutes=settings.access_token_minutes)
     payload = {
@@ -66,6 +70,7 @@ def create_access_token(user: UserAccount, expires_in: timedelta | None = None) 
 
 
 def decode_access_token(token: str) -> AccessTokenClaims:
+    """Verify signature, issuer, expiry and ``type=access`` before returning claims."""
     try:
         payload = jwt.decode(
             token,
@@ -79,6 +84,7 @@ def decode_access_token(token: str) -> AccessTokenClaims:
     except jwt.InvalidTokenError as exc:
         raise TokenError from exc
 
+    # Reject export tickets or other JWT types signed with the same secret.
     if payload.get("type") != "access":
         raise TokenError
     try:
@@ -93,6 +99,7 @@ def decode_access_token(token: str) -> AccessTokenClaims:
 
 
 def hash_token(token: str) -> str:
+    """SHA-256 digest used for refresh tokens, reset links and device tokens."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
@@ -102,6 +109,7 @@ def create_refresh_token(
     family_id: uuid.UUID | None = None,
     expires_in: timedelta | None = None,
 ) -> tuple[str, RefreshToken]:
+    """Create and flush a new opaque refresh token in a new or existing rotation family."""
     raw = secrets.token_urlsafe(32)
     lifetime = expires_in or timedelta(days=settings.refresh_token_days)
     row = RefreshToken(
@@ -118,6 +126,7 @@ def create_refresh_token(
 def find_refresh_token(
     session: Session, raw: str, *, for_update: bool = False
 ) -> RefreshToken | None:
+    """Look up a refresh token by SHA-256 hash, optionally locking the row for rotation."""
     digest = hash_token(raw)
     statement = select(RefreshToken).where(RefreshToken.token_hash == digest)
     if for_update:
@@ -129,6 +138,7 @@ def find_refresh_token(
 
 
 def revoke_family(session: Session, family_id: uuid.UUID) -> None:
+    """Revoke every active token in a rotation family at once."""
     session.execute(
         update(RefreshToken)
         .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
@@ -137,6 +147,8 @@ def revoke_family(session: Session, family_id: uuid.UUID) -> None:
 
 
 def rotate_refresh_token(session: Session, raw: str) -> tuple[str, RefreshToken]:
+    """Rotate a valid refresh token, or revoke the whole family if an old token is replayed."""
+    # Lock the row so two concurrent /refresh calls cannot mint two valid successors.
     row = find_refresh_token(session, raw, for_update=True)
     if row is None:
         raise InvalidRefreshToken
@@ -144,8 +156,7 @@ def rotate_refresh_token(session: Session, raw: str) -> tuple[str, RefreshToken]
     if row.revoked_at is not None or row.expires_at <= now:
         raise InvalidRefreshToken
     if row.superseded_at is not None:
-        # Someone kept a copy of a token that was already rotated. Revoke the whole family
-        # so the copy of the current token stops working too.
+        # Someone kept a copy of a token that was already rotated; assume theft and kill the family.
         revoke_family(session, row.family_id)
         raise RefreshTokenReuse(row.family_id, row.user_id)
     row.superseded_at = now
@@ -154,6 +165,7 @@ def rotate_refresh_token(session: Session, raw: str) -> tuple[str, RefreshToken]
 
 
 def revoke_family_for_token(session: Session, raw: str) -> RefreshToken | None:
+    """Revoke the whole token family on logout using any token belonging to it."""
     row = find_refresh_token(session, raw, for_update=True)
     if row is not None:
         revoke_family(session, row.family_id)

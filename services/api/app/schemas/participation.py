@@ -18,16 +18,22 @@ from app.models.enums import (
 
 
 class InvitationLookupRequest(BaseModel):
+    """Code lookup payload before accepting an invitation; android_id detects re-joins."""
+
     code: str = Field(min_length=1, max_length=32)
     android_id: str | None = Field(default=None, max_length=128)
 
 
 class StudyAnswerIn(BaseModel):
+    """Answer to one onboarding study question."""
+
     question_id: uuid.UUID
     answer: str | list[str]
 
 
 class InvitationAcceptRequest(BaseModel):
+    """Payload submitted when the participant accepts consent and joins a study."""
+
     code: str = Field(min_length=1, max_length=32)
     android_id: str | None = Field(default=None, max_length=128)
     locale: Locale = Locale.PT
@@ -43,6 +49,8 @@ class StudyTeamMemberOut(BaseModel):
 
 
 class StudyCardOut(BaseModel):
+    """Study metadata shown on the consent/join screen."""
+
     id: uuid.UUID
     title: str
     description: str | None
@@ -59,6 +67,8 @@ class StudyCardOut(BaseModel):
 
 
 class StudyQuestionOut(BaseModel):
+    """Onboarding question presented to prospective participants."""
+
     id: uuid.UUID
     position: int
     kind: QuestionKind
@@ -67,6 +77,8 @@ class StudyQuestionOut(BaseModel):
 
 
 class ExistingParticipationOut(BaseModel):
+    """Prior participation state on the same device so the app can offer return or erasure."""
+
     status: ParticipantStatus
     alias: str | None
     can_return: bool
@@ -79,6 +91,8 @@ class ExistingParticipationOut(BaseModel):
 
 
 class InvitationLookupResponse(BaseModel):
+    """Everything the app needs to render the join flow for a given invite code."""
+
     code_kind: InviteCodeKind
     study: StudyCardOut
     requires_approval: bool
@@ -89,6 +103,8 @@ class InvitationLookupResponse(BaseModel):
 
 
 class StudySummaryOut(BaseModel):
+    """Compact study settings kept on the active participant session."""
+
     id: uuid.UUID
     title: str
     description: str | None
@@ -103,6 +119,8 @@ class StudySummaryOut(BaseModel):
 
 
 class ParticipantMeOut(BaseModel):
+    """Current participant state synced to the mobile app."""
+
     id: uuid.UUID
     study: StudySummaryOut
     status: ParticipantStatus
@@ -119,6 +137,8 @@ class ParticipantMeOut(BaseModel):
 
 
 class InvitationAcceptResponse(BaseModel):
+    """Join outcome plus the freshly minted device token when access is granted."""
+
     outcome: Literal[
         "joined",
         "returned",
@@ -132,6 +152,8 @@ class InvitationAcceptResponse(BaseModel):
 
 
 class ApprovalStatusOut(BaseModel):
+    """Polling response for participants waiting on researcher approval."""
+
     status: ParticipantStatus
     alias: str | None
     decided_at: datetime | None
@@ -149,6 +171,8 @@ class AcceptedConsentOut(BaseModel):
 
 
 class AvailabilityIntervalIn(BaseModel):
+    """A single recurring time window on one or more ISO weekdays."""
+
     start_time: time
     end_time: time
     weekdays: list[int] = Field(min_length=1, max_length=7)
@@ -156,6 +180,7 @@ class AvailabilityIntervalIn(BaseModel):
     @field_validator("weekdays")
     @classmethod
     def _validate_weekdays(cls, value: list[int]) -> list[int]:
+        # 1 = segunda, 7 = domingo, não confundir com o getDay() do JS
         if any(day < 1 or day > 7 for day in value):
             raise ValueError("Weekdays are the numbers 1 to 7.")
         if len(set(value)) != len(value):
@@ -164,12 +189,15 @@ class AvailabilityIntervalIn(BaseModel):
 
     @model_validator(mode="after")
     def _validate_interval(self) -> "AvailabilityIntervalIn":
+        # Overnight ranges must be split across consecutive days on the client.
         if self.start_time >= self.end_time:
             raise ValueError("The start time must be before the end time.")
         return self
 
 
 class AvailabilityUpdate(BaseModel):
+    """Participant availability preference: either 'any time' or explicit intervals."""
+
     any_time: bool = False
     intervals: list[AvailabilityIntervalIn] = Field(default_factory=list)
 
@@ -194,10 +222,14 @@ class AvailabilityOut(BaseModel):
 
 
 class PushTokenUpdate(BaseModel):
+    """Push token registration body; null clears the token on sign-out."""
+
     push_token: str | None = Field(default=None, max_length=512)
 
 
 class OpenPromptOut(BaseModel):
+    """A prompt currently open or upcoming for the participant to answer."""
+
     id: uuid.UUID
     activity_id: uuid.UUID
     title: str
@@ -252,4 +284,6 @@ class FreeEntryActivityOut(BaseModel):
 
 
 class ErasureRequest(BaseModel):
+    """Explicit confirmation string required to schedule self-erasure."""
+
     confirmation: str = Field(min_length=1, max_length=20)

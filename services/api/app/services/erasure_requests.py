@@ -107,6 +107,7 @@ def _validate_received_at(session: Session, study: Study, received_at: datetime)
 def _participant_for_update(
     session: Session, study_id: uuid.UUID, participant_id: uuid.UUID
 ) -> Participant:
+    """Lock the participant row so status checks and request creation don't race."""
     participant = session.scalar(
         select(Participant)
         .where(Participant.id == participant_id, Participant.study_id == study_id)
@@ -120,6 +121,7 @@ def _participant_for_update(
 def pending_request(
     session: Session, study_id: uuid.UUID, participant_id: uuid.UUID
 ) -> ErasureRequest | None:
+    """Return the active pending request for a study participant, if any."""
     return session.scalar(
         select(ErasureRequest)
         .where(
@@ -152,6 +154,7 @@ def create_request(
     user: UserAccount,
     received_at: datetime,
 ) -> ErasureRequest:
+    """Queue a team-approved erasure request for the administrator."""
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", STUDY_NOT_FOUND)
@@ -199,6 +202,7 @@ def create_request(
 def cancel_request(
     session: Session, study_id: uuid.UUID, participant_id: uuid.UUID, user: UserAccount
 ) -> ErasureRequest:
+    """Cancel a pending erasure request before the administrator executes it."""
     request = session.scalar(
         select(ErasureRequest)
         .where(
@@ -353,6 +357,7 @@ def _member_roles(
 
 
 def list_pending(session: Session) -> list[PendingRequest]:
+    """Build the admin pending-erasure queue with study context and current data counts."""
     # Outer joins keep a pending request visible even if the participant row is already gone
     # (for example while S3 file deletion is waiting for retry) or hidden.
     rows = session.execute(
@@ -386,6 +391,7 @@ def list_pending(session: Session) -> list[PendingRequest]:
         ):
             entry_counts[participant_id][str(entry_type)] = count
 
+        # Yes, we query media count per participant here; the pending queue is small anyway.
         files = {
             participant_id: session.scalar(
                 select(func.count())
