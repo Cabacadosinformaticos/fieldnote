@@ -1,3 +1,6 @@
+// Study detail screen (/study/[id]).
+// Shows status badges, dates, research team, consent link, and state-driven actions (leave, return, erase).
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -105,6 +108,7 @@ type StudyDetailModel = {
   erasureRequestedAt: string | null;
 };
 
+// Maps live /participation/me response into the screen view model.
 function detailFromMe(me: ParticipantMe): StudyDetailModel {
   return {
     studyId: me.study.id,
@@ -121,6 +125,7 @@ function detailFromMe(me: ParticipantMe): StudyDetailModel {
   };
 }
 
+// Offline fallback built from SQLite participation cache plus any stored erasure due date.
 function detailFromCache(
   cached: Participation,
   erasureDueAt: string | null,
@@ -140,6 +145,7 @@ function detailFromCache(
   };
 }
 
+/** Derives status pills next to the study title; erasure_scheduled can coexist with ended. */
 function statusPillsFor(detail: StudyDetailModel, ended: boolean): StatusView[] {
   switch (detail.status) {
     case 'pending_approval':
@@ -170,6 +176,7 @@ function statusPillsFor(detail: StudyDetailModel, ended: boolean): StatusView[] 
   }
 }
 
+// Converts API response into the shape expected by local SQLite saveParticipation.
 function rowModel(me: ParticipantMe): ParticipationInput {
   return {
     studyId: me.study.id,
@@ -189,6 +196,7 @@ function rowModel(me: ParticipantMe): ParticipationInput {
 
 type SheetKind = 'leave' | 'cancel_request' | 'remove_local' | null;
 
+/** Route wrapper pairing the study details view with the study-scoped bottom tab bar. */
 export default function StudyDetailsRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
@@ -199,6 +207,7 @@ export default function StudyDetailsRoute() {
   );
 }
 
+/** Cache-first study detail view with live refresh, offline banner, and confirmation sheets. */
 function StudyDetailsScreen({ id }: { id: string | undefined }) {
   const [detail, setDetail] = useState<StudyDetailModel | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -209,6 +218,10 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * Hydrates immediately from local cache, then refreshes from /participation/me when online.
+   * Shows an offline banner if cached data exists, or an error card if nothing was cached.
+   */
   const load = useCallback(async () => {
     if (!id) {
       setLoading(false);
@@ -227,6 +240,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
 
     setToken(deviceToken);
+    // Without a device token we can only display whatever was cached locally.
     if (!deviceToken) {
       if (cached) {
         setOffline(true);
@@ -268,12 +282,14 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
   }, [id]);
 
+  // Re-fetch on focus (e.g. after returning from erasure or consent screens).
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  // Sync a fresh server payload to both component state and SQLite cache.
   const apply = async (next: ParticipantMe) => {
     setDetail(detailFromMe(next));
     setOffline(false);
@@ -288,6 +304,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     setSheet(kind);
   };
 
+  // Block closing the confirmation sheet while an API call is still in flight.
   const closeSheet = () => {
     if (!busy) {
       setSheet(null);
@@ -295,6 +312,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
   };
 
+  /** Withdraws an active participation via /me/leave (reversible via returnToStudy). */
   const leave = async () => {
     if (!token) {
       setSheetError(tm('study.leaveError'));
@@ -321,6 +339,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
   };
 
+  /** Cancels a pending_approval join request by scheduling erasure and wiping the study queue. */
   const cancelPendingRequest = async () => {
     if (!token || !detail) {
       setSheetError(tm('study.cancelRequestError'));
@@ -360,6 +379,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
   };
 
+  /** Removes a declined study locally; nothing exists on the server for it. */
   const removeFromPhone = async () => {
     if (!detail) {
       return;
@@ -378,6 +398,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
   };
 
+  /** Re-activates a withdrawn participation via /me/return. */
   const returnToStudy = async () => {
     if (!token) {
       return;
@@ -427,6 +448,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     );
   }
 
+  // Yes, we compute ended client-side too so cached offline views still reflect it.
   const ended = isStudyEnded({
     studyStatus: detail.studyStatus,
     endsOn: detail.endsOn,
@@ -434,6 +456,7 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
   });
   const pills = statusPillsFor(detail, ended);
   const actions = actionsFor(detail.status, ended);
+  // remove_local renders as a standalone secondary button below instead of inside the action card.
   const sectionActions = actions.filter((action) => action !== 'remove_local');
   const canRemoveLocal = actions.includes('remove_local');
 

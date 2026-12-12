@@ -1,3 +1,6 @@
+// Screen shown when a researcher removes a participant from a study (/study/removed).
+// Explains that prompts have stopped and points straight to the study data-erasure flow.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -15,12 +18,14 @@ import { tm } from '@/i18n/tm';
 import { getDeviceToken, getParticipation, saveParticipation } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Loads study title and team contacts (cache-first, then API) and links to study erasure. */
 export default function StudyRemovedScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [title, setTitle] = useState<string | null>(null);
   const [team, setTeam] = useState<TeamMemberLike[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  // Hydrate title and team from SQLite cache first so the screen isn't blank offline.
   useEffect(() => {
     let active = true;
 
@@ -37,7 +42,7 @@ export default function StudyRemovedScreen() {
 
       const token = await getDeviceToken(id).catch(() => null);
       if (!token) {
-        return;
+        return; // no token means we can't poll the server; keep cached info silently
       }
 
       try {
@@ -69,6 +74,7 @@ export default function StudyRemovedScreen() {
           timezone: data.study.timezone,
         }).catch(() => undefined);
       } catch {
+        // Show network error below the heading, while keeping any cached title and buttons usable.
         if (active) {
           setError(networkErrorMessage());
         }
@@ -127,6 +133,7 @@ export default function StudyRemovedScreen() {
         disabled={!id}
         label={tm('removed.erase')}
         onPress={() => {
+          // mandar logo para o ecrã de apagar dados deste estudo
           if (id) {
             router.push(moreHref(`/erase/${id}`));
           }

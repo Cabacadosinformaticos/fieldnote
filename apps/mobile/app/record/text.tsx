@@ -1,3 +1,6 @@
+// Free-text journal and note capture screen (/record/text).
+// Persists an in-memory draft while typing and queues the final entry offline.
+
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
@@ -30,6 +33,7 @@ import {
 } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Multiline text entry screen with tab-switch draft restoration and leave protection. */
 export default function TextRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -38,6 +42,7 @@ export default function TextRecordScreen() {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
+  // Restore any unfinished draft if the user switched capture tabs and came back.
   const [answer, setAnswer] = useState(() =>
     getRecordDraft(activityId, promptId),
   );
@@ -47,6 +52,7 @@ export default function TextRecordScreen() {
     shouldConfirmLeave({ text: answer }),
   );
 
+  // Bail early while loading from SQLite or if the activity/type isn't valid here.
   if (loading) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -83,6 +89,7 @@ export default function TextRecordScreen() {
     );
   }
 
+  // Require non-whitespace text, clear the draft once queued, then jump to the saved screen.
   const save = async () => {
     if (saving || !answer.trim()) {
       return;
@@ -128,10 +135,11 @@ export default function TextRecordScreen() {
           <Text style={styles.label}>{td('record.text.label')}</Text>
           <TextInput
             accessibilityLabel={td('record.text.label')}
-            maxLength={100000}
+            maxLength={100000} // arbitrary high ceiling so nobody pastes a whole novel into SQLite
             multiline
             onChangeText={(text) => {
               setAnswer(text);
+              // Keep draft store synced on each keystroke so switching capture types keeps the text.
               setRecordDraft(activity.id, activity.promptId, text);
             }}
             placeholder={td('record.text.placeholder')}

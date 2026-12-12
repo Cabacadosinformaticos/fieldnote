@@ -1,3 +1,6 @@
+// App settings and global data-erasure screen (/settings).
+// Links to account, pool, notifications, consents, and runs the "APAGAR" flow across all studies.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -48,6 +51,7 @@ import {
 } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Loads local study count, account state, and pool status on focus, and handles full-device erasure. */
 export default function SettingsScreen() {
   const { setReturnToInvitation } = useJoinSession();
   const [confirmation, setConfirmation] = useState('');
@@ -65,12 +69,15 @@ export default function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Require typing APAGAR explicitly before enabling the destructive button.
   const ready = confirmation.trim().toUpperCase() === 'APAGAR';
 
+  // Reads local participations first, then fetches confirmed/pending account and pool metadata.
   const load = useCallback(async () => {
     const rows = await listParticipations().catch(() => []);
     const accepted = rows.filter((row) => row.status !== 'declined');
     setCount(accepted.length);
+    // Jump straight to the consent screen if the person is only in a single study.
     setSingleConsentStudyId(accepted.length === 1 ? accepted[0].studyId : null);
 
     const confirmedToken = await getAccountToken().catch(() => null);
@@ -78,7 +85,7 @@ export default function SettingsScreen() {
       ? null
       : await getPendingAccountToken().catch(() => null);
     setHasAccountToken(Boolean(confirmedToken));
-    const displayToken = confirmedToken ?? pendingToken;
+    const displayToken = confirmedToken ?? pendingToken; // show pending recovery state until confirmed
     if (displayToken) {
       const { data } = await getAccount(displayToken);
       setAccount(data);
@@ -100,12 +107,14 @@ export default function SettingsScreen() {
     }
   }, []);
 
+  // Re-sync whenever returning from account, pool, or consent sub-screens.
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  /** Refreshes a single study from the server to fetch its authoritative erasure_due_at timestamp. */
   const fetchServerErasureDue = async (
     studyId: string,
     token: string,
@@ -130,6 +139,10 @@ export default function SettingsScreen() {
     return data.erasure_due_at;
   };
 
+  /**
+   * Schedules erasure across all local studies, leaves the pool, and optionally deletes the account.
+   * Continues past individual failures and summarises progress so retries stay idempotent.
+   */
   const runEraseAll = async (shouldDeleteAccount: boolean) => {
     if (busy) {
       return;
@@ -160,6 +173,7 @@ export default function SettingsScreen() {
       }
 
       try {
+        // Already scheduled on server: refresh due date and ensure local outbox is cleared.
         if (row.status === 'erasure_scheduled') {
           const dueAt = await fetchServerErasureDue(row.studyId, token);
           if (!dueAt) {
@@ -177,7 +191,7 @@ export default function SettingsScreen() {
 
         const { data, error: apiError } = await deviceClient(token).POST(
           '/api/v1/participation/me/erasure',
-          { body: { confirmation: 'APAGAR' } },
+          { body: { confirmation: 'APAGAR' } }, // yeah, APAGAR is hardcoded on the API side too
         );
 
         if (data) {
@@ -216,6 +230,7 @@ export default function SettingsScreen() {
         }
 
         if (code === 'erasure_not_applicable') {
+          // Study can't be erased server-side (e.g. already purged); drop local copy.
           await deleteParticipationLocal(row.studyId).catch(() => undefined);
           continue;
         }
@@ -227,6 +242,7 @@ export default function SettingsScreen() {
     }
 
     let otherFailed = false;
+    // Leave the participant pool if enrolled; invalid_pool_credential means it's already gone.
     const credential = await getPoolCredential().catch(() => null);
     if (credential) {
       const { error: apiError } = await leavePool(credential);
@@ -240,6 +256,7 @@ export default function SettingsScreen() {
       }
     }
 
+    // Only delete the account if the user toggled it on in the confirmation sheet.
     if (shouldDeleteAccount) {
       const accountToken = await getAccountToken().catch(() => null);
       if (accountToken) {
@@ -261,6 +278,7 @@ export default function SettingsScreen() {
     setConfirmOpen(false);
     await load();
 
+    // Stay on Settings and surface partial progress if any study, pool, or account step failed.
     if (summary.failed > 0 || otherFailed) {
       if (summary.total > 0 && summary.failed > 0) {
         setError(
@@ -296,6 +314,7 @@ export default function SettingsScreen() {
     router.replace('/');
   };
 
+  // If an account exists, ask via ConfirmSheet whether to delete the account as well.
   const startEraseAll = () => {
     if (!ready || busy) {
       return;

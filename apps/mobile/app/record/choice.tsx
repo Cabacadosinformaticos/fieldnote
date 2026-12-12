@@ -1,3 +1,6 @@
+// Multiple-choice capture screen under /record/choice.
+// Reads the cached prompt activity and queues the picked option offline-first.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -20,6 +23,7 @@ import { saveEntry } from '@/queue/save';
 import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Renders radio options for a choice activity and saves the participant's pick to the local outbox. */
 export default function ChoiceRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -31,10 +35,12 @@ export default function ChoiceRecordScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Guard against accidental back navigation once an option is selected.
   const leaveGuard = useRecordLeaveGuard(
     shouldConfirmLeave({ taken: selected !== null }),
   );
 
+  // Early returns for cache loading, missing activity, or mismatched capture type.
   if (loading) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -73,6 +79,7 @@ export default function ChoiceRecordScreen() {
     );
   }
 
+  // Write to the offline outbox first so it still saves with no signal; replace stops going back to edit.
   const save = async () => {
     if (saving || selected === null) {
       return;
@@ -81,7 +88,7 @@ export default function ChoiceRecordScreen() {
     setError(null);
     try {
       const entryId = await saveEntry({ activity, type: 'choice', choice: selected });
-      leaveGuard.allowLeave();
+      leaveGuard.allowLeave(); // disarm the prompt before navigating away
       router.replace({ pathname: '/record/saved', params: { id: entryId } });
     } catch {
       setError(td('record.saveError'));
@@ -89,6 +96,7 @@ export default function ChoiceRecordScreen() {
     }
   };
 
+  // Everything below works offline from the cached activity.
   return (
     <Screen
       contentStyle={[styles.content, { paddingBottom: bottomPadding }]}

@@ -1,3 +1,6 @@
+// Read-only accepted consent screen (/study/consent).
+// Fetches the signed consent snapshot from the API, falling back to locally cached consent offline.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -18,6 +21,7 @@ import {
 } from '@/state/participations';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+// Short Portuguese month names used by the timezone-aware date formatter.
 const MONTHS = [
   'jan.',
   'fev.',
@@ -66,6 +70,7 @@ type LoadState =
   | { kind: 'not_found'; studyTitle: string | null }
   | { kind: 'offline'; cached: Participation | null };
 
+/** Formats an ISO timestamp in the study's IANA timezone so late-night acceptances don't shift a day. */
 function formatDateInTimezone(
   isoValue: string,
   timezone?: string | null,
@@ -118,6 +123,7 @@ export function formatAcceptedLine(
   return tm('consentView.versionAccepted', { version, date: formatted });
 }
 
+// Adapt local cache or API consent payload into ConsentText's prop shape.
 function studyFromCache(cached: Participation): ConsentStudy {
   return {
     title: cached.title,
@@ -143,6 +149,7 @@ function studyFromConsent(
   };
 }
 
+// Treat both HTTP 404 and explicit consent_not_found codes as missing consent.
 function isConsentNotFound(response: Response, error: unknown): boolean {
   if (response.status === 404) {
     return true;
@@ -161,18 +168,20 @@ export default function AcceptedConsentScreen() {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
+  // Bump attempt counter to re-run the fetch effect after a transient network error.
   const retry = useCallback(() => {
     setState({ kind: 'loading' });
     setAttempt((current) => current + 1);
   }, []);
 
+  // Load cached participation + device client together, then fetch the live signed consent.
   useEffect(() => {
     if (!studyId) {
       router.replace('/(tabs)/studies');
       return;
     }
 
-    let active = true;
+    let active = true; // prevents setState after unmount or rapid studyId changes
 
     const load = async () => {
       const [cached, client] = await Promise.all([
@@ -190,12 +199,14 @@ export default function AcceptedConsentScreen() {
         return;
       }
 
+      // Have local cache but no device token -> render offline cached copy right away.
       if (!client) {
         setState({ kind: 'offline', cached });
         return;
       }
 
       try {
+        // Cast needed until OpenAPI codegen includes /me/consent in the generated client types.
         const consentClient = client as unknown as ConsentClient;
         const { data, error, response } = await consentClient.GET(
           '/api/v1/participation/me/consent',
@@ -242,6 +253,7 @@ export default function AcceptedConsentScreen() {
           ? state.cached?.title ?? null
           : null;
 
+  // When offline with stored consent metadata, hide the warning banner since we have the full snapshot.
   const hasStoredConsentMeta =
     state.kind === 'offline' && Boolean(state.cached?.consentVersion);
 

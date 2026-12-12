@@ -1,3 +1,6 @@
+// Confirmation screen shown after saving an entry (/record/saved).
+// Displays live outbox state for the saved record: already uploaded, waiting offline, or failed.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -21,12 +24,14 @@ import { useOutboxEntries, useOutboxEntry } from '@/queue/hooks';
 import { summaryOf } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Warm amber palette for the "waiting to upload" offline status card.
 const waitingColors = {
   background: '#FFF3D6',
   border: '#F5D38A',
   text: '#5C3900',
 } as const;
 
+/** Plays the entrance animation (respecting reduce-motion) and tracks outbox upload state for the entry. */
 export default function SavedScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const insets = useSafeAreaInsets();
@@ -43,6 +48,7 @@ export default function SavedScreen() {
     ready &&
     (latest?.state === 'sent' || (!latest && !id && summary.waiting === 0));
 
+  // Skip the 600ms entrance animation when OS reduce-motion is enabled.
   useEffect(() => {
     let mounted = true;
 
@@ -63,13 +69,14 @@ export default function SavedScreen() {
           useNativeDriver: true,
         }).start();
       })
-      .catch(() => progress.setValue(1));
+      .catch(() => progress.setValue(1)); // still reveal the checkmark if the OS query fails
 
     return () => {
       mounted = false;
     };
   }, [progress]);
 
+  // Native-driver fade + scale + slight lift for the success icon.
   const heroStyle = {
     opacity: progress,
     transform: [
@@ -161,6 +168,7 @@ export default function SavedScreen() {
         <Pressable
           accessibilityRole="button"
           hitSlop={{ top: 8, bottom: 8 }}
+          // dismissTo pops back to the tabs stack so back won't reopen the capture form.
           onPress={() => router.dismissTo('/(tabs)/entries')}
           style={({ pressed }) => [styles.seeEntries, pressed && styles.pressed]}
         >

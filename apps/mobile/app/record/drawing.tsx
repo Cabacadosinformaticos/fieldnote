@@ -1,3 +1,6 @@
+// Freehand drawing capture screen (/record/drawing), with optional camera or gallery background.
+// Rasterises SVG strokes to a PNG via view-shot and queues both drawing and background offline.
+
 import { Ionicons } from '@expo/vector-icons';
 import {
   CameraView,
@@ -70,14 +73,17 @@ const IMAGE_MIME_TYPES = new Set([
   'image/webp',
 ]);
 
+// Total sampled points across all strokes so we can enforce MAX_POINTS.
 function pointCount(strokes: readonly Stroke[]): number {
   return strokes.reduce((total, stroke) => total + stroke.points.length, 0);
 }
 
+// Delegate temp-file extension detection to the shared queue helper.
 function cameraMimeType(uri: string): string {
   return mimeTypeForUri(uri, 'photo');
 }
 
+/** Normalises the picked gallery asset's MIME type, falling back to the URI extension when Expo omits it. */
 function selectedImageMimeType(asset: ImagePicker.ImagePickerAsset): string {
   if (asset.mimeType) {
     return asset.mimeType.toLowerCase();
@@ -101,12 +107,14 @@ function selectedImageMimeType(asset: ImagePicker.ImagePickerAsset): string {
   return 'image/jpeg';
 }
 
+/** Scales the exported PNG so its longest edge is 1000 px while keeping the canvas aspect ratio. */
 function captureDimensions(aspectRatio: number): { width: number; height: number } {
   return aspectRatio >= 1
     ? { width: 1000, height: Math.max(1, Math.round(1000 / aspectRatio)) }
     : { width: Math.max(1, Math.round(1000 * aspectRatio)), height: 1000 };
 }
 
+// Order matters: the stroke PNG goes first, optional background photo second.
 function saveImageSources(
   drawingUri: string,
   photo: BackgroundPhoto | null,
@@ -117,6 +125,7 @@ function saveImageSources(
   ];
 }
 
+// Thin wrapper to keep the save flow readable.
 async function saveDrawing(
   activity: PromptActivity,
   body: string,
@@ -125,6 +134,7 @@ async function saveDrawing(
   return saveEntry({ activity, type: 'drawing', body, mediaUris });
 }
 
+/** Three-stage capture flow: choose background (blank/camera/gallery), shoot if needed, then draw and queue. */
 export default function DrawingRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -155,6 +165,7 @@ export default function DrawingRecordScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hasStrokes = strokes.length > 0;
+  // Wait for any in-flight PNG snapshot before unlinking the temp background photo on abandon.
   const leaveGuard = useRecordLeaveGuard(hasStrokes, async () => {
     await captureTask.current;
     if (photoUri.current) {
@@ -163,6 +174,7 @@ export default function DrawingRecordScreen() {
     }
   });
 
+  // Clean up any leftover temp background photo if the screen unmounts without saving.
   useEffect(() => {
     return () => {
       if (photoUri.current) {
@@ -171,6 +183,7 @@ export default function DrawingRecordScreen() {
     };
   }, []);
 
+  // Re-check camera permission when entering the camera stage or returning from OS Settings.
   useFocusEffect(
     useCallback(() => {
       if (stage !== 'camera') {
@@ -225,6 +238,7 @@ export default function DrawingRecordScreen() {
     );
   }
 
+  // Delete any previous background file and reset canvas to default 3:4 portrait.
   const discardPhoto = () => {
     if (photoUri.current) {
       discardMedia(photoUri.current);
@@ -234,11 +248,13 @@ export default function DrawingRecordScreen() {
     setAspectRatio(3 / 4);
   };
 
+  // Mirror state into strokesRef so PanResponder gesture handlers never read stale strokes.
   const updateStrokes = (next: Stroke[]) => {
     strokesRef.current = next;
     setStrokes(next);
   };
 
+  /** Opens the gallery picker for a background photo; rejects PNGs to avoid alpha-channel issues on export. */
   const selectGalleryPhoto = async () => {
     if (pickingPhoto) {
       return;
@@ -266,6 +282,7 @@ export default function DrawingRecordScreen() {
         setError(td('record.drawing.imageUnsupported'));
         return;
       }
+      // limpar a foto anterior antes de apontar para a nova
       discardPhoto();
       photoUri.current = asset.uri;
       setPhoto({
@@ -282,6 +299,7 @@ export default function DrawingRecordScreen() {
     }
   };
 
+  /** Takes a background photo at 0.8 quality and locks canvas aspect ratio to the captured frame. */
   const takeBackgroundPhoto = async () => {
     if (!cameraRef.current || !cameraReady || capturingPhoto) {
       return;
@@ -312,6 +330,10 @@ export default function DrawingRecordScreen() {
     }
   };
 
+  /**
+   * Rasterises the drawing layer to a temp PNG, verifies it isn't empty, and queues it offline.
+   * Uses saveLock alongside state because rapid double-taps can fire before React re-renders.
+   */
   const save = async () => {
     if (!hasStrokes || saveLock.current || !captureViewRef.current) {
       return;
@@ -361,6 +383,7 @@ export default function DrawingRecordScreen() {
           note,
           saveImageSources(drawingUri, photo),
         );
+        // saveEntry now owns the media files; clear ref so unmount cleanup won't unlink them.
         photoUri.current = null;
         leaveGuard.allowLeave();
         router.replace({ pathname: '/record/saved', params: { id: entryId } });
@@ -380,6 +403,7 @@ export default function DrawingRecordScreen() {
 
   const cameraPermissionNeeded = permission !== null && !permission.granted;
   const availableWidth = Math.max(160, dimensions.width - spacing.xl * 2);
+  // 440 px roughly covers header, tabs, toolbar, note field, and footer; ugly magic number but keeps the canvas on-screen.
   const maxCanvasHeight = Math.max(
     180,
     dimensions.height - insets.top - insets.bottom - 440,
@@ -476,6 +500,7 @@ export default function DrawingRecordScreen() {
                       : td('record.camera.openSettings')
                   }
                   onPress={() => {
+                    // Fall back to OS settings once camera permission was permanently denied.
                     if (permission.canAskAgain) {
                       void requestPermission().catch(() =>
                         setError(td('record.camera.error')),
@@ -548,6 +573,7 @@ export default function DrawingRecordScreen() {
               }}
               onDrawingActive={setDrawingActive}
               onFinishStroke={(stroke) => {
+                // 0.0015 normalised RDP tolerance trims redundant points without flattening curves.
                 const completed = {
                   ...stroke,
                   points: simplify(stroke.points, 0.0015),

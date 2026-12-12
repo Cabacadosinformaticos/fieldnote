@@ -1,3 +1,6 @@
+// Study-ended (or not-yet-started) informational screen (/study/ended).
+// Renders cached study details immediately and refreshes dates and team from the API when online.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -46,7 +49,9 @@ export function endedSummary({
 }: EndedSummaryInput): StudyEndedSummary {
   const trimmedTitle = studyTitle.trim();
 
+  // Closed studies always show the ended copy, even if startsOn is in the future.
   if (studyStatus !== 'closed' && startsOn) {
+    // Append local midnight so YYYY-MM-DD parses in device time instead of UTC midnight.
     const start = new Date(`${startsOn}T00:00:00`);
     const formattedStart = formatDate(startsOn);
     if (!Number.isNaN(start.getTime()) && start.getTime() > now.getTime() && formattedStart) {
@@ -90,6 +95,7 @@ export function endedSummary({
   };
 }
 
+/** Explains that prompts have stopped (or haven't started yet) and links to entries or studies. */
 export default function StudyEndedScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const [title, setTitle] = useState('');
@@ -98,6 +104,7 @@ export default function StudyEndedScreen() {
   const [studyStatus, setStudyStatus] = useState<string | null>(null);
   const [team, setTeam] = useState<TeamMemberLike[]>([]);
 
+  // Cache-first load: show stored metadata right away, then refresh from /participation/me if a token exists.
   useEffect(() => {
     let active = true;
 
@@ -158,6 +165,7 @@ export default function StudyEndedScreen() {
     };
   }, [id]);
 
+  // Reuse endedSummary so both not-started and ended cases share one layout.
   const summary = endedSummary({
     studyTitle: title,
     startsOn,

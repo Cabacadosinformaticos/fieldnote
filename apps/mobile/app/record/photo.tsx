@@ -1,3 +1,6 @@
+// Photo capture screen (/record/photo).
+// Captures from the back camera or picks an existing image from the gallery, then queues offline.
+
 import { Ionicons } from '@expo/vector-icons';
 import {
   CameraView,
@@ -45,6 +48,7 @@ type Captured = {
   fromGallery: boolean;
 };
 
+/** Handles camera permission states, live viewfinder/preview, gallery pick, optional note, and outbox save. */
 export default function PhotoRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -64,6 +68,7 @@ export default function PhotoRecordScreen() {
   const [error, setError] = useState<string | null>(null);
   const photoUri = useRef<string | null>(null);
   const captureTask = useRef<Promise<void> | null>(null);
+  // Wait for any active capture to finish, then unlink temp camera files (never delete user gallery assets).
   const leaveGuard = useRecordLeaveGuard(
     Boolean(photo || capturing),
     async () => {
@@ -75,6 +80,7 @@ export default function PhotoRecordScreen() {
     },
   );
 
+  // Re-check camera permission on screen focus and AppState 'active' in case the user toggled it in OS Settings.
   useFocusEffect(
     useCallback(() => {
       const refresh = () => {
@@ -126,6 +132,7 @@ export default function PhotoRecordScreen() {
     );
   }
 
+  /** Captures a still photo at 0.7 quality and keeps track of the task so leaveGuard can await it. */
   const takePhoto = async () => {
     if (!cameraRef.current || !cameraReady || capturing) {
       return;
@@ -144,7 +151,7 @@ export default function PhotoRecordScreen() {
         setPhoto({
           uri: result.uri,
           mimeType: mimeTypeForUri(result.uri, 'photo'),
-          capturedAt: null,
+          capturedAt: null, // fresh camera shots use save time on the server; gallery picks carry EXIF
           displayCapturedAt: now,
           fromGallery: false,
         });
@@ -160,6 +167,7 @@ export default function PhotoRecordScreen() {
     captureTask.current = null;
   };
 
+  /** Picks a photo from the device gallery, discarding any previous unsaved camera shot. */
   const chooseFromGallery = async () => {
     if (selectingGallery || capturing) {
       return;
@@ -182,7 +190,7 @@ export default function PhotoRecordScreen() {
         displayCapturedAt: selected.capturedAt,
         fromGallery: true,
       });
-      setNote('');
+      setNote(''); // wipe note when swapping in a different photo
       setCameraReady(false);
     } catch (cause) {
       setError(
@@ -195,6 +203,7 @@ export default function PhotoRecordScreen() {
     }
   };
 
+  // Gallery selections use copyOnly so the outbox copies instead of moving the user's original file.
   const save = async () => {
     if (!photo || saving) {
       return;
@@ -224,6 +233,7 @@ export default function PhotoRecordScreen() {
     }
   };
 
+  // Wait until permission !== null so the denied card doesn't flash while the hook initialises.
   const showPermissionPrompt = permission !== null && !permission.granted;
 
   return (
@@ -306,6 +316,7 @@ export default function PhotoRecordScreen() {
                   : td('record.camera.openSettings')
               }
               onPress={() => {
+                // Once OS blocks re-prompting ("Don't ask again"), route to app settings instead.
                 if (permission.canAskAgain) {
                   void requestPermission().catch(() =>
                     setError(td('record.camera.error')),

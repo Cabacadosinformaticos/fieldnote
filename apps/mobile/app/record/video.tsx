@@ -1,3 +1,6 @@
+// Video capture screen (/record/video), capped at 2 minutes.
+// Needs both camera and microphone permissions to record, or falls back to gallery selection.
+
 import { Ionicons } from '@expo/vector-icons';
 import {
   CameraView,
@@ -36,6 +39,7 @@ import { discardMedia, mimeTypeForUri, saveEntry } from '@/queue/save';
 import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// 2-minute cap at 2.5 Mbps (720p) to keep offline uploads from blowing up storage.
 const LIMIT_MS = 120_000;
 const VIDEO_BITRATE_BPS = 2_500_000;
 
@@ -48,11 +52,13 @@ type RecordedVideo = {
   fromGallery: boolean;
 };
 
+/** Formats milliseconds as M:SS for the recording timer and clip card. */
 function formatDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+/** Manages dual camera+mic permissions, timed recording, gallery fallback, and outbox submission. */
 export default function VideoRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -78,12 +84,14 @@ export default function VideoRecordScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Fetch camera and mic permissions together so the UI doesn't bounce between prompts.
   const refreshPermissions = useCallback(() => {
     void Promise.all([getCameraPermission(), getMicPermission()]).catch(() =>
       setError(td('record.camera.error')),
     );
   }, [getCameraPermission, getMicPermission]);
 
+  // Re-check permissions on focus and when returning from OS Settings.
   useFocusEffect(
     useCallback(() => {
       refreshPermissions();
@@ -96,6 +104,7 @@ export default function VideoRecordScreen() {
     }, [refreshPermissions]),
   );
 
+  // 250ms tick is snappy enough for the timer and progress bar without hammering renders.
   useEffect(() => {
     if (phase !== 'recording') {
       return;
@@ -106,6 +115,7 @@ export default function VideoRecordScreen() {
     return () => clearInterval(timer);
   }, [phase]);
 
+  // Auto-stop at LIMIT_MS; stopRequested prevents duplicate native stopRecording calls.
   useEffect(() => {
     if (phase !== 'recording' || elapsed < LIMIT_MS || stopRequested.current) {
       return;
@@ -114,6 +124,7 @@ export default function VideoRecordScreen() {
     cameraRef.current?.stopRecording();
   }, [elapsed, phase]);
 
+  // Stop the native camera session if the screen unmounts mid-recording.
   useEffect(
     () => () => {
       if (recordingTask.current) {
@@ -123,6 +134,7 @@ export default function VideoRecordScreen() {
     [],
   );
 
+  // If leaving mid-recording or with a freshly shot clip, stop first and clean up temp media.
   const leaveGuard = useRecordLeaveGuard(
     shouldConfirmLeave({
       recording: phase === 'recording',
@@ -185,6 +197,7 @@ export default function VideoRecordScreen() {
     (!needsCamera || cameraPermission?.canAskAgain === true) &&
     (!needsMic || micPermission?.canAskAgain === true);
 
+  // Prompt only for whichever permission (camera or mic) is still missing.
   const requestPermissions = async () => {
     try {
       if (!cameraGranted) {
@@ -198,6 +211,7 @@ export default function VideoRecordScreen() {
     }
   };
 
+  /** Starts a 720p recording and awaits the file URI; resets to idle if native capture fails. */
   const startRecording = async () => {
     if (
       !cameraRef.current ||
@@ -249,6 +263,7 @@ export default function VideoRecordScreen() {
     }
   };
 
+  // impedir chamadas repetidas ao stopRecording
   const stopRecording = () => {
     if (phase !== 'recording' || stopRequested.current) {
       return;
@@ -257,6 +272,7 @@ export default function VideoRecordScreen() {
     cameraRef.current?.stopRecording();
   };
 
+  // Unlink temp recordings made in-app, never touch clips picked from the gallery.
   const discard = () => {
     if (videoUri.current && !video?.fromGallery) {
       discardMedia(videoUri.current);
@@ -269,6 +285,7 @@ export default function VideoRecordScreen() {
     setCameraReady(false);
   };
 
+  /** Picks a video from the gallery and replaces any unsaved in-app recording. */
   const chooseFromGallery = async () => {
     if (selectingGallery || phase === 'recording') {
       return;
@@ -302,6 +319,7 @@ export default function VideoRecordScreen() {
     }
   };
 
+  // Hand off videoUri ownership to the outbox queue before navigating to /record/saved.
   const save = async () => {
     if (!video || saving) {
       return;
@@ -662,7 +680,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     backgroundColor: colors.surface,
   },
-  // inside the recorded preview the button sits in the flow, not over the camera
+  // inside the permission card the button sits in the flow, not overlaid on the camera
   galleryButtonInline: {
     position: 'relative',
     left: 0,

@@ -1,3 +1,6 @@
+// Rating scale capture screen (/record/scale).
+// Supports numeric choices, face mood scales, and sliders, queued offline like every other record.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -34,6 +37,7 @@ import { saveEntry } from '@/queue/save';
 import { shouldConfirmLeave } from '@/state/recordDraft';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+/** Default labels for face scales (3, 5, or arbitrary N) when the study leaves them blank. */
 function faceFallbacks(count: number): string[] {
   if (count === 3) {
     return [td('scale.low'), td('scale.face.neutral'), td('scale.high')];
@@ -61,6 +65,7 @@ function faceFallbacks(count: number): string[] {
   });
 }
 
+/** Renders the configured scale variant and saves both the numeric value and the shown labels. */
 export default function ScaleRecordScreen() {
   const { activityId, promptId } = useLocalSearchParams<{
     activityId: string;
@@ -70,14 +75,16 @@ export default function ScaleRecordScreen() {
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [selected, setSelected] = useState<number | null>(null);
-  const [sliderValue, setSliderValue] = useState(50);
+  const [sliderValue, setSliderValue] = useState(50); // visual midpoint only, not an answer yet
   const [sliderTouched, setSliderTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Confirm exit once a radio option is picked or the slider has actually been dragged.
   const leaveGuard = useRecordLeaveGuard(
     shouldConfirmLeave({ taken: selected !== null || sliderTouched }),
   );
 
+  // Early exits for cache load, missing activity, or non-scale activity.
   if (loading) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -128,6 +135,7 @@ export default function ScaleRecordScreen() {
   const value =
     scale.type === 'slider' ? (sliderTouched ? sliderValue : null) : selected;
 
+  // Queue the answer offline along with scaleShown so researchers know which labels were visible.
   const save = async () => {
     if (saving || value === null) {
       return;
@@ -177,7 +185,7 @@ export default function ScaleRecordScreen() {
             endLabel={scale.endLabel}
             onChange={(next) => {
               setSliderValue(next);
-              setSliderTouched(true);
+              setSliderTouched(true); // first drag unlocks the Save button
             }}
             startLabel={scale.startLabel}
             value={sliderValue}
@@ -195,6 +203,7 @@ export default function ScaleRecordScreen() {
                   ? displayFaceLabels[index] || ''
                   : option.label;
 
+              // Faces and numeric scales share the same radiogroup, just different row layouts.
               if (scale.type === 'faces') {
                 return (
                   <Pressable
