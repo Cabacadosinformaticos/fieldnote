@@ -54,6 +54,7 @@ def _configure(
     ends_on: date | None,
     timezone: str = "Europe/Lisbon",
 ) -> Study:
+    """Update a study's lifecycle status, end date, and timezone for expiration tests."""
     study.status = status
     study.ends_on = ends_on
     study.timezone = timezone
@@ -64,6 +65,7 @@ def _configure(
 def test_closes_yesterdays_study_writes_system_audit_and_is_idempotent(
     session: Session, make_study, make_participant
 ) -> None:
+    """Past-end RUNNING studies close with a SYSTEM audit, leave prompts alone, and don't double-close."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     expired = _configure(
         session,
@@ -127,6 +129,7 @@ def test_closes_yesterdays_study_writes_system_audit_and_is_idempotent(
 def test_keeps_studies_ending_today_or_tomorrow_and_ignores_draft_closed_and_null_end(
     session: Session, make_study
 ) -> None:
+    """ends_on is inclusive in local time; drafts, closed, open-ended, and today/tomorrow studies stay put."""
     now = datetime(2026, 11, 15, 10, 0, tzinfo=UTC)
     today = _configure(
         session,
@@ -173,6 +176,7 @@ def test_keeps_studies_ending_today_or_tomorrow_and_ignores_draft_closed_and_nul
 def test_close_expired_studies_respects_each_studys_timezone(
     session: Session, make_study
 ) -> None:
+    """Compare ends_on against each study's own timezone rather than server UTC."""
     # At 13:00 UTC on Nov 15: Lisbon is still Nov 15 (13:00 WET), Auckland is Nov 16 (02:00 NZDT).
     now = datetime(2026, 11, 15, 13, 0, tzinfo=UTC)
     auckland = _configure(
@@ -200,6 +204,7 @@ def test_close_expired_studies_respects_each_studys_timezone(
 def test_declines_pending_participants_after_their_study_code_ends(
     session: Session, make_study
 ) -> None:
+    """Auto-decline pending participants whose invite code expired, scrubbing PII and freeing code uses."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     study = make_study()
     ended_code = InviteCode(
@@ -286,6 +291,7 @@ def test_declines_pending_participants_after_their_study_code_ends(
 def test_removes_pending_media_older_than_seven_days(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Garbage-collect abandoned PENDING media (>7 days) from both S3 and DB without touching recent or UPLOADED."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     old = MediaObject(
         object_key="old-object",
@@ -334,6 +340,7 @@ def test_removes_pending_media_older_than_seven_days(
 def test_keeps_pending_media_row_when_object_storage_delete_fails(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Do not drop the MediaObject row if S3 delete fails, otherwise the bucket leaks an orphan key forever."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     media = MediaObject(
         object_key="object-that-cannot-be-deleted",
@@ -358,6 +365,7 @@ def test_keeps_pending_media_row_when_object_storage_delete_fails(
 
 
 def test_prunes_published_outbox_events_older_than_seven_days(session: Session) -> None:
+    """Delete published outbox rows older than 7 days while keeping recent and unpublished rows."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     old = OutboxEvent(
         event_type="published",
@@ -388,6 +396,7 @@ def test_prunes_published_outbox_events_older_than_seven_days(session: Session) 
 
 
 def test_deletes_account_email_codes_a_day_after_expiry(session: Session) -> None:
+    """Purge email verification codes only once 24h past expiry so recent support/debug checks still see them."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     old = AccountEmailCode(
         email_lookup="old@example.org",
@@ -418,6 +427,7 @@ def test_deletes_account_email_codes_a_day_after_expiry(session: Session) -> Non
 
 
 def test_expires_sent_pool_invitations_after_their_deadline(session: Session, make_study) -> None:
+    """Flip SENT pool invitations past expires_at to EXPIRED."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     study = make_study()
     expired = PoolInvitation(
@@ -443,6 +453,7 @@ def test_expires_sent_pool_invitations_after_their_deadline(session: Session, ma
 def test_erasure_job_runs_independent_maintenance_tasks_after_study_closure(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Verify run_once executes every maintenance step in isolation so one failure doesn't stall the rest."""
     called: list[str] = []
     monkeypatch.setattr(erasure_job, "_retry_pending_files", lambda _session: 0)
     monkeypatch.setattr(erasure_job, "_due_participants", lambda *_args: [])

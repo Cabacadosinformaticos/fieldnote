@@ -1,3 +1,5 @@
+"""Tests for short-lived signed export download tickets (/export/ticket and /export/download)."""
+
 import csv
 import io
 import zipfile
@@ -16,6 +18,7 @@ from app.security.tokens import create_access_token
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRole.MEMBER) -> None:
+    """Attach a user to a study with the given role."""
     from app.models import StudyMember
 
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
@@ -23,6 +26,7 @@ def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRol
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Minimal text activity for export ticket fixtures."""
     activity = Activity(
         study_id=study.id,
         title="Walk",
@@ -47,6 +51,7 @@ def _make_entry(
     latitude: float | None = None,
     longitude: float | None = None,
 ) -> Entry:
+    """Insert an entry with optional coordinates to check ticket param forwarding."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -66,6 +71,7 @@ def _make_entry(
 def test_export_ticket_downloads_zip_without_bearer_and_audits_once(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Ticket issuance does not audit; downloading via ?ticket= works without Bearer and writes one audit."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -109,6 +115,7 @@ def test_export_ticket_downloads_zip_without_bearer_and_audits_once(
 def test_export_ticket_rejects_expired_tampered_wrong_study_and_access_tokens(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Reject cross-study tickets (403), bad signatures, regular access JWTs, and expired tickets (401)."""
     study = make_study(title="One")
     other = make_study(title="Two")
     member = make_user()
@@ -173,6 +180,7 @@ def test_export_ticket_rejects_expired_tampered_wrong_study_and_access_tokens(
 def test_export_ticket_enforces_membership_and_identity_role(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Only study members can mint export tickets, and include_identity still requires PI or admin."""
     study = make_study()
     member = make_user(email="member@example.org")
     outsider = make_user(email="outsider@example.org")

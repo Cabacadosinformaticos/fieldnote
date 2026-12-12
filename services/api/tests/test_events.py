@@ -1,3 +1,5 @@
+"""Tests for the study SSE event stream (/studies/{id}/events) and diff helpers."""
+
 import asyncio
 import inspect
 import uuid
@@ -26,11 +28,13 @@ def _bound_stream(monkeypatch, session: Session, cycles: int = 1) -> None:
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRole.MEMBER) -> None:
+    """Attach a user to a study so they can open the event stream."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
     session.commit()
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Minimal activity helper needed because entries reference an activity_id."""
     activity = Activity(
         study_id=study.id,
         title="Walk",
@@ -49,6 +53,7 @@ def _make_activity(session: Session, study: Study) -> Activity:
 def _make_entry(
     session: Session, participant: Participant, activity: Activity, received_at: datetime
 ) -> Entry:
+    """Insert an entry with an explicit received_at cursor for replay/since filtering."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -66,6 +71,7 @@ def _make_entry(
 def test_events_require_membership(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Unauthenticated callers get 401 and non-members get 403 on the SSE endpoint."""
     study = make_study()
     outsider = make_user()
 
@@ -83,6 +89,7 @@ def test_stream_sends_existing_events_and_an_sse_comment(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Verify SSE headers, initial ': connected' / ': keep-alive' comments, and entry/participant replay."""
     _bound_stream(monkeypatch, session)
 
     study = make_study()
@@ -126,6 +133,7 @@ def test_stream_sends_existing_events_and_an_sse_comment(
 def test_participant_state_changes_are_reported(
     session: Session, make_study, make_participant
 ) -> None:
+    """Pin diff detection: status changes emit participant.updated once and then settle."""
     study = make_study()
     participant = make_participant(study, alias="P01")
     previous = {row.id: row.status for row in events_router._participant_rows(session, study.id)}
@@ -147,6 +155,7 @@ def test_participant_state_changes_are_reported(
 
 
 def test_new_participants_are_reported(session: Session, make_study, make_participant) -> None:
+    """Newly enrolled participants absent from the previous snapshot emit participant.created."""
     study = make_study()
     make_participant(study, alias="P01")
     previous = {row.id: row.status for row in events_router._participant_rows(session, study.id)}
@@ -168,6 +177,7 @@ def test_entries_of_a_participant_with_a_scheduled_erasure_are_not_streamed(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Entries belonging to participants queued for erasure must stay hidden from the live feed."""
     _bound_stream(monkeypatch, session)
 
     study = make_study()
@@ -204,6 +214,7 @@ def test_unanswered_prompts_do_not_produce_entry_events(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """A SENT prompt without an entry must not emit a bogus entry.created event."""
     _bound_stream(monkeypatch, session)
 
     study = make_study()
@@ -241,6 +252,7 @@ def test_unanswered_prompts_do_not_produce_entry_events(
 def test_prompt_status_changes_are_reported_with_prompt_context(
     session: Session, make_study, make_participant
 ) -> None:
+    """Prompt transitions emit prompt.updated carrying prompt, participant, and activity IDs."""
     study = make_study()
     participant = make_participant(study, alias="P01")
     activity = _make_activity(session, study)
@@ -280,6 +292,7 @@ def test_prompt_status_changes_are_reported_with_prompt_context(
 
 
 def test_async_event_stream_closes_after_the_connection_event(monkeypatch) -> None:
+    """Guard against someone turning _event_stream back into a sync generator."""
     def initial_state(_study_id):
         return [], {}, {}, {}
 
@@ -295,6 +308,7 @@ def test_async_event_stream_closes_after_the_connection_event(monkeypatch) -> No
 
 
 def test_fifty_async_streams_can_advance_without_blocking_threads(monkeypatch) -> None:
+    """Ensure 50 concurrent SSE generators yield ': connected' without exhausting the AnyIO thread pool."""
     def initial_state(_study_id):
         return [], {}, {}, {}
 
@@ -315,6 +329,7 @@ def test_fifty_async_streams_can_advance_without_blocking_threads(monkeypatch) -
 
 
 def test_async_event_stream_stops_when_the_client_disconnects(monkeypatch) -> None:
+    """Stop polling immediately if the HTTP client already disconnected after ': connected'."""
     polls = 0
 
     def initial_state(_study_id):
@@ -325,6 +340,7 @@ def test_async_event_stream_stops_when_the_client_disconnects(monkeypatch) -> No
         polls += 1
         return [], [], {}, [], {}, {}
 
+    # Minimal Request stub; Starlette's real Request needs an ASGI receive queue.
     class DisconnectedRequest:
         async def is_disconnected(self) -> bool:
             return True

@@ -1,3 +1,5 @@
+"""Tests for participant entry submission and presigned media upload URLs."""
+
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -19,10 +21,12 @@ SHA_B = "b" * 64
 
 
 def device_headers(token: str = DEVICE_TOKEN) -> dict[str, str]:
+    """Build the Device auth header expected by mobile entry routes."""
     return {"Authorization": f"Device {token}"}
 
 
 def entry_payload(activity: Activity, **overrides: object) -> dict[str, object]:
+    """Default valid text entry payload; tests override only the fields under test."""
     payload: dict[str, object] = {
         "id": str(uuid.uuid4()),
         "activity_id": str(activity.id),
@@ -36,6 +40,7 @@ def entry_payload(activity: Activity, **overrides: object) -> dict[str, object]:
 
 
 def upload_payload(entry_id: uuid.UUID | None = None, **overrides: object) -> dict[str, object]:
+    """Default upload-url request body for a 1 KiB JPEG."""
     payload: dict[str, object] = {
         "entry_id": str(entry_id or uuid.uuid4()),
         "mime_type": "image/jpeg",
@@ -48,16 +53,19 @@ def upload_payload(entry_id: uuid.UUID | None = None, **overrides: object) -> di
 
 @pytest.fixture
 def study(make_study):
+    """Default study shared across the entry upload tests."""
     return make_study()
 
 
 @pytest.fixture
 def participant(study, make_participant):
+    """Active participant bound to DEVICE_TOKEN for header convenience."""
     return make_participant(study, device_token=DEVICE_TOKEN)
 
 
 @pytest.fixture
 def make_activity(session: Session, study):
+    """Factory for study activities with configurable capture flags and daily caps."""
     def _make_activity(
         entry_types: tuple[str, ...] = ("text",),
         *,
@@ -91,11 +99,13 @@ def make_activity(session: Session, study):
 
 @pytest.fixture
 def activity(make_activity) -> Activity:
+    """Default text-only activity."""
     return make_activity()
 
 
 @pytest.fixture
 def make_prompt(session: Session):
+    """Create and commit a prompt row in a given status so entry submission can reference it."""
     def _make_prompt(
         participant: Participant,
         activity: Activity,
@@ -121,6 +131,7 @@ def make_prompt(session: Session):
 
 @pytest.fixture
 def make_media(session: Session, participant):
+    """Create a MediaObject row before the entry exists, matching the two-step upload flow."""
     def _make_media(
         entry_id: uuid.UUID,
         *,
@@ -130,6 +141,7 @@ def make_media(session: Session, participant):
     ) -> MediaObject:
         media_id = uuid.uuid4()
         owner_id = (owner or participant).id
+        # entry_id stays NULL until POST /entries links the uploaded object.
         media = MediaObject(
             id=media_id,
             entry_id=None,
@@ -149,6 +161,7 @@ def make_media(session: Session, participant):
 def test_upload_url_is_signed_for_the_public_media_path(
     client: TestClient, session: Session, participant: Participant
 ) -> None:
+    """Pin presigned PUT shape, public /media/ proxy path, expiry, and audit trail."""
     entry_id = uuid.uuid4()
 
     response = client.post(UPLOAD_URL, headers=device_headers(), json=upload_payload(entry_id))
@@ -167,6 +180,7 @@ def test_upload_url_is_signed_for_the_public_media_path(
     assert media.sha256 == "c" * 64
     assert media.object_key == storage.upload_object_key(participant.id, entry_id, media.id)
 
+    # Check the SigV4 query parameters directly so a broken endpoint or missing signed header fails loudly.
     url = urlsplit(body["upload_url"])
     assert f"{url.scheme}://{url.netloc}" == "http://127.0.0.1:8080"
     assert url.path == f"/media/{media.object_key}"
@@ -203,6 +217,7 @@ def test_upload_url_refuses_unsupported_types_and_sizes(
     size_bytes: int,
     code: str,
 ) -> None:
+    """Reject disallowed MIME types (like SVG/PDF) and files over 25 MiB before creating DB rows."""
     response = client.post(
         UPLOAD_URL,
         headers=device_headers(),
@@ -217,6 +232,7 @@ def test_upload_url_refuses_unsupported_types_and_sizes(
 def test_upload_url_requires_an_active_participant(
     client: TestClient, session: Session, participant: Participant
 ) -> None:
+    """Pending-approval participants cannot reserve media storage yet."""
     participant.status = ParticipantStatus.PENDING_APPROVAL
     session.commit()
 
@@ -228,6 +244,7 @@ def test_upload_url_requires_an_active_participant(
 
 
 def test_upload_url_requires_a_device_token(client: TestClient) -> None:
+    """Unauthenticated requests to media/upload-url must fail with 401."""
     response = client.post(UPLOAD_URL, json=upload_payload())
 
     assert response.status_code == 401
@@ -241,6 +258,7 @@ def test_submit_entry_marks_the_prompt_answered_and_writes_the_outbox(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Pin the happy-path transaction: persist entry, flip prompt to ANSWERED, enqueue outbox, audit."""
     prompt = make_prompt(participant, activity)
     payload = entry_payload(activity, prompt_id=str(prompt.id))
 
@@ -288,6 +306,7 @@ def test_media_entry_links_files_and_enqueues_processing(
     make_prompt,
     make_media,
 ) -> None:
+    """Confirm photo submission binds the MediaObject to the entry and emits media.process before entry.created."""
     activity = make_activity(("photo",))
     prompt = make_prompt(participant, activity)
     entry_id = uuid.uuid4()
@@ -325,6 +344,7 @@ def test_resend_with_the_same_id_and_hash_returns_200_without_new_events(
     participant: Participant,
     activity: Activity,
 ) -> None:
+    """Offline retries with the same UUID and content hash must be idempotent and skip outbox writes."""
     payload = entry_payload(activity)
 
     first = client.post(ENTRIES, headers=device_headers(), json=payload)
@@ -344,6 +364,7 @@ def test_resend_with_a_different_hash_returns_409(
     participant: Participant,
     activity: Activity,
 ) -> None:
+    """Prevent silent overwrites when an entry ID is retried with altered content."""
     payload = entry_payload(activity)
     client.post(ENTRIES, headers=device_headers(), json=payload)
 
@@ -368,6 +389,7 @@ def test_another_participant_reusing_the_id_gets_409(
     make_participant,
     activity: Activity,
 ) -> None:
+    """Cross-participant UUID collision must fail with 409 rather than leaking or overwriting."""
     other = make_participant(study, device_token="another-device-token", alias="P02")
     payload = entry_payload(activity)
     client.post(ENTRIES, headers=device_headers(), json=payload)
@@ -394,6 +416,7 @@ def test_entry_is_refused_for_a_non_active_participant(
     activity: Activity,
     status: ParticipantStatus,
 ) -> None:
+    """Non-active participants (pending, withdrawn, erasure-scheduled) cannot submit entries."""
     participant.status = status
     session.commit()
 
@@ -408,6 +431,7 @@ def test_entry_is_refused_for_a_non_active_participant(
 def test_entry_type_must_be_accepted_by_the_activity(
     client: TestClient, participant: Participant, activity: Activity
 ) -> None:
+    """Reject entry types that the target activity configuration does not enable."""
     response = client.post(
         ENTRIES,
         headers=device_headers(),
@@ -424,6 +448,7 @@ def test_location_is_refused_when_the_activity_does_not_request_it(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Refuse GPS coordinates when capture_location is false so unwanted PII never lands in DB."""
     activity = make_activity(("text",))
     payload = entry_payload(activity, latitude=38.7, longitude=-9.1)
 
@@ -440,6 +465,7 @@ def test_location_is_stored_when_the_activity_requests_it(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Persist lat/lon when the activity explicitly opted into location capture."""
     activity = make_activity(("text",), capture_location=True)
     payload = entry_payload(activity, latitude=38.7, longitude=-9.1)
 
@@ -453,6 +479,7 @@ def test_location_is_stored_when_the_activity_requests_it(
 
 
 def _weather(fetched_at: str = "2026-11-01T10:00:00Z") -> dict[str, object]:
+    """Minimal valid Open-Meteo snapshot matching the entry schema."""
     return {
         "temperature_c": 14.5,
         "precipitation_mm": 0,
@@ -471,6 +498,7 @@ def test_weather_and_gallery_photo_are_stored_when_valid(
     make_media,
     monkeypatch,
 ) -> None:
+    """Pin valid weather snapshot + gallery photo metadata persistence (from_gallery and captured_at)."""
     activity = make_activity(("photo",), capture_location=True)
     entry_id = uuid.uuid4()
     media = make_media(entry_id)
@@ -506,6 +534,7 @@ def test_weather_and_gallery_photo_are_stored_when_valid(
 def test_weather_without_location_is_refused(
     client: TestClient, participant: Participant, activity: Activity
 ) -> None:
+    """Weather payload without coordinates makes no sense and is rejected."""
     response = client.post(
         ENTRIES,
         headers=device_headers(),
@@ -521,12 +550,13 @@ def test_weather_outside_recording_window_is_refused(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Weather fetched more than 15 minutes away from recorded_at is rejected as stale."""
     activity = make_activity(("text",), capture_location=True)
     payload = entry_payload(
         activity,
         latitude=38.7,
         longitude=-9.1,
-        weather=_weather("2026-11-01T10:16:00+00:00"),
+        weather=_weather("2026-11-01T10:16:00+00:00"),  # 16 min after 10:00 -> just outside window
     )
 
     response = client.post(ENTRIES, headers=device_headers(), json=payload)
@@ -538,6 +568,7 @@ def test_weather_outside_recording_window_is_refused(
 def test_gallery_flag_is_refused_for_text_entries(
     client: TestClient, participant: Participant, activity: Activity
 ) -> None:
+    """from_gallery only applies to photo/video/audio media, never plain text."""
     response = client.post(
         ENTRIES,
         headers=device_headers(),
@@ -551,6 +582,7 @@ def test_gallery_flag_is_refused_for_text_entries(
 def test_captured_at_without_gallery_flag_is_refused(
     client: TestClient, participant: Participant, activity: Activity
 ) -> None:
+    """captured_at is meaningless unless from_gallery=True."""
     response = client.post(
         ENTRIES,
         headers=device_headers(),
@@ -568,6 +600,7 @@ def test_captured_at_after_recording_window_is_refused(
     make_media,
     monkeypatch,
 ) -> None:
+    """Gallery media cannot claim a capture timestamp in the future relative to recorded_at."""
     activity = make_activity(("photo",))
     entry_id = uuid.uuid4()
     media = make_media(entry_id)
@@ -589,6 +622,7 @@ def test_captured_at_after_recording_window_is_refused(
 
 
 def _route_point(seconds: int = 0, **overrides: object) -> dict[str, object]:
+    """Build a single GPS breadcrumb offset from the default 10:00 UTC recorded_at."""
     point: dict[str, object] = {
         "lat": 38.7,
         "lon": -9.1,
@@ -605,6 +639,7 @@ def test_route_is_stored_when_the_activity_requests_it(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Store GPS route breadcrumbs (including optional null accuracy) when track_route is enabled."""
     activity = make_activity(("text",), track_route=True)
     payload = entry_payload(activity, route=[_route_point(), _route_point(30, acc=None)])
 
@@ -620,6 +655,7 @@ def test_route_is_stored_when_the_activity_requests_it(
 def test_route_is_refused_when_the_activity_does_not_request_it(
     client: TestClient, session: Session, participant: Participant, activity: Activity
 ) -> None:
+    """Reject route payloads when track_route is false so stray GPS tracks are not kept."""
     payload = entry_payload(activity, route=[_route_point()])
 
     response = client.post(ENTRIES, headers=device_headers(), json=payload)
@@ -629,6 +665,7 @@ def test_route_is_refused_when_the_activity_does_not_request_it(
     assert session.scalar(select(func.count()).select_from(Entry)) == 0
 
 
+# Bounds check: -6h - 1s (-21601) and +2m + 1s (121) relative to recorded_at.
 @pytest.mark.parametrize("seconds", [-21_601, 121])
 def test_route_points_outside_recording_window_are_refused(
     client: TestClient,
@@ -636,6 +673,7 @@ def test_route_points_outside_recording_window_are_refused(
     make_activity,
     seconds: int,
 ) -> None:
+    """Route points outside [-6h, +2min] around recorded_at are rejected."""
     activity = make_activity(("text",), track_route=True)
     payload = entry_payload(activity, route=[_route_point(seconds)])
 
@@ -648,6 +686,7 @@ def test_route_points_outside_recording_window_are_refused(
 def test_decreasing_route_timestamps_fail_schema_validation(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """Route points must be monotonically non-decreasing in time."""
     activity = make_activity(("text",), track_route=True)
     payload = entry_payload(activity, route=[_route_point(1), _route_point(0)])
 
@@ -660,6 +699,7 @@ def test_decreasing_route_timestamps_fail_schema_validation(
 def test_more_than_two_thousand_route_points_fail_schema_validation(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """Cap route length at 2000 points to keep JSONB rows and exports bounded."""
     activity = make_activity(("text",), track_route=True)
     payload = entry_payload(activity, route=[_route_point() for _ in range(2001)])
 
@@ -678,6 +718,7 @@ def test_drawing_accepts_png_with_one_optional_image(
     monkeypatch,
     mime_types: tuple[str, ...],
 ) -> None:
+    """Drawings require the canvas PNG and allow at most one background reference image."""
     activity = make_activity(("drawing",))
     entry_id = uuid.uuid4()
     media = [make_media(entry_id, mime_type=mime_type) for mime_type in mime_types]
@@ -712,6 +753,7 @@ def test_drawing_rejects_invalid_media_combinations(
     monkeypatch,
     mime_types: tuple[str, ...],
 ) -> None:
+    """Reject drawings missing the PNG, carrying two PNGs, >2 files, or non-image attachments."""
     activity = make_activity(("drawing",))
     entry_id = uuid.uuid4()
     media = [make_media(entry_id, mime_type=mime_type) for mime_type in mime_types]
@@ -733,6 +775,7 @@ def test_drawing_rejects_invalid_media_combinations(
 def test_drawing_without_media_returns_media_required(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """A drawing entry with no attached media cannot pass as text-only."""
     activity = make_activity(("drawing",))
     payload = entry_payload(activity, entry_type="drawing", body="Only a text note")
 
@@ -750,6 +793,7 @@ def test_entry_is_refused_when_the_media_file_was_not_uploaded(
     make_activity,
     make_media,
 ) -> None:
+    """If the PUT to S3/MinIO never happened, return 409 and leave MediaObject PENDING."""
     activity = make_activity(("photo",))
     entry_id = uuid.uuid4()
     media = make_media(entry_id)
@@ -783,6 +827,7 @@ def test_media_of_another_participant_cannot_be_attached(
     make_activity,
     make_media,
 ) -> None:
+    """Stop a participant from attaching someone else's MediaObject ID by guessing UUIDs."""
     other = make_participant(study, device_token="another-device-token", alias="P02")
     activity = make_activity(("photo",))
     entry_id = uuid.uuid4()
@@ -809,6 +854,7 @@ def test_scale_entry_keeps_the_scale_as_shown(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Snapshot scale_shown on the entry so later activity edits don't rewrite past meanings."""
     scale = {
         "scale_type": "numbers",
         "points": 5,
@@ -833,6 +879,7 @@ def test_eleven_point_numbers_scale_accepts_zero(
     participant: Participant,
     make_activity,
 ) -> None:
+    """11-point scales are 0..10 (not 1..11); zero caught us off guard once with falsy checks."""
     scale = {"scale_type": "numbers", "points": 11, "low_label": "None", "high_label": "A lot"}
     activity = make_activity(("scale",), options=scale)
     payload = entry_payload(activity, entry_type="scale", body=None, value=0, scale_shown=scale)
@@ -848,6 +895,7 @@ def test_eleven_point_numbers_scale_accepts_zero(
 def test_scale_value_must_fit_the_scale(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """Reject out-of-range numeric scale answers against the activity's configured points."""
     scale = {"scale_type": "numbers", "points": 5, "low_label": "Low", "high_label": "High"}
     activity = make_activity(("scale",), options=scale)
     payload = entry_payload(activity, entry_type="scale", body=None, value=9, scale_shown=scale)
@@ -861,6 +909,7 @@ def test_scale_value_must_fit_the_scale(
 def test_choice_entry_must_match_configured_option(
     client: TestClient, session: Session, participant: Participant, make_activity
 ) -> None:
+    """Trim surrounding whitespace and accept configured choice options."""
     activity = make_activity(("choice",), options={"choices": ["Park", "Street"]})
     payload = entry_payload(activity, entry_type="choice", body=None, choice="  Park  ")
 
@@ -875,6 +924,7 @@ def test_choice_entry_must_match_configured_option(
 def test_choice_entry_outside_configured_options_is_refused(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """Refuse arbitrary choice strings when the activity defines an explicit option list."""
     activity = make_activity(("choice",), options={"choices": ["Park", "Street"]})
 
     response = client.post(
@@ -890,6 +940,7 @@ def test_choice_entry_outside_configured_options_is_refused(
 def test_legacy_choice_activity_accepts_non_empty_text_up_to_80_characters(
     client: TestClient, session: Session, participant: Participant, make_activity
 ) -> None:
+    """Activities created before choices lists existed still accept free choice text up to 80 chars."""
     activity = make_activity(("choice",))
     too_long = entry_payload(
         activity,
@@ -917,6 +968,7 @@ def test_prompt_of_another_participant_is_refused(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Do not let one participant answer or discover another participant's prompt_id."""
     other = make_participant(study, device_token="another-device-token", alias="P02")
     prompt = make_prompt(other, activity)
 
@@ -935,6 +987,7 @@ def test_free_entries_respect_the_daily_cap(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Enforce max_free_entries_per_day per participant while still allowing idempotent resends."""
     activity = make_activity(
         ("text",),
         allow_free_entries=True,
@@ -967,6 +1020,7 @@ def test_late_free_entry_for_yesterday_is_accepted_over_the_cap(
     make_participant,
     make_activity,
 ) -> None:
+    """Offline entries recorded yesterday shouldn't eat today's free-entry quota (and quotas are per participant)."""
     activity = make_activity(
         ("text",),
         allow_free_entries=True,
@@ -1009,13 +1063,14 @@ def test_future_recorded_at_is_clamped_to_today_for_the_free_cap(
     participant: Participant,
     make_activity,
 ) -> None:
+    """Clamp future recorded_at values to today so a skewed phone clock cannot bypass the daily cap."""
     activity = make_activity(
         ("text",),
         allow_free_entries=True,
         max_free_entries_per_day=1,
     )
     now = datetime.now(UTC)
-    future = now + timedelta(days=3)
+    future = now + timedelta(days=3)  # o servidor não confia no relógio do telemóvel para o limite diário
 
     # An earlier receipt day does not exclude today's recorded_at from today's cap.
     session.add(
@@ -1063,6 +1118,7 @@ def test_future_recorded_at_is_clamped_to_today_for_the_free_cap(
 def test_free_entries_are_refused_when_the_activity_does_not_allow_them(
     client: TestClient, participant: Participant, make_activity
 ) -> None:
+    """Unprompted entries are forbidden unless allow_free_entries is enabled on the activity."""
     activity = make_activity(("text",), allow_free_entries=False)
 
     response = client.post(ENTRIES, headers=device_headers(), json=entry_payload(activity))
@@ -1078,6 +1134,7 @@ def test_second_entry_for_an_answered_prompt_is_refused_but_resend_is_duplicate(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Pin prompt single-answer enforcement vs. idempotent retry of the winning entry ID."""
     prompt = make_prompt(participant, activity, status=PromptStatus.SENT)
     first_payload = entry_payload(activity, prompt_id=str(prompt.id))
     second_payload = entry_payload(activity, prompt_id=str(prompt.id))
@@ -1106,6 +1163,7 @@ def test_unplanned_and_far_future_planned_prompts_are_refused(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Refuse answers to UNPLANNED prompts or PLANNED prompts not yet within the delivery window."""
     unplanned = make_prompt(
         participant, activity, status=PromptStatus.UNPLANNED, scheduled_at=None, occurrence=0
     )
@@ -1139,11 +1197,12 @@ def test_due_planned_prompt_and_expired_prompt_are_accepted(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Accept near-due PLANNED prompts (clock skew tolerance) and late answers to EXPIRED prompts."""
     due_planned = make_prompt(
         participant,
         activity,
         status=PromptStatus.PLANNED,
-        scheduled_at=datetime.now(UTC) + timedelta(seconds=30),
+        scheduled_at=datetime.now(UTC) + timedelta(seconds=30),  # within the 1-min skew tolerance
         occurrence=0,
     )
     expired = make_prompt(
@@ -1172,6 +1231,7 @@ def test_two_different_uuids_for_the_same_prompt_only_accept_the_first(
     activity: Activity,
     make_prompt,
 ) -> None:
+    """Two distinct submissions for one prompt race cleanly: first wins, second gets 409."""
     prompt = make_prompt(participant, activity, status=PromptStatus.SENT)
     payload_a = entry_payload(activity, prompt_id=str(prompt.id), body="First")
     payload_b = entry_payload(activity, prompt_id=str(prompt.id), body="Second")

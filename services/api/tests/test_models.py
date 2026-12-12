@@ -1,3 +1,5 @@
+"""Schema contract tests: pin SQLAlchemy models, table names, PK types, FKs, enums, and privacy invariants."""
+
 from sqlalchemy import BigInteger, DateTime, Text, UniqueConstraint, Uuid
 from sqlalchemy.dialects.postgresql import ENUM
 
@@ -120,16 +122,19 @@ NON_UUID_PRIMARY_KEYS = {
 
 
 def test_every_model_is_declarative() -> None:
+    """Every imported ORM model inherits from Base and maps to a documented table."""
     for model in MODELS:
         assert issubclass(model, Base)
         assert model.__tablename__ in DOCUMENT_TABLES
 
 
 def test_every_table_of_the_document_exists() -> None:
+    """Metadata table set matches the documented schema one-for-one (catches stray or missing tables)."""
     assert set(Base.metadata.tables) == DOCUMENT_TABLES
 
 
 def test_primary_keys_are_uuids_unless_documented_otherwise() -> None:
+    """Enforce UUID primary keys everywhere except documented bigint sequences and lease names."""
     for table in Base.metadata.tables.values():
         primary_keys = list(table.primary_key.columns)
         assert primary_keys, f"{table.name} has no primary key"
@@ -141,6 +146,7 @@ def test_primary_keys_are_uuids_unless_documented_otherwise() -> None:
 
 
 def test_timestamp_columns_are_timezone_aware() -> None:
+    """Every *_at column must be TIMESTAMPTZ so naive datetimes never slip into Postgres."""
     for table in Base.metadata.tables.values():
         for column in table.columns:
             if not column.name.endswith("_at"):
@@ -150,6 +156,7 @@ def test_timestamp_columns_are_timezone_aware() -> None:
 
 
 def test_every_foreign_key_has_an_ondelete_rule() -> None:
+    """Require explicit ON DELETE behaviour on all FKs so participant/study deletions never hit surprises."""
     for table in Base.metadata.tables.values():
         for column in table.columns:
             for foreign_key in column.foreign_keys:
@@ -159,6 +166,7 @@ def test_every_foreign_key_has_an_ondelete_rule() -> None:
 
 
 def test_enum_columns_use_named_postgresql_types() -> None:
+    """Postgres ENUM columns must carry explicit type names for clean Alembic migrations."""
     for table in Base.metadata.tables.values():
         for column in table.columns:
             if isinstance(column.type, ENUM):
@@ -166,6 +174,7 @@ def test_enum_columns_use_named_postgresql_types() -> None:
 
 
 def test_the_document_unique_keys_exist() -> None:
+    """Pin composite unique constraints that prevent duplicate enrolments, prompts, and answers."""
     expected = {
         "account_participation": {("account_id", "study_id")},
         "participant": {("study_id", "device_hash")},
@@ -183,6 +192,7 @@ def test_the_document_unique_keys_exist() -> None:
 
 
 def test_no_android_id_is_stored() -> None:
+    """Privacy invariant: raw android_id must never appear as a column anywhere in the schema."""
     column_names = {
         column.name for table in Base.metadata.tables.values() for column in table.columns
     }
@@ -190,6 +200,7 @@ def test_no_android_id_is_stored() -> None:
 
 
 def test_fixed_participant_states_and_study_roles() -> None:
+    """Freeze the core ParticipantStatus and StudyRole enum values expected by mobile and portal."""
     assert {status.value for status in ParticipantStatus} == {
         "active",
         "pending_approval",

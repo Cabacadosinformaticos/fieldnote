@@ -1,3 +1,5 @@
+"""Tests for study invite codes, waiting-list approvals, and participant decline cleanup."""
+
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -28,19 +30,23 @@ LISBON = ZoneInfo("Europe/Lisbon")
 
 
 def _url(study, suffix: str = "") -> str:
+    """Build a study invite-codes route path."""
     return f"{API}/studies/{study.id}/invite-codes{suffix}"
 
 
 def _approvals_url(study, suffix: str = "") -> str:
+    """Build a study approvals queue route path."""
     return f"{API}/studies/{study.id}/approvals{suffix}"
 
 
 def _add_member(session: Session, study, user, role: StudyRole = StudyRole.MEMBER) -> None:
+    """Attach a user to a study."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
     session.commit()
 
 
 def _code_row(session: Session, study, **overrides) -> InviteCode:
+    """Insert a reusable study InviteCode row for approval queue tests."""
     values = {
         "study_id": study.id,
         "kind": InviteCodeKind.STUDY,
@@ -61,6 +67,7 @@ def _code_row(session: Session, study, **overrides) -> InviteCode:
 
 
 def _pending(session: Session, study, code, *, entered_at: datetime | None = None) -> Participant:
+    """Seed a pending-approval participant with consent, survey answers, and availability."""
     participant = Participant(
         study_id=study.id,
         alias=None,
@@ -94,10 +101,13 @@ def _pending(session: Session, study, code, *, entered_at: datetime | None = Non
 
 
 def _local_today() -> date:
+    """Current calendar date in Europe/Lisbon."""
     return datetime.now(UTC).astimezone(LISBON).date()
 
 
 def _end_of_day(on: date) -> datetime:
+    """Last microsecond of a Lisbon local date converted back to UTC."""
+    # tem de bater certo com o fim do dia em Lisboa, mesmo em mudança de hora
     start = datetime.combine(on + timedelta(days=1), time.min, tzinfo=LISBON)
     return (start - timedelta(microseconds=1)).astimezone(UTC)
 
@@ -105,6 +115,7 @@ def _end_of_day(on: date) -> datetime:
 def test_create_study_code_defaults_and_ends_at_the_end_of_the_local_day(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Creating a study code sets sensible defaults, plaintext code_value, Lisbon EOD expiry, and audit."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -148,6 +159,7 @@ def test_create_study_code_defaults_and_ends_at_the_end_of_the_local_day(
 def test_create_study_code_with_every_option(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Optional usage caps and approval/account toggles are stored as requested."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -175,6 +187,7 @@ def test_create_study_code_with_every_option(
 def test_create_study_code_rejects_an_end_date_in_the_past(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Reject end_date earlier than today in the study timezone."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -192,6 +205,7 @@ def test_create_study_code_rejects_an_end_date_in_the_past(
 def test_list_shows_the_readable_code_its_settings_and_its_uses(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """GET /invite-codes exposes code strings alongside waiting, approved, and declined counts."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -248,6 +262,7 @@ def test_list_shows_the_readable_code_its_settings_and_its_uses(
 def test_update_changes_settings_clears_a_limit_and_switches_the_code(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """PATCH updates fields, clears nullable limits when null is sent, and audits on/off switches."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -303,6 +318,7 @@ def test_update_changes_settings_clears_a_limit_and_switches_the_code(
 def test_update_refuses_to_clear_a_required_field(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Sending null for a non-nullable field like name fails schema validation with 422."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -322,6 +338,7 @@ def test_update_refuses_to_clear_a_required_field(
 def test_regenerate_replaces_the_code_and_keeps_uses_and_settings(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Regenerating swaps only code_value so existing uses, caps, and flags carry over."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -362,6 +379,7 @@ def test_regenerate_replaces_the_code_and_keeps_uses_and_settings(
 def test_study_code_endpoints_need_a_member_and_are_scoped_to_the_study(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Require study membership (or global admin) and 404 codes belonging to a different study."""
     study = make_study()
     other_study = make_study(title="Other")
     user = make_user()
@@ -396,6 +414,7 @@ def test_study_code_endpoints_need_a_member_and_are_scoped_to_the_study(
 def test_waiting_list_shows_only_order_time_and_code(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Approval queue orders FIFO, filters by study, and returns only minimal non-PII columns."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -426,6 +445,7 @@ def test_waiting_list_shows_only_order_time_and_code(
 def test_approve_assigns_a_new_alias_and_audits(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Approving assigns sequential P-01/P-02 aliases, audits, and rejects a second approve with 409."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -464,6 +484,7 @@ def test_approve_assigns_a_new_alias_and_audits(
 def test_decline_deletes_the_personal_data_and_frees_a_place(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Declining wipes consent/answers/availability/push_token and decrements the invite code's uses."""
     study = make_study()
     user = make_user()
     _add_member(session, study, user)
@@ -510,6 +531,7 @@ def test_decline_deletes_the_personal_data_and_frees_a_place(
 def test_decline_never_makes_the_uses_counter_negative_and_refuses_outsiders(
     client: TestClient, session: Session, make_user, make_study, bearer_headers
 ) -> None:
+    """Uses counter floors at zero on decline, and outsiders/unauthenticated callers are blocked."""
     study = make_study()
     user = make_user()
     outsider = make_user(email="outsider@example.org")

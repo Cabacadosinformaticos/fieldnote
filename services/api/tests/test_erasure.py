@@ -1,3 +1,5 @@
+"""Tests for GDPR participant erasure: admin TOTP flow, background job, and S3 retry recovery."""
+
 import json
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
@@ -44,6 +46,7 @@ ADMIN = f"{API}/admin"
 
 @pytest.fixture
 def admin(make_user):
+    """Admin user with a fresh TOTP secret for destructive erasure confirmations."""
     return make_user(
         email="admin@example.org",
         role=UserRole.ADMIN,
@@ -52,16 +55,19 @@ def admin(make_user):
 
 
 def _code(admin) -> str:
+    """Current valid 6-digit TOTP code for the admin fixture."""
     return totp.generate_code(admin.totp_secret)
 
 
 def _erase(client: TestClient, admin, headers, participant_id, code: str | None = None):
+    """POST to the admin erasure endpoint, omitting totp_code when code is None."""
     body = {} if code is None else {"totp_code": code}
     return client.post(f"{ADMIN}/participants/{participant_id}/erasure", headers=headers, json=body)
 
 
 @pytest.fixture
 def researcher(make_user):
+    """Non-admin researcher used to verify 403 enforcement on admin erasure routes."""
     return make_user(email="researcher@example.org")
 
 
@@ -134,6 +140,7 @@ def _seed(
 
 
 def _delete_file_calls(monkeypatch, deleted_files: int = 4) -> list[uuid.UUID]:
+    """Stub storage deletion and record which participant IDs were purged."""
     calls: list[uuid.UUID] = []
 
     def fake_delete(participant_id: uuid.UUID) -> int:
@@ -153,6 +160,7 @@ def test_admin_erasure_removes_rows_files_and_audits_without_personal_data(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Verify full cascade delete across participant tables, S3 purge, token invalidation, and PII-free audit."""
     study = make_study()
     participant, entry, media, account = _seed(
         session, study, make_participant, device_token="raw-device-token"
@@ -181,6 +189,7 @@ def test_admin_erasure_removes_rows_files_and_audits_without_personal_data(
         )
     assert session.get(Entry, entry_id) is None
     assert session.get(MediaObject, media_id) is None
+    # Shared account stays intact; only the link to this study is removed.
     assert session.get(ParticipantAccount, account_id) is not None
 
     audit = session.scalar(
@@ -217,6 +226,7 @@ def test_admin_erasure_refuses_a_participant_scheduled_by_the_app(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Refuse immediate admin erasure when the participant already scheduled erasure via the app."""
     study = make_study()
     participant = make_participant(study)
     now = datetime.now(UTC)
@@ -242,6 +252,7 @@ def test_erasure_endpoints_are_admin_only(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Regular researchers cannot trigger or list participant erasures."""
     study = make_study()
     participant = make_participant(study)
     url = f"{ADMIN}/participants/{participant.id}/erasure"
@@ -252,6 +263,7 @@ def test_erasure_endpoints_are_admin_only(
 
 
 def _wrong_code(admin) -> str:
+    """Pick a 6-digit code guaranteed not to collide with the +/-1 TOTP window."""
     now = datetime.now(UTC)
     valid = {
         totp.generate_code(admin.totp_secret, now + timedelta(seconds=step * 30))
@@ -272,6 +284,7 @@ def test_a_wrong_totp_code_refuses_the_erasure_and_audits_it(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Bad TOTP code leaves the participant intact and logs an erasure_failed audit entry."""
     study = make_study()
     participant = make_participant(study)
     calls = _delete_file_calls(monkeypatch)
@@ -299,6 +312,7 @@ def test_repeated_wrong_codes_lock_the_admin_like_failed_sign_ins(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Pin shared brute-force lockout: bad TOTP attempts increment failed_logins and lock at threshold."""
     study = make_study()
     participant = make_participant(study)
     calls = _delete_file_calls(monkeypatch)
@@ -332,6 +346,7 @@ def test_a_locked_admin_gets_the_sign_in_lock_error(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Already-locked admin receives 403 account_locked before TOTP is even checked."""
     study = make_study()
     participant = make_participant(study)
     calls = _delete_file_calls(monkeypatch)
@@ -357,6 +372,7 @@ def test_a_correct_code_resets_the_failed_counter(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """A valid TOTP clears accumulated failed_logins once the erasure succeeds."""
     study = make_study()
     participant = make_participant(study)
     _delete_file_calls(monkeypatch)
@@ -385,6 +401,7 @@ def test_a_missing_totp_code_refuses_the_erasure_without_auditing_it(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Missing TOTP is rejected as totp_required without burning login failure attempts or auditing."""
     study = make_study()
     participant = make_participant(study)
     calls = _delete_file_calls(monkeypatch)
@@ -413,6 +430,7 @@ def test_erasures_list_shows_scheduled_and_completed_ones(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Verify /admin/erasures separates pending scheduled erasures from completed ones with counts."""
     study = make_study()
     now = datetime.now(UTC)
     scheduled = make_participant(study, alias="P-07")
@@ -454,6 +472,7 @@ def test_erasures_list_names_a_system_erasure_by_its_alias_and_counts(
     make_study,
     bearer_headers,
 ) -> None:
+    """System-triggered erasures read alias, study title, and entry/file counts from the audit log."""
     study = make_study(title="Pequenos-almoços em casa")
     erased_id = uuid.uuid4()
     record(
@@ -489,6 +508,7 @@ def test_erasures_list_leaves_the_alias_empty_on_an_old_audit_row(
     make_study,
     bearer_headers,
 ) -> None:
+    """Backwards compatibility for legacy participant_erased audit rows written before alias was stored."""
     study = make_study()
     erased_id = uuid.uuid4()
     record(
@@ -515,6 +535,7 @@ def test_completed_erasures_are_paginated(
     make_study,
     bearer_headers,
 ) -> None:
+    """Cursor pagination over completed erasures returns every row once across pages."""
     study = make_study()
     targets = [uuid.uuid4() for _ in range(3)]
     for target in targets:
@@ -553,6 +574,7 @@ def test_job_erases_only_due_participants_and_runs_twice_safely(
     make_participant,
     monkeypatch,
 ) -> None:
+    """Background job deletes only past-due scheduled participants and is idempotent on re-run."""
     study = make_study()
     due, due_entry, due_media, _ = _seed(session, study, make_participant, alias="P-01")
     entry_id, media_id = due_entry.id, due_media.id
@@ -600,6 +622,7 @@ def test_job_erases_only_due_participants_and_runs_twice_safely(
 def test_job_does_nothing_when_no_erasure_is_due(
     session: Session, make_study, make_participant, monkeypatch
 ) -> None:
+    """Participants whose erasure_due_at is still in the future stay untouched."""
     study = make_study()
     participant = make_participant(study)
     participant.status = ParticipantStatus.ERASURE_SCHEDULED
@@ -615,6 +638,7 @@ def test_job_does_nothing_when_no_erasure_is_due(
 def test_erasing_a_participant_deleted_by_another_worker_is_skipped(
     session: Session, make_study, make_participant, monkeypatch
 ) -> None:
+    """Concurrent worker race: skip cleanly without touching S3 if the row disappeared mid-batch."""
     study = make_study()
     participant = make_participant(study)
     calls = _delete_file_calls(monkeypatch)
@@ -634,6 +658,7 @@ def test_erasure_removes_a_staged_upload_that_has_no_entry(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Orphan MediaObjects (uploaded before an entry was saved) are matched by object_key prefix and deleted."""
     study = make_study()
     participant = make_participant(study)
     staged = MediaObject(
@@ -658,6 +683,7 @@ def test_erasure_removes_a_staged_upload_that_has_no_entry(
 def test_a_storage_failure_keeps_the_database_erasure_and_the_job_retries_the_files(
     session: Session, make_study, make_participant, monkeypatch
 ) -> None:
+    """If S3 fails after DB commit, keep an ErasureFileDeletion row so the job finishes cleanup later."""
     study = make_study()
     participant, entry, media, _ = _seed(session, study, make_participant)
     participant_id = participant.id
@@ -707,6 +733,7 @@ def test_a_storage_failure_keeps_the_database_erasure_and_the_job_retries_the_fi
 def test_job_audits_a_due_request_whose_participant_row_is_gone(
     session: Session, monkeypatch
 ) -> None:
+    """Backfill participant_erased for old due erasure_requested rows whose participant already vanished."""
     now = datetime.now(UTC)
     missing_id = uuid.uuid4()
     future_id = uuid.uuid4()
@@ -756,6 +783,7 @@ def test_job_audits_a_due_request_whose_participant_row_is_gone(
 def test_missing_erasure_audit_skips_when_another_replica_holds_the_lock(
     session: Session, monkeypatch
 ) -> None:
+    """Two replicas racing on _audit_missing_requests: advisory lock loss skips cleanly."""
     now = datetime.now(UTC)
     missing_id = uuid.uuid4()
     record(
@@ -769,6 +797,7 @@ def test_missing_erasure_audit_skips_when_another_replica_holds_the_lock(
     session.commit()
     original_scalar = session.scalar
 
+    # Intercept only the advisory lock query; let normal SQLAlchemy reads pass through.
     def scalar(statement, *args, **kwargs):
         if "pg_try_advisory_xact_lock" in str(statement):
             return False
@@ -789,6 +818,7 @@ def test_missing_erasure_audit_skips_when_another_replica_holds_the_lock(
 
 
 def test_the_job_deletes_accounts_left_unconfirmed_for_24_hours(session: Session) -> None:
+    """Prune abandoned ParticipantAccounts older than 24h without touching confirmed or fresh ones."""
     now = datetime.now(UTC)
     old_unconfirmed = ParticipantAccount(
         recovery_lookup="old", created_at=now - timedelta(hours=25), confirmed_at=None
@@ -826,6 +856,7 @@ def test_the_job_deletes_accounts_left_unconfirmed_for_24_hours(session: Session
 
 
 def test_the_job_closes_expired_running_studies(session: Session, make_study) -> None:
+    """Smoke-check that run_once delegates to study expiration cleanup."""
     now = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     study = make_study(title="Past end date")
     study.status = StudyStatus.RUNNING
@@ -855,6 +886,7 @@ def test_partial_s3_delete_failure_returns_502_and_keeps_pending_row_for_retry(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Partial S3 batch error returns 502 while keeping ErasureFileDeletion queued for the next job tick."""
     study = make_study()
     participant, entry, media, _ = _seed(session, study, make_participant, alias="P-55")
     participant_id = participant.id
@@ -862,6 +894,7 @@ def test_partial_s3_delete_failure_returns_502_and_keeps_pending_row_for_retry(
     prefix = f"entries/{participant_id}/"
     key_ok = f"{prefix}{entry_id}/ok.jpg"
     key_failed = f"{prefix}{entry_id}/stuck.jpg"
+    # sem isto o S3 real ia responder em vez do stub
     s3_client = storage._client(settings.s3_endpoint)
 
     # Stub the real S3 client without monkeypatching delete_participant_objects.
@@ -952,6 +985,7 @@ def test_completed_erasures_pagination_merges_requests_and_audits_across_three_p
     make_study,
     bearer_headers,
 ) -> None:
+    """Keyset cursor across mixed ErasureRequest and standalone AuditLog rows orders newest-first with no gaps."""
     study = make_study(title="Mixed history")
     base = datetime(2026, 11, 1, 10, 0, tzinfo=UTC)
     expected_ids: list[str] = []

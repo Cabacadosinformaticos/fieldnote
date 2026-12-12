@@ -1,3 +1,5 @@
+"""Tests for researcher field notes: CRUD, idempotency, private ownership, and media attachments."""
+
 import uuid
 from datetime import UTC, datetime
 
@@ -13,6 +15,7 @@ NOTES = "/api/v1/field-notes"
 
 
 def note_payload(**overrides: object) -> dict[str, object]:
+    """Default valid field note payload for POST /field-notes."""
     payload: dict[str, object] = {
         "id": str(uuid.uuid4()),
         "title": "Field visit",
@@ -31,6 +34,7 @@ def make_media(
     mime_type: str = "image/jpeg",
     status: MediaStatus = MediaStatus.PENDING,
 ) -> MediaObject:
+    """Seed a MediaObject keyed under the researcher's field-note prefix."""
     media_id = uuid.uuid4()
     media = MediaObject(
         id=media_id,
@@ -49,6 +53,7 @@ def make_media(
 def test_create_is_idempotent_and_note_id_is_owner_scoped(
     client, session: Session, make_user, bearer_headers
 ) -> None:
+    """Resending the same note ID returns 200; another user claiming that ID gets 409; audit hides note body."""
     owner = make_user()
     other = make_user(email="other@example.org")
     payload = note_payload(body="private observation")
@@ -71,6 +76,7 @@ def test_create_is_idempotent_and_note_id_is_owner_scoped(
 def test_note_media_is_attached_queued_and_urls_only_appear_when_processed(
     client, session: Session, make_user, bearer_headers, monkeypatch
 ) -> None:
+    """Uploaded media starts without presigned URLs until worker processing flips status to PROCESSED."""
     owner = make_user()
     note_id = uuid.uuid4()
     media = make_media(session, owner, note_id)
@@ -102,6 +108,7 @@ def test_note_media_is_attached_queued_and_urls_only_appear_when_processed(
 def test_list_search_escapes_wildcards_date_range_and_paginates(
     client, make_user, bearer_headers
 ) -> None:
+    """Search query '%_' must match literal characters (escaped LIKE), combined with date range and offset."""
     owner = make_user()
     headers = bearer_headers(owner)
     client.post(
@@ -140,6 +147,7 @@ def test_list_search_escapes_wildcards_date_range_and_paginates(
 def test_other_users_note_is_not_found(
     client, make_user, bearer_headers, role: UserRole
 ) -> None:
+    """Field notes are strictly private to their author — even admins get 404 on GET/PATCH/DELETE."""
     owner = make_user(email="owner@example.org")
     reader = make_user(email=f"{role.value}@example.org", role=role)
     response = client.post(NOTES, headers=bearer_headers(owner), json=note_payload())
@@ -159,6 +167,7 @@ def test_other_users_note_is_not_found(
 def test_patch_replaces_media_and_deletes_removed_object(
     client, session: Session, make_user, bearer_headers, monkeypatch
 ) -> None:
+    """Removing a media ID via PATCH deletes both its FieldNoteMedia link, MediaObject row, and S3 object."""
     owner = make_user()
     note_id = uuid.uuid4()
     first = make_media(session, owner, note_id)
@@ -190,6 +199,7 @@ def test_patch_replaces_media_and_deletes_removed_object(
 def test_upload_validation_and_dashboard_signed_url(
     client, session: Session, make_user, bearer_headers, monkeypatch
 ) -> None:
+    """Validate MIME/size limits on field-note upload URLs and ensure presign_put targets the dashboard endpoint."""
     owner = make_user()
     headers = bearer_headers(owner)
     calls: list[str] = []
@@ -245,6 +255,7 @@ def test_upload_validation_and_dashboard_signed_url(
 def test_attachment_rejects_another_owner_unuploaded_and_too_many(
     client, session: Session, make_user, bearer_headers, monkeypatch
 ) -> None:
+    """Reject attaching foreign media, unuploaded objects, or more than 10 attachments per note."""
     owner = make_user()
     other = make_user(email="other@example.org")
     note_id = uuid.uuid4()
@@ -281,6 +292,7 @@ def test_attachment_rejects_another_owner_unuploaded_and_too_many(
 def test_delete_removes_rows_even_when_object_storage_fails(
     client, session: Session, make_user, bearer_headers, monkeypatch
 ) -> None:
+    """S3 delete failure must not block deleting the note from Postgres; audit still omits private body."""
     owner = make_user()
     note_id = uuid.uuid4()
     media = make_media(session, owner, note_id)

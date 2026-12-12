@@ -1,3 +1,5 @@
+"""Tests for the transactional outbox relay and RabbitMQ PikaPublisher routing."""
+
 import json
 from datetime import UTC, datetime
 
@@ -12,6 +14,8 @@ from app.services.outbox import ENTRY_CREATED_EVENT, MEDIA_PROCESS_EVENT
 
 
 class FakePublisher:
+    """In-memory publisher stub that records emitted (event_type, payload) pairs."""
+
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
 
@@ -20,6 +24,8 @@ class FakePublisher:
 
 
 class FailingPublisher:
+    """Publisher stub that always fails so rollback/retry behaviour can be verified."""
+
     def publish(self, event_type: str, payload: dict[str, object]) -> None:
         raise RuntimeError("broker unavailable")
 
@@ -31,6 +37,7 @@ def _add_event(
     *,
     published: bool = False,
 ) -> OutboxEvent:
+    """Insert an OutboxEvent in pending or already-published state."""
     event = OutboxEvent(
         event_type=event_type,
         payload=payload,
@@ -42,6 +49,7 @@ def _add_event(
 
 
 def test_relay_publishes_and_marks_the_batch(session: Session) -> None:
+    """Pending events are published in order and stamped with published_at."""
     media = _add_event(
         session,
         MEDIA_PROCESS_EVENT,
@@ -70,6 +78,7 @@ def test_relay_publishes_and_marks_the_batch(session: Session) -> None:
 
 
 def test_relay_skips_events_that_are_already_published(session: Session) -> None:
+    """Already-published rows are ignored so relay cycles don't duplicate broker messages."""
     _add_event(session, ENTRY_CREATED_EVENT, {"entry_id": "already"}, published=True)
     pending = _add_event(session, ENTRY_CREATED_EVENT, {"entry_id": "pending"})
     publisher = FakePublisher()
@@ -81,6 +90,7 @@ def test_relay_skips_events_that_are_already_published(session: Session) -> None
 
 
 def test_relay_keeps_events_unpublished_when_publishing_fails(session: Session) -> None:
+    """If the broker rejects or drops a publish, published_at stays NULL for the next retry."""
     event = _add_event(session, MEDIA_PROCESS_EVENT, {"media_object_id": "m"})
 
     with pytest.raises(RuntimeError):
@@ -93,6 +103,7 @@ def test_relay_keeps_events_unpublished_when_publishing_fails(session: Session) 
 
 
 def test_relay_does_nothing_when_the_outbox_is_empty(session: Session) -> None:
+    """Empty outbox returns 0 without calling the publisher."""
     publisher = FakePublisher()
 
     assert relay_once(session, publisher) == 0
@@ -100,6 +111,7 @@ def test_relay_does_nothing_when_the_outbox_is_empty(session: Session) -> None:
 
 
 def test_pika_publisher_routes_media_jobs_and_dashboard_events() -> None:
+    """media.process goes direct+persistent to MEDIA_QUEUE; other events go to EVENTS_EXCHANGE."""
     class FakeChannel:
         def __init__(self) -> None:
             self.published: list[dict[str, object]] = []
@@ -108,6 +120,7 @@ def test_pika_publisher_routes_media_jobs_and_dashboard_events() -> None:
             self.published.append(kwargs)
 
     channel = FakeChannel()
+    # Bypass __init__ so we don't open a real RabbitMQ socket just to check routing args.
     publisher = PikaPublisher.__new__(PikaPublisher)
     publisher._channel = channel
 

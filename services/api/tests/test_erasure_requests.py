@@ -1,3 +1,5 @@
+"""Tests for researcher-initiated erasure requests, admin review counts, and job closure."""
+
 import uuid
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -25,10 +27,12 @@ API = "/api/v1"
 
 
 def _url(study, participant) -> str:
+    """Path for a study's per-participant erasure request endpoint."""
     return f"{API}/studies/{study.id}/participants/{participant.id}/erasure-request"
 
 
 def _admin(make_user):
+    """Create an admin with TOTP enabled so immediate erasure calls succeed."""
     return make_user(
         email="admin@example.org",
         role=UserRole.ADMIN,
@@ -37,6 +41,7 @@ def _admin(make_user):
 
 
 def _erase(client: TestClient, admin, headers, participant_id):
+    """Execute the admin erasure endpoint with a live TOTP code."""
     return client.post(
         f"{API}/admin/participants/{participant_id}/erasure",
         headers=headers,
@@ -45,11 +50,13 @@ def _erase(client: TestClient, admin, headers, participant_id):
 
 
 def _add_member(session: Session, study, user, role: StudyRole) -> None:
+    """Attach a user to a study with the given role."""
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
     session.commit()
 
 
 def _named_user(make_user, session: Session, email: str, name: str | None):
+    """Create a researcher account with an explicit display name."""
     user = make_user(email=email)
     user.name = name
     session.commit()
@@ -63,6 +70,7 @@ def _entry(
     kind: EntryType = EntryType.TEXT,
     key: str = "a" * 64,
 ) -> Entry:
+    """Insert a minimal Entry row to exercise entry/file aggregation counts."""
     entry = Entry(
         participant_id=participant.id,
         entry_type=kind,
@@ -75,6 +83,7 @@ def _entry(
 
 
 def _media(session: Session, participant, entry) -> MediaObject:
+    """Attach a single MediaObject row to an entry for file count assertions."""
     media = MediaObject(
         entry_id=entry.id,
         object_key=f"entries/{participant.id}/{entry.id}/photo.jpg",
@@ -88,6 +97,7 @@ def _media(session: Session, participant, entry) -> MediaObject:
 
 
 def _no_files(monkeypatch) -> None:
+    """Stub S3 deletion to avoid network calls when testing DB/request state transitions."""
     monkeypatch.setattr(storage, "delete_participant_objects", lambda _participant_id: 0)
 
 
@@ -99,6 +109,7 @@ def test_owner_creates_a_request_and_the_admin_card_has_the_counts(
     make_participant,
     bearer_headers,
 ) -> None:
+    """PI can open an erasure request and admins see full participant + study impact counts."""
     study = make_study(title="Pequenos-almoços em casa")
     owner = _named_user(make_user, session, "owner@example.org", "Rita Ferraz")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -174,6 +185,7 @@ def test_create_requires_the_study_owner(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Only the study's PI (or a global admin) may open an erasure request; co-PIs and members get 403."""
     study = make_study()
     other_study = make_study(title="Other")
     owner = make_user(email="owner@example.org")
@@ -213,6 +225,7 @@ def test_one_pending_request_per_participant(
     make_participant,
     bearer_headers,
 ) -> None:
+    """A second open erasure request for the same participant returns 409 erasure_request_pending."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -235,6 +248,7 @@ def test_request_is_refused_while_the_app_already_schedules_an_erasure(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Do not open a manual request when the participant already has an app-scheduled countdown."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -263,6 +277,7 @@ def test_received_at_cannot_be_after_today_in_the_study(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Check received_at upper bound against today's date in the study's timezone, not UTC."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -296,6 +311,7 @@ def test_received_at_cannot_be_before_the_study_was_created(
     make_participant,
     bearer_headers,
 ) -> None:
+    """received_at cannot predate the study_created audit timestamp."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -337,6 +353,7 @@ def test_a_race_on_the_unique_index_returns_the_same_409(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """DB partial unique index violation maps cleanly to 409 even if the pre-check misses a concurrent insert."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -364,6 +381,7 @@ def test_the_erasure_job_closes_a_pending_request_with_the_counts(
     make_participant,
     monkeypatch,
 ) -> None:
+    """Scheduled job closes any open ErasureRequest once due, preserving counts and auditing once."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -428,6 +446,7 @@ def test_a_participant_of_another_study_is_not_found(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Even a PI of both studies gets 404 when mixing study_id and participant_id across studies."""
     study = make_study()
     other_study = make_study(title="Other")
     owner = make_user(email="owner@example.org")
@@ -453,6 +472,7 @@ def test_only_the_study_owner_can_cancel_a_pending_request(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Pin DELETE permissions (PI or admin only), 204/404 idempotency, and cancellation audit."""
     study = make_study()
     other_study = make_study(title="Other")
     owner = make_user(email="owner@example.org")
@@ -517,6 +537,7 @@ def test_get_returns_null_when_there_is_no_pending_request(
     make_participant,
     bearer_headers,
 ) -> None:
+    """GET returns JSON null (not 404) when no request is pending, while still blocking outsiders."""
     study = make_study()
     other_study = make_study(title="Other")
     owner = make_user(email="owner@example.org")
@@ -542,6 +563,7 @@ def test_the_admin_erasure_closes_the_request_and_keeps_its_record(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Admin executing an open request marks it done, nulls participant_id, and deduplicates history."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)
@@ -605,6 +627,7 @@ def test_mark_done_sets_the_status_the_administrator_and_the_counts(
     make_study,
     make_participant,
 ) -> None:
+    """Service-level mark_done updates status/actor/counts and returns None if called twice."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)
@@ -658,6 +681,7 @@ def test_create_request_refuses_pending_approval_and_declined_participants(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Unadmitted participants have no study data to erase via this workflow, so reject with 409."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -685,11 +709,13 @@ def test_list_pending_excludes_hidden_participants_from_study_counts(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Study impact counts must only include active/withdrawn/erasure_scheduled, not pending/declined/removed."""
     study = make_study(title="Counts study")
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
 
+    # Create one participant in each status; only the first three count towards study totals.
     target = make_participant(study, alias="P-01")
     withdrawn = make_participant(study, alias="P-02")
     withdrawn.status = ParticipantStatus.WITHDRAWN
@@ -729,6 +755,7 @@ def test_app_erasure_links_pending_team_request_and_job_closes_it(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """When a participant schedules erasure in-app while a team request is open, the job closes both at due time."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)
@@ -797,6 +824,7 @@ def test_cancelling_app_erasure_keeps_team_request_pending_and_executable(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """If the participant cancels the app grace period, the PI's erasure request remains actionable by an admin."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)
@@ -851,6 +879,7 @@ def test_list_pending_keeps_request_when_participant_row_is_missing(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Admin queue still renders safely using stored participant_alias if the participant row is already gone."""
     study = make_study(title="Orphan request study")
     owner = make_user(email="owner@example.org")
     admin = _admin(make_user)

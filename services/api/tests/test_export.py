@@ -1,3 +1,5 @@
+"""Tests for study ZIP exports: CSV columns, media bundling, filters, formula safety, and audit logs."""
+
 import csv
 import io
 import uuid
@@ -36,6 +38,7 @@ from app.services import storage
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRole.MEMBER) -> None:
+    """Attach a user to a study with the requested role."""
     from app.models import StudyMember
 
     session.add(StudyMember(study_id=study.id, user_id=user.id, role=role))
@@ -43,6 +46,7 @@ def _add_member(session: Session, study: Study, user: UserAccount, role=StudyRol
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Create a baseline text+scale activity for exported entries."""
     activity = Activity(
         study_id=study.id,
         title="Morning walk",
@@ -75,6 +79,7 @@ def _make_entry(
     from_gallery: bool = False,
     captured_at: datetime | None = None,
 ) -> Entry:
+    """Insert an entry covering optional scale, choice, location, route, weather, and gallery fields."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -114,6 +119,7 @@ def _make_media(
     mime_type: str | None = None,
     object_key: str | None = None,
 ) -> MediaObject:
+    """Attach a MediaObject row to an entry using the entry type's default MIME."""
     media = MediaObject(
         entry_id=entry.id,
         object_key=object_key or f"entries/{entry.participant_id}/{entry.id}/{uuid.uuid4()}",
@@ -128,6 +134,7 @@ def _make_media(
 
 
 def _fake_storage(monkeypatch, objects: dict[str, bytes]) -> None:
+    """In-memory S3 mock that raises botocore NoSuchKey for keys absent from objects."""
     def _open(key: str) -> io.BytesIO:
         if key not in objects:
             raise ClientError(
@@ -141,6 +148,7 @@ def _fake_storage(monkeypatch, objects: dict[str, bytes]) -> None:
 
 
 def _rows(payload: bytes, name: str) -> tuple[list[str], list[dict[str, str]]]:
+    """Read a named CSV inside the exported ZIP into (headers, rows)."""
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         text = archive.read(name).decode("utf-8")
     reader = csv.DictReader(io.StringIO(text))
@@ -148,17 +156,20 @@ def _rows(payload: bytes, name: str) -> tuple[list[str], list[dict[str, str]]]:
 
 
 def _names(payload: bytes) -> list[str]:
+    """List archive member paths from a raw ZIP response payload."""
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         return archive.namelist()
 
 
 def _export(client: TestClient, study: Study, headers: dict[str, str], **params):
+    """GET the study export endpoint with optional query parameters."""
     return client.get(f"/api/v1/studies/{study.id}/export", params=params, headers=headers)
 
 
 def test_default_export_is_a_zip_with_entries_and_answers_and_no_identity(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Default ZIP omits GPS/PII/media, excludes non-admitted participants, and records a full audit."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -276,6 +287,7 @@ def test_default_export_is_a_zip_with_entries_and_answers_and_no_identity(
 def test_location_is_added_only_when_chosen(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """include_location=true exposes latitude/longitude without leaking identity columns."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -305,6 +317,7 @@ def test_gallery_columns_are_always_exported_and_weather_only_with_location(
     make_participant,
     bearer_headers,
 ) -> None:
+    """Gallery provenance is always exported, while weather columns ride behind include_location."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -364,6 +377,7 @@ def test_route_csv_is_included_only_with_location_option(
     make_participant,
     bearer_headers,
 ) -> None:
+    """routes.csv is gated behind include_location so GPS breadcrumbs stay off default exports."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -404,6 +418,7 @@ def test_route_csv_is_included_only_with_location_option(
 def test_identity_needs_the_study_owner_or_an_administrator(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Plain study members get 403 for include_identity; only the PI or global admin can export PII."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     member = make_user(email="member@example.org")
@@ -436,6 +451,7 @@ def test_identity_needs_the_study_owner_or_an_administrator(
 def test_export_requires_membership(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Unauthenticated callers get 401 and non-members get 403 on study export."""
     study = make_study()
     outsider = make_user()
     make_participant(study)
@@ -448,6 +464,7 @@ def test_export_requires_membership(
 def test_answer_file_leaves_out_erasure_scheduled_participants(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """study_answers.csv must drop participants scheduled for erasure alongside their entries."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -498,6 +515,7 @@ def test_one_media_type_alone(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Filtering by a single media_type packs only that folder and fills media_file only for matching rows."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -558,6 +576,7 @@ def test_media_only_without_csv(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """include_csv=false emits only media files plus README.txt without entries or answers CSVs."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -598,6 +617,7 @@ def test_filter_scope_applies_the_entries_filter_and_the_audit_records_it(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """scope=filtered applies list-entries filters (here tag_id) to both CSV rows and bundled media."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -649,6 +669,7 @@ def test_filter_scope_applies_the_entries_filter_and_the_audit_records_it(
 def test_filtered_scope_keeps_only_the_answers_of_the_filtered_participants(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """study_answers.csv narrows to participants matching the filtered entry set when scope=filtered."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -699,6 +720,7 @@ def test_audit_does_not_claim_identity_or_location_without_the_csv(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Audit flags reflect what actually shipped: identity/location stay false when include_csv=false."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
@@ -738,6 +760,7 @@ def test_unavailable_media_is_listed_with_its_reason(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Unprocessed, failed, and missing S3 media are reported in media/indisponiveis.csv with PT reasons."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -791,6 +814,7 @@ def test_audit_records_the_scope_filter_media_types_and_csv_choice(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """Audit log stores filter flags without leaking the raw text search query string."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -827,6 +851,7 @@ def test_audit_records_the_scope_filter_media_types_and_csv_choice(
 def test_export_history_shows_the_person_name_with_email_fallback(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """GET /exports returns newest-first export history, falling back to email when name is unset."""
     study = make_study()
     owner = make_user(email="owner@example.org")
     owner.name = "Duarte Lopes"
@@ -858,12 +883,14 @@ def test_export_history_shows_the_person_name_with_email_fallback(
 def test_csv_neutralises_formula_prefixes_without_touching_numbers_or_normal_text(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Prefix leading =, +, -, @, tab, and CR in text cells against CSV injection while keeping numeric coords intact."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)
     participant = make_participant(study, alias="P01")
     activity = _make_activity(session, study)
 
+    # o Excel abre isto como fórmula se não levar o plico
     samples = [
         '=HYPERLINK("http://x","y")',
         "+1",
@@ -932,6 +959,7 @@ def test_csv_neutralises_formula_prefixes_without_touching_numbers_or_normal_tex
 def test_choice_and_tags_appear_in_entries_csv(
     client: TestClient, session: Session, make_user, make_study, make_participant, bearer_headers
 ) -> None:
+    """Choice answers map into the content column and entry tags are joined alphabetically with semicolons."""
     study = make_study()
     member = make_user()
     _add_member(session, study, member)
@@ -985,6 +1013,7 @@ def test_export_columns_endpoint_matches_entries_csv_headers(
     bearer_headers,
     monkeypatch,
 ) -> None:
+    """The /export/columns preview must stay in lockstep with the actual entries.csv header row."""
     study = make_study()
     owner = make_user()
     _add_member(session, study, owner, StudyRole.PRINCIPAL_INVESTIGATOR)

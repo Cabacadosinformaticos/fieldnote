@@ -1,3 +1,5 @@
+"""Tests for liveness, readiness, 404 envelope, and multi-broker RabbitMQ probes."""
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,6 +10,7 @@ client = TestClient(app)
 
 
 def test_health() -> None:
+    """Liveness probe returns 200 ok without hitting dependencies."""
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
@@ -15,6 +18,7 @@ def test_health() -> None:
 
 
 def test_health_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Readiness returns 200 when both Postgres and RabbitMQ checks pass."""
     monkeypatch.setattr(main, "_database_ok", lambda: True)
     monkeypatch.setattr(main, "_broker_ok", lambda: True)
     response = client.get("/api/v1/health/ready")
@@ -24,6 +28,7 @@ def test_health_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_health_ready_fails_without_the_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Readiness returns 503 with per-dependency status when the database probe fails."""
     monkeypatch.setattr(main, "_database_ok", lambda: False)
     monkeypatch.setattr(main, "_broker_ok", lambda: True)
     response = client.get("/api/v1/health/ready")
@@ -33,6 +38,7 @@ def test_health_ready_fails_without_the_database(monkeypatch: pytest.MonkeyPatch
 
 
 def test_unknown_route_returns_error_body() -> None:
+    """Unmatched paths still use the standard API error JSON envelope."""
     response = client.get("/api/v1/unknown")
 
     assert response.status_code == 404
@@ -40,6 +46,8 @@ def test_unknown_route_returns_error_body() -> None:
 
 
 class _BrokerParameters:
+    """Stub for pika.URLParameters that captures timeout/retry attributes set by _broker_ok."""
+
     def __init__(self, url: str) -> None:
         self.url = url
         self.socket_timeout = None
@@ -50,6 +58,7 @@ class _BrokerParameters:
 def test_broker_ok_accepts_any_address_of_a_comma_separated_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Comma-separated AMQP URLs fall back cleanly if the first node is unreachable."""
     monkeypatch.setattr(main.settings, "rabbitmq_url", "amqp://first, amqp://second")
     attempted: list[_BrokerParameters] = []
 
@@ -76,6 +85,7 @@ def test_broker_ok_accepts_any_address_of_a_comma_separated_list(
 
 
 def test_broker_ok_is_false_when_no_address_connects(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Readiness broker probe returns False when every configured AMQP URL raises."""
     monkeypatch.setattr(main.settings, "rabbitmq_url", "amqp://first,amqp://second")
 
     class Connection:

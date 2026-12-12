@@ -24,14 +24,17 @@ class _FakeStreamingBody:
         self.closed = False
 
     def iter_chunks(self, chunk_size: int = 1024) -> Iterator[bytes]:
+        """Yield fixed-size slices to simulate chunked S3 reads."""
         for offset in range(0, len(self._payload), chunk_size):
             yield self._payload[offset : offset + chunk_size]
 
     def close(self) -> None:
+        """Record whether the exporter closed the stream (even on errors)."""
         self.closed = True
 
 
 def _make_activity(session: Session, study: Study) -> Activity:
+    """Create a video+photo activity for streaming export tests."""
     activity = Activity(
         study_id=study.id,
         title="Video diary",
@@ -50,6 +53,7 @@ def _make_activity(session: Session, study: Study) -> Activity:
 def _make_entry(
     session: Session, participant: Participant, activity: Activity, entry_type: EntryType
 ) -> Entry:
+    """Create a minimal media entry for build_export."""
     entry = Entry(
         participant_id=participant.id,
         activity_id=activity.id,
@@ -71,6 +75,7 @@ def _make_media(
     size_bytes: int = 16,
     status: MediaStatus = MediaStatus.PROCESSED,
 ) -> MediaObject:
+    """Attach a processed MediaObject to the entry."""
     media = MediaObject(
         entry_id=entry.id,
         object_key=f"entries/{entry.participant_id}/{entry.id}/{uuid.uuid4()}",
@@ -87,10 +92,12 @@ def _make_media(
 def test_five_mib_media_streams_in_multiple_chunks_with_zip_stored(
     session: Session, make_study, make_participant, monkeypatch
 ) -> None:
+    """Stream a 5 MiB video without buffering or HEAD requests, storing media uncompressed and CSVs deflated."""
     study = make_study(title="Streamed video study")
     participant = make_participant(study, alias="P01")
     activity = _make_activity(session, study)
     entry = _make_entry(session, participant, activity, EntryType.VIDEO)
+    # 5 MiB is large enough to span multiple stream chunks without slowing down pytest.
     payload = bytes(range(256)) * (5 * 1024 * 1024 // 256)
     media = _make_media(session, entry, mime_type="video/mp4", size_bytes=len(payload))
     fake_body = _FakeStreamingBody(payload)
@@ -137,6 +144,7 @@ def test_five_mib_media_streams_in_multiple_chunks_with_zip_stored(
 def test_nosuchkey_during_streaming_writes_valid_zip_with_indisponiveis_at_end(
     session: Session, make_study, make_participant, monkeypatch
 ) -> None:
+    """If an S3 object disappears mid-stream (NoSuchKey), skip it cleanly and append indisponiveis.csv."""
     study = make_study(title="Partial media study")
     participant = make_participant(study, alias="P01")
     activity = _make_activity(session, study)

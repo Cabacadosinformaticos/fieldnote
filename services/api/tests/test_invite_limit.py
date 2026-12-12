@@ -25,6 +25,7 @@ def _study_code(
     active: bool = True,
     expired: bool = False,
 ) -> str:
+    """Create a study invite code in active, expired, or switched-off state."""
     raw = codes.generate_study_code()
     session.add(
         InviteCode(
@@ -46,6 +47,7 @@ def _study_code(
 def test_twenty_failures_trigger_429_and_another_ip_is_unaffected(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """After invite_attempt_limit bad guesses, even valid codes return 429 for that hashed IP only."""
     study = make_study()
     valid_code = _study_code(session, study)
     expired_code = _study_code(session, study, expired=True)
@@ -97,6 +99,7 @@ def test_twenty_failures_trigger_429_and_another_ip_is_unaffected(
 def test_window_expiry_and_pruning_allow_new_attempts(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Old InviteAttempt rows outside the sliding window don't block and get pruned on the next miss."""
     study = make_study()
     valid_code = _study_code(session, study)
     client_ip = "198.51.100.30"
@@ -134,6 +137,7 @@ def test_window_expiry_and_pruning_allow_new_attempts(
 def test_successful_accept_works_below_limit_and_does_not_reset_count(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """A valid accept below the threshold succeeds, but keeps earlier misses so attackers can't reset the bucket."""
     study = make_study()
     valid_code = _study_code(session, study)
     headers = {"X-Forwarded-For": "198.51.100.40"}
@@ -164,6 +168,7 @@ def test_successful_accept_works_below_limit_and_does_not_reset_count(
 def test_non_invalid_code_errors_do_not_count_as_guesses(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Business errors like study_closed (409) must not consume invite guess quota."""
     study = make_study()
     code = _study_code(session, study)
     study.status = StudyStatus.CLOSED
@@ -184,6 +189,7 @@ def test_non_invalid_code_errors_do_not_count_as_guesses(
 def test_forwarded_header_uses_rightmost_address_for_invite_limit(
     client: TestClient, session: Session, make_study
 ) -> None:
+    """Spoofing left entries in X-Forwarded-For cannot evade the rate limit; Traefik's rightmost IP wins."""
     study = make_study()
     valid_code = _study_code(session, study)
 
@@ -204,6 +210,7 @@ def test_failed_attempt_row_persists_outside_the_failed_request_session() -> Non
     """Prove the failure row is committed even when the route uses the real get_session."""
     client_ip = "198.51.100.77"
     ip_hash = participation_service.invite_attempt_ip_hash(client_ip)
+    # Real get_session runs outside the test fixture transaction, so clean up manually in finally.
     try:
         with TestClient(app, base_url="https://testserver") as real_client:
             response = real_client.post(
