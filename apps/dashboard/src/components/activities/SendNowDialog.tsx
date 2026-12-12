@@ -1,3 +1,4 @@
+// Dialog allowing researchers to trigger an immediate prompt for all or selected active participants.
 import { useState } from 'react'
 import { type Activity } from '../../api/activities'
 import { participantLabel, useParticipants } from '../../api/participants'
@@ -16,6 +17,7 @@ type SendNowDialogProps = {
 
 type RecipientMode = 'all' | 'selected'
 
+// Modal combining recipient selection (all active vs checklist), send-now dispatch, and request history.
 export default function SendNowDialog({
   studyId,
   activity,
@@ -29,6 +31,7 @@ export default function SendNowDialog({
   const [sentCount, setSentCount] = useState<number | null>(null)
   const [validationError, setValidationError] = useState('')
 
+  // Only active participants can receive prompts; pending/withdrawn/erasure rows are excluded.
   const activeParticipants = (participantsQuery.data ?? []).filter(
     (participant) => participant.status === 'active',
   )
@@ -37,6 +40,7 @@ export default function SendNowDialog({
     mode === 'all' ? activeIds : activeIds.filter((id) => selectedIds.includes(id))
   const targetCount = targetIds.length
 
+  // Toggle a single participant id in custom selection mode and clear stale feedback banners.
   function toggleParticipant(participantId: string) {
     setSentCount(null)
     setValidationError('')
@@ -47,6 +51,7 @@ export default function SendNowDialog({
     )
   }
 
+  // Switch between "all active" and "selected"; pre-selects everyone the first time "selected" is opened.
   function changeMode(nextMode: RecipientMode) {
     setMode(nextMode)
     setSentCount(null)
@@ -56,6 +61,7 @@ export default function SendNowDialog({
     }
   }
 
+  // Validate batch size (1..200) and enqueue immediate prompt requests on the backend.
   function submit() {
     setSentCount(null)
     setValidationError('')
@@ -63,6 +69,7 @@ export default function SendNowDialog({
       setValidationError(t('sendNow.selectAtLeastOne'))
       return
     }
+    // 200 cap matches the backend limit so we fail before sending a huge array.
     if (targetIds.length > 200) {
       setValidationError(t('sendNow.tooManySelected'))
       return

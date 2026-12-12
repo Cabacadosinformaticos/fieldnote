@@ -1,6 +1,8 @@
+// Read-only preview of rating scales (numeric, faces, text words, or slider bar) in ActivityEditPage.
 import { scaleBounds, type ActivityScaleDraft } from '../../api/activities'
 import { t } from '../../i18n/activities'
 
+// Five SVG mouth paths ordered from sad (0) to happy (4); 3-point scales use [1, 2, 3].
 const FACE_MOUTHS = [
   'M7.5 17.5c1-2.6 2.8-3.8 4.5-3.8s3.5 1.2 4.5 3.8',
   'M8.5 16.5c1-1.4 2.3-2 3.5-2s2.5.6 3.5 2',
@@ -9,6 +11,7 @@ const FACE_MOUTHS = [
   'M7.5 13.5h9c0 2.6-2 4.5-4.5 4.5s-4.5-1.9-4.5-4.5z',
 ]
 
+// Preview component mirroring how the mobile app renders the configured scale draft.
 export default function ScalePreview({ scale }: { scale: ActivityScaleDraft }) {
   const { kind, points } = scale
   const isBar = kind === 'bar'
@@ -20,6 +23,7 @@ export default function ScalePreview({ scale }: { scale: ActivityScaleDraft }) {
 
   // An 11-point numbers scale runs from 0 to 10, as in the app; the others start at 1.
   const { low: lowestNumber, high: highestNumber } = scaleBounds(kind, points)
+  // Pick a sample highlighted point (~5/7 along the range) so the preview shows active state styling.
   const selectedNumber = Math.max(
     lowestNumber,
     Math.min(highestNumber, Math.round((points * 5) / 7)),
@@ -43,6 +47,7 @@ export default function ScalePreview({ scale }: { scale: ActivityScaleDraft }) {
         : [low, t('edit.scale.wordBad'), neutral, t('edit.scale.wordGood'), high]
   const selectedWord = points === 3 ? 2 : points === 5 ? 3 : 5
 
+  // 62 is just an arbitrary middle-ish value so the slider preview doesn't look empty.
   return (
     <div className="ac-scale-preview">
       {kind === 'number' ? (

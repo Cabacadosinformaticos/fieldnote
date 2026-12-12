@@ -1,3 +1,4 @@
+// First-time TOTP setup page for admin accounts: displays QR/secret and verifies the first 6-digit code.
 import {
   useEffect,
   useRef,
@@ -19,6 +20,7 @@ import { useAuth } from './useAuth'
 const LENGTH = 6
 const emptyDigits = Array.from({ length: LENGTH }, () => '')
 
+// Translate auth errors into pt-PT copy for both secret loading and code confirmation.
 function errorMessage(error: unknown): string {
   if (error instanceof AuthError) {
     if (error.code === 'account_locked') {
@@ -32,6 +34,7 @@ function errorMessage(error: unknown): string {
   return tAdmin('totp.enrol.error.generic', { code })
 }
 
+// Two-step TOTP enrolment view; reached only when AuthProvider holds pending credentials from login.
 export default function TotpEnrolPage() {
   const navigate = useNavigate()
   const { status, pendingEmail, enrolTotp, confirmTotpEnrolment } = useAuth()
@@ -48,6 +51,7 @@ export default function TotpEnrolPage() {
 
   // The secret is provisional until the first code confirms it, so asking again is safe. The
   // guard keeps StrictMode's double effect from replacing the secret shown on screen.
+  // Dependencies re-run only when the user clicks retry (attempt) or pendingEmail/context helpers change.
   useEffect(() => {
     if (!pendingEmail || startedForAttempt.current === attempt) {
       return
@@ -70,14 +74,17 @@ export default function TotpEnrolPage() {
       })
   }, [attempt, enrolTotp, navigate, pendingEmail])
 
+  // Bump attempt counter to re-trigger the enrolment fetch effect after a load failure.
   function retry() {
     setAttempt((current) => current + 1)
   }
 
+  // Update one slot in the 6-digit code array.
   function setDigitAt(index: number, value: string) {
     setDigits((current) => current.map((digit, position) => (position === index ? value : digit)))
   }
 
+  // Keep only the last typed digit and auto-advance focus to the next box.
   function handleChange(index: number, raw: string) {
     const digit = raw.replace(/\D/g, '').slice(-1)
     setDigitAt(index, digit)
@@ -86,6 +93,7 @@ export default function TotpEnrolPage() {
     }
   }
 
+  // Support keyboard navigation across the 6 single-digit inputs (Backspace, Left, Right).
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Backspace' && digits[index] === '' && index > 0) {
       inputs.current[index - 1]?.focus()
@@ -101,6 +109,7 @@ export default function TotpEnrolPage() {
     }
   }
 
+  // Allow pasting a 6-digit code from a password manager or clipboard into any box.
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, LENGTH)
     if (pasted.length === 0) {
@@ -112,9 +121,11 @@ export default function TotpEnrolPage() {
       next[index] = digit
     })
     setDigits(next)
+    // ao colar 6 dígitos salta logo para o último campo
     inputs.current[Math.min(pasted.length, LENGTH - 1)]?.focus()
   }
 
+  // Confirm the provisional secret on the backend and finish signing in.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!complete || submitting || !enrolment) {
@@ -135,6 +146,7 @@ export default function TotpEnrolPage() {
         return
       }
       setError(errorMessage(caught))
+      // Clear boxes on wrong code so the user can type a fresh 6-digit code right away.
       if (caught instanceof AuthError && caught.code === 'invalid_credentials') {
         setDigits(emptyDigits)
         inputs.current[0]?.focus()
@@ -152,10 +164,12 @@ export default function TotpEnrolPage() {
     )
   }
 
+  // Redirect away if someone opens /entrar/ativar directly without step-1 credentials.
   if (!pendingEmail) {
     return <Navigate to={status === 'authenticated' ? '/admin/contas' : '/entrar'} replace />
   }
 
+  // Keep the role="alert" + aria-live="polite" region mounted so screen readers announce errors immediately.
   return (
     <div className="signin-shell">
       <section className="signin-hero">
@@ -236,6 +250,7 @@ export default function TotpEnrolPage() {
                         onChange={(event) => handleChange(index, event.target.value)}
                         onKeyDown={(event) => handleKeyDown(index, event)}
                         onPaste={handlePaste}
+                        // First input advertises one-time-code for browser/OS OTP autofill; each box gets an explicit aria-label.
                         autoComplete={index === 0 ? 'one-time-code' : 'off'}
                         autoFocus={index === 0}
                       />

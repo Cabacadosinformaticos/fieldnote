@@ -1,3 +1,5 @@
+// API hooks and error mapping for researcher-saved activity templates.
+// Used by SaveTemplateDialog and TemplatePickerDialog.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { activityKeys } from './activities'
 import { client } from './client'
@@ -8,6 +10,7 @@ export type ActivityTemplate = components['schemas']['ActivityTemplateOut']
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Typed error for template endpoints so callers can switch on backend error codes.
 export class ActivityTemplatesApiError extends Error {
   readonly code: string
   readonly status: number
@@ -20,6 +23,7 @@ export class ActivityTemplatesApiError extends Error {
   }
 }
 
+// Wrap an openapi-fetch failure into ActivityTemplatesApiError.
 function toApiError(error: unknown, response: Response): ActivityTemplatesApiError {
   const body = error as ErrorEnvelope | undefined
   return new ActivityTemplatesApiError(
@@ -29,11 +33,13 @@ function toApiError(error: unknown, response: Response): ActivityTemplatesApiErr
   )
 }
 
+// Map template API error codes (and HTTP status fallbacks) to pt-PT UI messages.
 export function activityTemplatesErrorMessage(error: unknown): string {
   const candidate = error as { code?: unknown; status?: unknown } | null | undefined
   const code = typeof candidate?.code === 'string' ? candidate.code : null
   const status = typeof candidate?.status === 'number' ? candidate.status : null
 
+  // Errors without a code and outside ActivityTemplatesApiError usually mean fetch threw (offline).
   if (!(error instanceof ActivityTemplatesApiError) && code === null) {
     return t('error.network')
   }
@@ -83,6 +89,7 @@ const templateKeys = {
   list: ['activity-templates', 'list'] as const,
 }
 
+// Fetch all activity templates belonging to the current researcher.
 async function fetchTemplates(): Promise<ActivityTemplate[]> {
   const { data, error, response } = await client.GET('/activity-templates')
   if (data) {
@@ -91,6 +98,7 @@ async function fetchTemplates(): Promise<ActivityTemplate[]> {
   throw toApiError(error, response)
 }
 
+// Query hook for listing the researcher's saved activity templates.
 export function useActivityTemplates() {
   return useQuery({
     queryKey: templateKeys.list,
@@ -98,6 +106,7 @@ export function useActivityTemplates() {
   })
 }
 
+// Snapshot an existing activity into a reusable template and refresh the template list.
 export function useSaveAsTemplate(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -121,6 +130,7 @@ export function useSaveAsTemplate(studyId: string) {
   })
 }
 
+// Instantiate a saved template as a new activity inside studyId.
 export function useCreateFromTemplate(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -150,6 +160,7 @@ export function useCreateFromTemplate(studyId: string) {
   })
 }
 
+// Delete a saved template (does not affect activities already created from it).
 export function useDeleteTemplate() {
   const queryClient = useQueryClient()
 

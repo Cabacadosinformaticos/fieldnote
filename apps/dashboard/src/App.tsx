@@ -1,3 +1,5 @@
+// Top-level router for the researcher and admin web portal.
+// Public auth pages sit outside RequireAuth; researcher and admin trees are split by role guards.
 import { Navigate, Route, Routes } from 'react-router-dom'
 import RequireAuth from './auth/RequireAuth'
 import { useAuth } from './auth/useAuth'
@@ -33,12 +35,15 @@ import StudyNewPage from './pages/studies/StudyNewPage'
 import StudyOverviewPage from './pages/studies/StudyOverviewPage'
 import StudyPlanPage from './pages/studies/StudyPlanPage'
 
+// Landing route that resolves "/" (and unknown paths via "*") to the right home screen per role.
 function HomeRedirect() {
   const { status, user, sessionLost } = useAuth()
 
+  // Wait until AuthProvider finishes the initial /auth/refresh check before redirecting.
   if (status === 'loading') {
     return null
   }
+  // se já não está a carregar e não há utilizador, manda para /entrar com o aviso de sessão
   if (status === 'anonymous' || !user) {
     return (
       <Navigate
@@ -51,6 +56,7 @@ function HomeRedirect() {
   return <Navigate to={user.role === 'admin' ? '/admin/contas' : '/estudos'} replace />
 }
 
+// Main route table; nested layouts keep the sidebar mounted while switching study sub-pages.
 export default function App() {
   return (
     <Routes>

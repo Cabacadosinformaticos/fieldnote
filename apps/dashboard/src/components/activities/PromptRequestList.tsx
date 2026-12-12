@@ -1,3 +1,4 @@
+// Live status list of ad-hoc prompt requests sent from SendNowDialog.
 import {
   promptRequestsErrorMessage,
   usePromptRequests,
@@ -12,6 +13,7 @@ type PromptRequestListProps = {
   timezone: string
 }
 
+// Backend unplanned_reason enum -> pt-PT explanation key.
 const reasonKeys: Record<string, ActivitiesKey> = {
   outside_availability: 'promptRequests.reason.outside_availability',
   min_gap_infeasible: 'promptRequests.reason.min_gap_infeasible',
@@ -20,6 +22,7 @@ const reasonKeys: Record<string, ActivitiesKey> = {
   not_active: 'promptRequests.reason.not_active',
 }
 
+// Resolve a localized explanation for why the scheduler left a request unplanned.
 function reasonText(reason: string | null | undefined): string {
   if (reason && reason in reasonKeys) {
     return t(reasonKeys[reason])
@@ -27,6 +30,7 @@ function reasonText(reason: string | null | undefined): string {
   return t('promptRequests.reason.unknown')
 }
 
+// Derive badge tone and localized time/reason label for each prompt request status.
 function statusMeta(
   item: PromptRequest,
   timezone: string,
@@ -54,6 +58,7 @@ function statusMeta(
   }
 }
 
+// Renders recent "send now" requests for one activity with auto-polling while any item is pending.
 export default function PromptRequestList({
   studyId,
   activityId,

@@ -1,7 +1,9 @@
+// Route guard enforcing authentication and optional admin / researcher role splits.
 import { Navigate, Outlet } from 'react-router-dom'
 import { t } from '../i18n'
 import { useAuth } from './useAuth'
 
+// Renders child routes when authorized, a loading notice during boot refresh, or redirects by role.
 export default function RequireAuth({
   admin = false,
   researcher = false,
@@ -11,6 +13,7 @@ export default function RequireAuth({
 }) {
   const { status, user, sessionLost } = useAuth()
 
+  // Announce loading state to screen readers while the initial refresh check resolves.
   if (status === 'loading') {
     return (
       <div
@@ -22,6 +25,7 @@ export default function RequireAuth({
     )
   }
 
+  // Preserve sessionLost flag so SignInPage can explain an expired-session redirect.
   if (status === 'anonymous' || !user) {
     return (
       <Navigate
@@ -32,6 +36,7 @@ export default function RequireAuth({
     )
   }
 
+  // Keep researchers out of /admin and admins out of researcher-only /estudos and /caderno.
   if (admin && user.role !== 'admin') {
     return <Navigate to="/estudos" replace />
   }

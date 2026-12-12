@@ -1,3 +1,4 @@
+// Researcher field-notes API hooks, error mapping, and direct-to-storage media uploads.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from './client'
 import type { components } from './schema'
@@ -18,6 +19,7 @@ export type FieldNoteFilters = {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Typed API error for field-note endpoints.
 export class FieldNotesApiError extends Error {
   readonly code: string
   readonly status: number
@@ -30,6 +32,7 @@ export class FieldNotesApiError extends Error {
   }
 }
 
+// Wrap an openapi-fetch error into FieldNotesApiError.
 function toApiError(error: unknown, response: Response): FieldNotesApiError {
   const body = error as ErrorEnvelope | undefined
   return new FieldNotesApiError(
@@ -39,6 +42,7 @@ function toApiError(error: unknown, response: Response): FieldNotesApiError {
   )
 }
 
+// Map field-note backend codes and HTTP statuses to localized pt-PT error copy.
 export function fieldNotesErrorMessage(error: unknown): string {
   const candidate = error as { code?: unknown; status?: unknown } | null | undefined
   const code = typeof candidate?.code === 'string' ? candidate.code : null
@@ -86,6 +90,7 @@ export const fieldNoteKeys = {
   detail: (noteId: string) => [...fieldNoteKeys.all, 'detail', noteId] as const,
 }
 
+// Paginated/filtered list of the researcher's field notes; keeps previous page while refetching.
 export function useFieldNotes(filters: FieldNoteFilters) {
   return useQuery({
     queryKey: fieldNoteKeys.list(filters),
@@ -110,6 +115,7 @@ export function useFieldNotes(filters: FieldNoteFilters) {
   })
 }
 
+// Fetch one field note by id; disabled on the "new note" route when noteId is undefined.
 export function useFieldNote(noteId: string | undefined) {
   return useQuery({
     queryKey: fieldNoteKeys.detail(noteId ?? ''),
@@ -126,6 +132,7 @@ export function useFieldNote(noteId: string | undefined) {
   })
 }
 
+// Create or update a field note and immediately seed the detail cache on success.
 export function useSaveFieldNote() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -158,6 +165,7 @@ export function useSaveFieldNote() {
   })
 }
 
+// Delete a field note and purge its detail entry from React Query cache.
 export function useDeleteFieldNote() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -177,6 +185,7 @@ export function useDeleteFieldNote() {
   })
 }
 
+// Compute SHA-256 in the browser, request a presigned upload URL, and PUT the file directly to storage.
 export async function uploadFieldNoteMedia(
   noteId: string,
   file: File,
@@ -185,6 +194,7 @@ export async function uploadFieldNoteMedia(
   const sha256 = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
+  // Strip MIME parameters (e.g. ";codecs=...") so backend content-type validation sees the bare type.
   const { data, error, response } = await client.POST('/field-notes/media/upload-url', {
     body: {
       note_id: noteId,
@@ -197,6 +207,7 @@ export async function uploadFieldNoteMedia(
     throw toApiError(error, response)
   }
 
+  // Browser Fetch forbids manually setting content-length even if the presigner returned it.
   const headers = new Headers()
   for (const [name, value] of Object.entries(data.headers)) {
     if (name.toLowerCase() !== 'content-length') {

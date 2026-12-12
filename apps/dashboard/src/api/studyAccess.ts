@@ -1,3 +1,4 @@
+// Helper hook determining whether the current user can mutate a study at a given permission level.
 import { useStudy, useStudyRole } from './studies'
 import { t } from '../i18n'
 

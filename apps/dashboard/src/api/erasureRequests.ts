@@ -1,9 +1,10 @@
+// API hooks and manual types for GDPR participant erasure requests (researcher -> admin workflow).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from './client'
 
 /**
- * The generated schema does not know these endpoints yet (openapi.json is refreshed after the
- * batch), so the types live here by hand and the typed client is used only as the transport.
+ * Manual types and untyped client transport for erasure-request endpoints that aren't in
+ * schema.d.ts yet, keeping the shared authFetch client as the underlying transport.
  */
 export type StudyRole = 'principal_investigator' | 'co_investigator' | 'member'
 
@@ -41,6 +42,7 @@ export type PendingErasureRequest = ErasureRequestSummary & {
   counts: ErasureRequestCounts
 }
 
+// Typed error for erasure-request endpoints.
 export class ErasureRequestsApiError extends Error {
   readonly code: string
   readonly status: number
@@ -72,8 +74,10 @@ type UntypedClient = {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Cast once here instead of scattering casts across every request helper.
 const api = client as unknown as UntypedClient
 
+// Unwrap untyped openapi-fetch response or throw ErasureRequestsApiError.
 async function unwrap<T>(result: Result): Promise<T> {
   if (result.data !== undefined) {
     return result.data as T
@@ -88,6 +92,7 @@ async function unwrap<T>(result: Result): Promise<T> {
 
 const base = '/studies/{study_id}/participants/{participant_id}/erasure-request'
 
+// Fetch the active/completed erasure request for one participant, or null if none exists.
 export async function fetchParticipantErasureRequest(
   studyId: string,
   participantId: string,
@@ -99,6 +104,7 @@ export async function fetchParticipantErasureRequest(
   )
 }
 
+// Submit a new GDPR erasure request recording when the participant's request arrived.
 export async function createErasureRequest(
   studyId: string,
   participantId: string,
@@ -112,6 +118,7 @@ export async function createErasureRequest(
   )
 }
 
+// Withdraw a pending erasure request before an admin executes it.
 export async function cancelErasureRequest(
   studyId: string,
   participantId: string,
@@ -130,6 +137,7 @@ export async function cancelErasureRequest(
   )
 }
 
+// Fetch all pending erasure requests awaiting admin confirmation.
 export async function fetchPendingErasureRequests(): Promise<PendingErasureRequest[]> {
   return unwrap(await api.GET('/admin/erasure-requests'))
 }
@@ -141,6 +149,7 @@ const keys = {
   pending: ['erasure-requests', 'pending'] as const,
 }
 
+// Query hook for a single participant's erasure request; no retry because 404 is expected when none exists.
 export function useParticipantErasureRequest(
   studyId: string,
   participantId: string,
@@ -154,6 +163,7 @@ export function useParticipantErasureRequest(
   })
 }
 
+// Shared cache invalidator touching participant state, admin queue, and audit log.
 function useInvalidate(studyId: string, participantId: string) {
   const queryClient = useQueryClient()
   return () => {
@@ -165,6 +175,7 @@ function useInvalidate(studyId: string, participantId: string) {
   }
 }
 
+// Mutation hook for creating an erasure request on behalf of a participant.
 export function useCreateErasureRequest(studyId: string, participantId: string) {
   const invalidate = useInvalidate(studyId, participantId)
   return useMutation({
@@ -174,6 +185,7 @@ export function useCreateErasureRequest(studyId: string, participantId: string) 
   })
 }
 
+// Mutation hook for cancelling a pending erasure request.
 export function useCancelErasureRequest(studyId: string, participantId: string) {
   const invalidate = useInvalidate(studyId, participantId)
   return useMutation({
@@ -182,6 +194,7 @@ export function useCancelErasureRequest(studyId: string, participantId: string) 
   })
 }
 
+// Admin queue query hook; can be disabled for non-admin sessions.
 export function usePendingErasureRequests(enabled = true) {
   return useQuery({
     queryKey: keys.pending,

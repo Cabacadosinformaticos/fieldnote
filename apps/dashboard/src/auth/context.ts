@@ -1,3 +1,4 @@
+// React context definition and shared TypeScript shape for portal authentication state.
 import { createContext } from 'react'
 import type { AuthUser, TotpEnrolment } from '../api/auth'
 
@@ -20,4 +21,5 @@ export type AuthContextValue = {
   endSession: () => void
 }
 
+// Initialized to null so useAuth() can catch components rendered outside AuthProvider.
 export const AuthContext = createContext<AuthContextValue | null>(null)

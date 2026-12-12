@@ -1,3 +1,5 @@
+// React Query hooks for ad-hoc "send now" prompt requests in a running study.
+// Used by SendNowDialog and PromptRequestList.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { t } from '../i18n/activities'
 import { ActivitiesApiError } from './activities'
@@ -9,6 +11,7 @@ export type PromptRequestCreate = components['schemas']['PromptRequestCreate']
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Reuse ActivitiesApiError so the activity pages have one error class to handle.
 function toApiError(error: unknown, response: Response): ActivitiesApiError {
   const body = error as ErrorEnvelope | undefined
   return new ActivitiesApiError(
@@ -18,6 +21,7 @@ function toApiError(error: unknown, response: Response): ActivitiesApiError {
   )
 }
 
+// Translate prompt-request error codes into user-facing pt-PT copy.
 export function promptRequestsErrorMessage(error: unknown): string {
   if (!(error instanceof ActivitiesApiError)) {
     return t('error.network')
@@ -51,6 +55,7 @@ export const promptRequestKeys = {
     [...promptRequestKeys.all(studyId), activityId ?? 'all'] as const,
 }
 
+// Fetch recent ad-hoc prompt requests, optionally filtered to one activity.
 async function fetchPromptRequests(
   studyId: string,
   activityId?: string,
@@ -68,6 +73,7 @@ async function fetchPromptRequests(
   throw toApiError(error, response)
 }
 
+// Poll every 5s while any request is still pending so the researcher sees scheduler results live.
 export function usePromptRequests(
   studyId: string | undefined,
   activityId?: string,
@@ -84,6 +90,7 @@ export function usePromptRequests(
   })
 }
 
+// Dispatch an immediate prompt request for a batch of active participants.
 export function useCreatePromptRequests(studyId: string) {
   const queryClient = useQueryClient()
 

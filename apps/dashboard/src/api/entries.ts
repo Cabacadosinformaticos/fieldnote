@@ -1,3 +1,5 @@
+// Entries, tags, timeline, SSE live updates, and study export API hooks.
+// Used by EntriesPage, EntriesTimelinePage, ExportPage, and entry detail components.
 import {
   keepPreviousData,
   useMutation,
@@ -38,6 +40,7 @@ export type TimelineZoom = 'week' | 'day' | 'hours'
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Typed API error for entries/timeline/export requests.
 export class EntriesApiError extends Error {
   readonly code: string
   readonly status: number
@@ -50,6 +53,7 @@ export class EntriesApiError extends Error {
   }
 }
 
+// Convert an openapi-fetch error payload into EntriesApiError.
 function toApiError(error: unknown, response: Response): EntriesApiError {
   const body = error as ErrorEnvelope | undefined
   return new EntriesApiError(
@@ -168,6 +172,7 @@ export type TimelineParams = {
 
 const ROOT = 'entries'
 
+// Key factory isolating queries per study so switching studies never leaks stale entries.
 export const entryKeys = {
   all: (studyId: string) => [ROOT, studyId] as const,
   list: (studyId: string, filters: EntryFilters) =>
@@ -188,6 +193,7 @@ export const entryKeys = {
   exports: (studyId: string) => [ROOT, studyId, 'exports'] as const,
 }
 
+// Paginated entry feed; defaults to 12 per page and keeps previous rows while filtering.
 export function useEntries(studyId: string | undefined, filters: EntryFilters) {
   return useQuery({
     queryKey: entryKeys.list(studyId ?? '', filters),
@@ -223,6 +229,7 @@ export function useEntries(studyId: string | undefined, filters: EntryFilters) {
   })
 }
 
+// Re-enqueue failed server-side media transcoding for an entry and refresh list + detail.
 export function useRetryEntryMedia(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -244,6 +251,7 @@ export function useRetryEntryMedia(studyId: string) {
   })
 }
 
+// Fetch full entry detail (signed media URLs + location); gated by enabled to avoid unnecessary audit logs.
 export function useEntry(
   studyId: string | undefined,
   entryId: string | null | undefined,
@@ -268,6 +276,7 @@ export function useEntry(
   })
 }
 
+// Fetch study metadata needed by entry/export views (timezone, status, title).
 export function useStudy(studyId: string | undefined) {
   return useQuery({
     queryKey: entryKeys.study(studyId ?? ''),
@@ -287,6 +296,7 @@ export function useStudy(studyId: string | undefined) {
   })
 }
 
+// Fetch study activities for entry filter dropdowns and labels.
 export function useActivities(studyId: string | undefined) {
   return useQuery({
     queryKey: entryKeys.activities(studyId ?? ''),
@@ -307,6 +317,7 @@ export function useActivities(studyId: string | undefined) {
   })
 }
 
+// Fetch study participants for entry filter dropdowns.
 export function useParticipants(studyId: string | undefined) {
   return useQuery({
     queryKey: entryKeys.participants(studyId ?? ''),
@@ -327,6 +338,7 @@ export function useParticipants(studyId: string | undefined) {
   })
 }
 
+// Fetch study tags for tagging entries and filtering.
 export function useTags(studyId: string | undefined) {
   return useQuery({
     queryKey: entryKeys.tags(studyId ?? ''),
@@ -346,6 +358,7 @@ export function useTags(studyId: string | undefined) {
   })
 }
 
+// Create a new tag in the study and refresh the tag list.
 export function useCreateTag(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -366,6 +379,7 @@ export function useCreateTag(studyId: string) {
   })
 }
 
+// Replace the tag set assigned to one entry and invalidate entry lists.
 export function useSetEntryTags(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -395,6 +409,7 @@ export function useSetEntryTags(studyId: string) {
   })
 }
 
+// Fetch study members (skipped for admins, who already get full read access).
 export function useMembers(studyId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: entryKeys.members(studyId ?? ''),
@@ -415,6 +430,7 @@ export function useMembers(studyId: string | undefined, enabled = true) {
   })
 }
 
+// Fetch participant lanes and markers for the timeline view over [start, end].
 export function useTimeline(
   studyId: string | undefined,
   params: TimelineParams,
@@ -458,6 +474,7 @@ export type StudyPermissions = {
   canIncludeIdentity: boolean
 }
 
+// Derive whether the current user can include participant identity in study exports (PI or admin).
 export function useStudyPermissions(studyId: string | undefined): StudyPermissions {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
@@ -473,6 +490,7 @@ export function useStudyPermissions(studyId: string | undefined): StudyPermissio
 
 type StreamingEvent = { event: string; data: string }
 
+// EventSource doesn't let us set Authorization headers, so here we are parsing SSE chunks manually.
 function parseSseChunk(chunk: string): StreamingEvent | null {
   let event = 'message'
   const data: string[] = []
@@ -499,11 +517,13 @@ function parseSseChunk(chunk: string): StreamingEvent | null {
 export function useStudyEvents(studyId: string | undefined, onEvent?: () => void) {
   const queryClient = useQueryClient()
   const onEventRef = useRef(onEvent)
+  // No-deps effect on purpose so the ref always sees the latest callback without reconnecting SSE.
   useEffect(() => {
     onEventRef.current = onEvent
   })
   const [status, setStatus] = useState<'connecting' | 'live' | 'offline'>('connecting')
 
+  // não mexer nisto sem testar o StrictMode, o efeito corre duas vezes
   useEffect(() => {
     if (!studyId) {
       return
@@ -515,6 +535,7 @@ export function useStudyEvents(studyId: string | undefined, onEvent?: () => void
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let invalidateTimer: ReturnType<typeof setTimeout> | undefined
 
+    // Debounce bursty SSE events into a single invalidation pass every 250 ms.
     const scheduleInvalidate = () => {
       if (invalidateTimer) {
         return
@@ -537,6 +558,7 @@ export function useStudyEvents(studyId: string | undefined, onEvent?: () => void
       return `/api/v1/studies/${studyId}/events${suffix}`
     }
 
+    // Open SSE fetch stream and do one token refresh + retry if the access token expired mid-session.
     const open = async (): Promise<Response> => {
       const headers: Record<string, string> = { Accept: 'text/event-stream' }
       const token = getAccessToken()
@@ -614,6 +636,7 @@ export function useStudyEvents(studyId: string | undefined, onEvent?: () => void
         return
       }
       setStatus('offline')
+      // Exponential backoff capped at 15 s so reconnects don't hammer the API after a restart.
       attempt += 1
       const delay = Math.min(1000 * 2 ** attempt, 15_000)
       retryTimer = setTimeout(() => {
@@ -647,6 +670,7 @@ export function useStudyLiveRefresh(
   queryKeys: readonly QueryKey[],
 ) {
   const queryClient = useQueryClient()
+  // Sync ref without deps so changing the caller's array literal never restarts the SSE stream.
   const keysRef = useRef(queryKeys)
   useEffect(() => {
     keysRef.current = queryKeys
@@ -658,6 +682,7 @@ export function useStudyLiveRefresh(
   })
 }
 
+// Authenticated GET helper for non-generated endpoints like export history.
 async function exportResponse(url: string): Promise<Response> {
   const send = (token: string | null) =>
     fetch(url, {
@@ -686,6 +711,7 @@ async function exportResponse(url: string): Promise<Response> {
   return response
 }
 
+// Query the export column preview matching the researcher's current PII/media checkboxes.
 export function useExportColumns(
   studyId: string | undefined,
   flags: { includeLocation: boolean; includeIdentity: boolean; includeMedia: boolean },
@@ -720,6 +746,7 @@ export function useExportColumns(
   })
 }
 
+// Request a signed export ticket and trigger browser download of the ZIP archive.
 export async function downloadStudyExport(
   studyId: string,
   options: ExportOptions,
@@ -761,12 +788,14 @@ export async function downloadStudyExport(
   anchor.href = data.url
   anchor.download = filename
   anchor.style.display = 'none'
+  // Append to body before clicking or Firefox silently ignores the programmatic download.
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
   return filename
 }
 
+// Fetch the study's past export audit log for ExportPage.
 async function fetchExportHistory(studyId: string): Promise<ExportHistoryItem[]> {
   const response = await exportResponse(`/api/v1/studies/${studyId}/exports`)
   if (!response.ok) {
@@ -787,6 +816,7 @@ async function fetchExportHistory(studyId: string): Promise<ExportHistoryItem[]>
   return body.items ?? []
 }
 
+// Query hook for past study exports.
 export function useExportHistory(studyId: string | undefined) {
   return useQuery({
     queryKey: entryKeys.exports(studyId ?? ''),

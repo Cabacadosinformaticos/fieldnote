@@ -1,3 +1,5 @@
+// Participants, invite codes, volunteer pool recruitment, and adherence matrix helpers.
+// Used across the participants pages, modals, and adherence widgets.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
 import { t, type ParticipantsKey } from '../i18n/participants'
@@ -21,6 +23,7 @@ export type StudyOut = components['schemas']['StudyOut']
 export type StudyMemberOut = components['schemas']['StudyMemberOut']
 export type StudyRole = components['schemas']['StudyRole']
 
+// Typed API error for participant and recruitment endpoints.
 export class ParticipantsApiError extends Error {
   readonly code: string
   readonly status: number
@@ -35,6 +38,7 @@ export class ParticipantsApiError extends Error {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Unwrap openapi-fetch response or throw ParticipantsApiError with backend code.
 async function unwrap<T>(result: {
   data?: T
   error?: unknown
@@ -68,6 +72,7 @@ export const participantsKeys = {
     ['participants', 'pool-count', studyId, criteria] as const,
 }
 
+// Fetch all participants in a study.
 export async function listParticipants(studyId: string): Promise<ParticipantOut[]> {
   return unwrap(
     await client.GET('/studies/{study_id}/participants', {
@@ -76,6 +81,7 @@ export async function listParticipants(studyId: string): Promise<ParticipantOut[
   )
 }
 
+// Fetch a single participant record.
 export async function getParticipant(
   studyId: string,
   participantId: string,
@@ -87,6 +93,7 @@ export async function getParticipant(
   )
 }
 
+// List participants waiting for researcher approval on an open study code.
 export async function listApprovals(studyId: string): Promise<ApprovalOut[]> {
   return unwrap(
     await client.GET('/studies/{study_id}/approvals', {
@@ -95,6 +102,7 @@ export async function listApprovals(studyId: string): Promise<ApprovalOut[]> {
   )
 }
 
+// Fetch day-by-day prompt adherence and free entry counts for one participant.
 export async function getAdherence(
   studyId: string,
   participantId: string,
@@ -106,6 +114,7 @@ export async function getAdherence(
   )
 }
 
+// Audited read of a participant's real name/contact (restricted to PI and admins).
 export async function getParticipantIdentity(
   studyId: string,
   participantId: string,
@@ -117,6 +126,7 @@ export async function getParticipantIdentity(
   )
 }
 
+// List study-wide QR/poster invite codes.
 export async function listStudyCodes(studyId: string): Promise<StudyCodeOut[]> {
   return unwrap(
     await client.GET('/studies/{study_id}/invite-codes', {
@@ -125,6 +135,7 @@ export async function listStudyCodes(studyId: string): Promise<StudyCodeOut[]> {
   )
 }
 
+// Fetch parent study details.
 export async function getStudy(studyId: string): Promise<StudyOut> {
   return unwrap(
     await client.GET('/studies/{study_id}', {
@@ -133,6 +144,7 @@ export async function getStudy(studyId: string): Promise<StudyOut> {
   )
 }
 
+// Fetch study team members for role checks.
 export async function listStudyMembers(studyId: string): Promise<StudyMemberOut[]> {
   return unwrap(
     await client.GET('/studies/{study_id}/members', {
@@ -141,6 +153,7 @@ export async function listStudyMembers(studyId: string): Promise<StudyMemberOut[
   )
 }
 
+// Enrol a participant directly and generate their personal invite code.
 export async function addParticipant(
   studyId: string,
   payload: ParticipantCreate,
@@ -153,6 +166,7 @@ export async function addParticipant(
   )
 }
 
+// Re-issue a single-use personal invite code (invalidating any previous unused code).
 export async function issuePersonalCode(
   studyId: string,
   participantId: string,
@@ -164,6 +178,7 @@ export async function issuePersonalCode(
   )
 }
 
+// Remove an active participant from the study (stops future prompts).
 export async function removeParticipant(
   studyId: string,
   participantId: string,
@@ -182,6 +197,7 @@ export async function removeParticipant(
   )
 }
 
+// Approve a pending self-enrolled participant into the study.
 export async function approveEntry(
   studyId: string,
   participantId: string,
@@ -193,6 +209,7 @@ export async function approveEntry(
   )
 }
 
+// Decline a pending self-enrolled participant.
 export async function declineEntry(
   studyId: string,
   participantId: string,
@@ -204,6 +221,7 @@ export async function declineEntry(
   )
 }
 
+// Create a new study-wide invite code (poster/link recruitment).
 export async function createStudyCode(
   studyId: string,
   payload: StudyCodeCreate,
@@ -216,6 +234,7 @@ export async function createStudyCode(
   )
 }
 
+// Update limits, dates, or active flag on an existing study invite code.
 export async function updateStudyCode(
   studyId: string,
   codeId: string,
@@ -229,6 +248,7 @@ export async function updateStudyCode(
   )
 }
 
+// Rotate the random token of a study invite code while keeping its settings.
 export async function regenerateStudyCode(
   studyId: string,
   codeId: string,
@@ -240,6 +260,7 @@ export async function regenerateStudyCode(
   )
 }
 
+// Query hook for a study's participants.
 export function useParticipants(studyId: string) {
   return useQuery({
     queryKey: participantsKeys.list(studyId),
@@ -248,6 +269,7 @@ export function useParticipants(studyId: string) {
   })
 }
 
+// Query hook for a single participant.
 export function useParticipant(studyId: string, participantId: string) {
   return useQuery({
     queryKey: participantsKeys.detail(studyId, participantId),
@@ -256,6 +278,7 @@ export function useParticipant(studyId: string, participantId: string) {
   })
 }
 
+// Query hook for participant adherence; retry disabled since 404 is valid for declined/erased rows.
 export function useAdherence(studyId: string, participantId: string, enabled = true) {
   return useQuery({
     queryKey: participantsKeys.adherence(studyId, participantId),
@@ -265,6 +288,7 @@ export function useAdherence(studyId: string, participantId: string, enabled = t
   })
 }
 
+// Query hook for pending invite-code approvals.
 export function useApprovals(studyId: string) {
   return useQuery({
     queryKey: participantsKeys.approvals(studyId),
@@ -273,6 +297,7 @@ export function useApprovals(studyId: string) {
   })
 }
 
+// Query hook for study invite codes.
 export function useStudyCodes(studyId: string) {
   return useQuery({
     queryKey: participantsKeys.codes(studyId),
@@ -281,6 +306,7 @@ export function useStudyCodes(studyId: string) {
   })
 }
 
+// Query hook for study metadata.
 export function useStudy(studyId: string) {
   return useQuery({
     queryKey: participantsKeys.study(studyId),
@@ -289,6 +315,7 @@ export function useStudy(studyId: string) {
   })
 }
 
+// Query hook for study team members.
 export function useStudyMembers(studyId: string) {
   return useQuery({
     queryKey: participantsKeys.members(studyId),
@@ -297,6 +324,7 @@ export function useStudyMembers(studyId: string) {
   })
 }
 
+// Query hook for sensitive participant identity; kept disabled until explicitly revealed.
 export function useParticipantIdentity(
   studyId: string,
   participantId: string,
@@ -323,6 +351,7 @@ export function useCanReadIdentity(studyId: string): boolean {
   ) ?? false
 }
 
+// Invalidate both the participant table and pending approvals queue after status changes.
 function useInvalidateParticipants(studyId: string) {
   const queryClient = useQueryClient()
   return () => {
@@ -331,6 +360,7 @@ function useInvalidateParticipants(studyId: string) {
   }
 }
 
+// Mutation hook to add a participant and refresh the list.
 export function useAddParticipant(studyId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -341,6 +371,7 @@ export function useAddParticipant(studyId: string) {
   })
 }
 
+// Mutation hook to issue a fresh personal code and refresh participant + adherence views.
 export function useIssuePersonalCode(studyId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -357,6 +388,7 @@ export function useIssuePersonalCode(studyId: string) {
   })
 }
 
+// Mutation hook to remove a participant from the study.
 export function useRemoveParticipant(studyId: string) {
   const invalidate = useInvalidateParticipants(studyId)
   const queryClient = useQueryClient()
@@ -374,6 +406,7 @@ export function useRemoveParticipant(studyId: string) {
   })
 }
 
+// Mutation hook to approve a pending join request and refresh invite code counters.
 export function useApproveEntry(studyId: string) {
   const invalidate = useInvalidateParticipants(studyId)
   const queryClient = useQueryClient()
@@ -386,6 +419,7 @@ export function useApproveEntry(studyId: string) {
   })
 }
 
+// Mutation hook to decline a pending join request.
 export function useDeclineEntry(studyId: string) {
   const invalidate = useInvalidateParticipants(studyId)
   const queryClient = useQueryClient()
@@ -398,6 +432,7 @@ export function useDeclineEntry(studyId: string) {
   })
 }
 
+// Mutation hook to create a study invite code.
 export function useCreateStudyCode(studyId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -408,6 +443,7 @@ export function useCreateStudyCode(studyId: string) {
   })
 }
 
+// Mutation hook to update a study invite code.
 export function useUpdateStudyCode(studyId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -419,6 +455,7 @@ export function useUpdateStudyCode(studyId: string) {
   })
 }
 
+// Mutation hook to regenerate a study invite code string.
 export function useRegenerateStudyCode(studyId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -431,6 +468,7 @@ export function useRegenerateStudyCode(studyId: string) {
 
 export type PoolCriteria = components['schemas']['PoolCriteria']
 
+// True when at least one volunteer-pool filter is non-empty (prevents querying the whole pool).
 // Examples:
 // - {} -> false
 // - { concelho: null, occupation: null, age_band: null } -> false
@@ -447,6 +485,7 @@ export function hasPoolCriteria(criteria: PoolCriteria): boolean {
   )
 }
 
+// Fetch the count of matching volunteers (backend enforces minimum bucket size for privacy).
 export function usePoolCount(studyId: string, criteria: PoolCriteria, enabled = true) {
   return useQuery({
     queryKey: participantsKeys.poolCount(studyId, criteria),
@@ -468,6 +507,7 @@ export function usePoolCount(studyId: string, criteria: PoolCriteria, enabled = 
   })
 }
 
+// Send study invitations to all pool volunteers matching the chosen criteria.
 export function useSendPoolInvitations(studyId: string) {
   return useMutation({
     mutationFn: async (criteria: PoolCriteria) =>
@@ -488,6 +528,7 @@ export type InviteState = 'invite_unused' | 'invite_expired'
 export type DisplayState = ParticipantStatus | InviteState
 export type FilterKey = 'all' | DisplayState
 
+// UI metadata (i18n label + pill colour) for each derived participant display state.
 export const participantStatusMeta: Record<
   DisplayState,
   { labelKey: ParticipantsKey; pill: PillTone }
@@ -515,6 +556,7 @@ export function participantDisplayState(
   return participant.status
 }
 
+// Filter chips shown above the participants table ("all" plus every display state).
 export const participantFilters: { key: FilterKey; labelKey: ParticipantsKey }[] = [
   { key: 'all', labelKey: 'list.filterAll' },
   ...(Object.keys(participantStatusMeta) as DisplayState[]).map((key) => ({
@@ -523,6 +565,7 @@ export const participantFilters: { key: FilterKey; labelKey: ParticipantsKey }[]
   })),
 ]
 
+// Count how many participants match a given filter tab.
 export function participantFilterCount(
   participants: ParticipantOut[],
   key: FilterKey,
@@ -547,6 +590,7 @@ export function participantLabel(
     : t('label.awaitingAlias')
 }
 
+// Filter participants by alias (case-insensitive substring match).
 export function searchParticipants(
   participants: ParticipantOut[],
   query: string,
@@ -560,6 +604,7 @@ export function searchParticipants(
   )
 }
 
+// Map how the participant joined the study to its i18n label key.
 export function entryRouteKey(route: string | null): ParticipantsKey {
   if (route === 'personal_code') return 'entry.personalCode'
   if (route === 'study_code') return 'entry.studyCode'
@@ -594,6 +639,7 @@ export interface AdherenceView {
   gap: AdherenceGap | null
 }
 
+// Check if a participant recorded at least one answered prompt or free entry on that day.
 function dayHasEntry(day: AdherenceDay): boolean {
   if (day.free_entries > 0) {
     return true
@@ -605,10 +651,12 @@ function dayHasEntry(day: AdherenceDay): boolean {
   )
 }
 
+// True if the day has any scheduled/sent activity or free entries (distinguishes active days from gaps before start).
 function dayHasData(day: AdherenceDay): boolean {
   return day.free_entries > 0 || (day.cells ?? []).length > 0
 }
 
+// Detect >= 2 consecutive completed days with zero entries so the UI can flag silent dropouts.
 // Examples:
 // - ('2026-11-13', [10/11(answered, free=0), 11/11(expired, free=0), 12/11(expired, free=0), 13/11(1 sent, free=0)]) -> { days: 2, last: '2026-11-10', sentToday: 1 }
 // - ('2026-11-13', [11/11(expired, free=0), 12/11(expired, free=0), 13/11(2 sent, free=0)]) -> { days: 2, last: null, sentToday: 2 }
@@ -624,12 +672,14 @@ export function computeAdherenceGap(
     return null
   }
 
+  // cuidado com os fusos horários, isto assume YYYY-MM-DD limpo
   // Only days strictly before today are complete; today is still in progress.
   const completeDays = ordered.filter((day) => day.date < today && dayHasData(day))
   if (completeDays.length < 2) {
     return null
   }
 
+// Walk backwards from yesterday until we hit a day with an entry.
   let consecutive = 0
   for (let index = completeDays.length - 1; index >= 0; index -= 1) {
     if (dayHasEntry(completeDays[index])) {
@@ -649,6 +699,7 @@ export function computeAdherenceGap(
   }
 }
 
+// Reshape the API adherence payload into a slot-by-day matrix and summary totals for the detail view.
 export function buildAdherenceView(
   data: AdherenceResponse,
   today: string,
@@ -697,6 +748,8 @@ export interface DayStat {
   sent: number
 }
 
+// Yes, we iterate cells twice across helpers; the table is small so it's fine.
+// Count answered vs total sent prompts for a single day in the participants table.
 export function dayStat(day: AdherenceDay): DayStat {
   // A cell groups the prompts that share an occurrence, which in a day with several
   // once-a-day activities means all of them. Count the prompts, as the overview matrix and the

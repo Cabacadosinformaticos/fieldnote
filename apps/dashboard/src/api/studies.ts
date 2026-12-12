@@ -1,3 +1,5 @@
+// Study lifecycle, team permissions, consent/questions, plan, overview, and date/timezone helpers.
+// Not proud of how many separate hooks live here, each page needed slightly different keys.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
 import { studyPhase, type StudyPhase } from '../components/studies/format'
@@ -123,6 +125,7 @@ export type FeedItem = {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Typed API error for study endpoints.
 export class StudiesApiError extends Error {
   readonly code: string
   readonly status: number
@@ -135,6 +138,7 @@ export class StudiesApiError extends Error {
   }
 }
 
+// Convert an openapi-fetch error into StudiesApiError.
 function toApiError(error: unknown, response: Response): StudiesApiError {
   const body = error as ErrorEnvelope | undefined
   return new StudiesApiError(
@@ -168,6 +172,7 @@ export function parseStartMissing(message: string): StartMissingToken[] {
     .filter((token): token is StartMissingToken => token in startMissingLabels)
 }
 
+// Format the missing start prerequisites as a Portuguese list ("A, B e C").
 export function formatStartMissingList(tokens: readonly StartMissingToken[]): string {
   const labels = tokens.map((token) => t(startMissingLabels[token]))
   if (labels.length <= 1) {
@@ -176,6 +181,7 @@ export function formatStartMissingList(tokens: readonly StartMissingToken[]): st
   return `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}`
 }
 
+// Map study API error codes to localized pt-PT messages.
 export function studiesErrorMessage(error: unknown): string {
   if (!(error instanceof StudiesApiError)) {
     return t('error.network')
@@ -216,6 +222,7 @@ export function studiesErrorMessage(error: unknown): string {
   }
 }
 
+// Map backend status enum ('draft'|'running'|'closed') to UI status keys.
 export function statusFromApi(status: StudyStatusApi): StudyStatus {
   if (status === 'running') {
     return 'ongoing'
@@ -232,10 +239,12 @@ const styleLabels = {
   varied: 'new.style.varied.name',
 } as const
 
+// Return the localized name for a study's scheduling style.
 export function styleLabel(style: Study['schedule_style']): string {
   return t(styleLabels[style])
 }
 
+// Format a YYYY-MM-DD date in pt-PT without year; noon UTC keeps DST shifts from flipping the day.
 export function formatDate(iso: string | null): string {
   if (!iso) {
     return t('common.none')
@@ -245,6 +254,7 @@ export function formatDate(iso: string | null): string {
   )
 }
 
+// Format a YYYY-MM-DD date in pt-PT including the year.
 export function formatFullDate(iso: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     day: 'numeric',
@@ -253,19 +263,23 @@ export function formatFullDate(iso: string): string {
   }).format(new Date(`${iso}T12:00:00Z`))
 }
 
+// Whole-day difference between two YYYY-MM-DD strings (86_400_000 ms/day).
 function dayDiff(from: string, to: string): number {
   return Math.round(
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000,
   )
 }
 
+// Shift a YYYY-MM-DD string by N days via noon UTC to sidestep DST boundary jumps.
 export function addDays(iso: string, days: number): string {
   const date = new Date(`${iso}T12:00:00Z`)
   date.setUTCDate(date.getUTCDate() + days)
   return date.toISOString().slice(0, 10)
 }
 
+// en-CA is the sneaky standard trick to get YYYY-MM-DD without building it by hand.
 export function dateInTimezone(value: string | Date, timezone: string): string {
+  // isto assume que o fuso do estudo é válido para o Intl
   const date = typeof value === 'string' ? new Date(value) : value
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: timezone,
@@ -275,12 +289,14 @@ export function dateInTimezone(value: string | Date, timezone: string): string {
   }).format(date)
 }
 
+// Current YYYY-MM-DD calendar date in the study's IANA timezone.
 export function todayInTimezone(timezone: string): string {
   return dateInTimezone(new Date(), timezone)
 }
 
 type Clock = { hour: number; minute: number }
 
+// Extract 24-hour {hour, minute} in the study's timezone using formatToParts.
 export function clockInTimezone(value: string | Date, timezone: string): Clock {
   const date = typeof value === 'string' ? new Date(value) : value
   const parts = new Intl.DateTimeFormat('en-GB', {
@@ -294,10 +310,12 @@ export function clockInTimezone(value: string | Date, timezone: string): Clock {
   return { hour, minute }
 }
 
+// Current wall-clock hour/minute in the study's timezone.
 export function nowClockInTimezone(timezone: string): Clock {
   return clockInTimezone(new Date(), timezone)
 }
 
+// Format an ISO timestamp as "HH:MM" in the study's timezone, or an en-dash when missing.
 export function timeLabel(value: string | null, timezone: string): string {
   if (!value) {
     return '–'
@@ -306,6 +324,7 @@ export function timeLabel(value: string | null, timezone: string): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }
 
+// Short weekday + day + month label for timeline/plan day headers.
 export function shortDateLabel(value: string, timezone: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     timeZone: timezone,
@@ -315,6 +334,7 @@ export function shortDateLabel(value: string, timezone: string): string {
   }).format(new Date(`${value}T12:00:00Z`))
 }
 
+// Human-readable date span for a study card (e.g. "6 out a 19 out 2026").
 export function studyRange(study: Study): string {
   if (!study.starts_on && !study.ends_on) {
     return t('common.none')
@@ -325,6 +345,7 @@ export function studyRange(study: Study): string {
   return formatDate(study.starts_on ?? study.ends_on)
 }
 
+// Compute inclusive current day index clamped to [0, total] for progress display.
 export function studyDay(
   study: Study,
   today: string,
@@ -337,6 +358,7 @@ export function studyDay(
   return { day, total }
 }
 
+// React Query key factory for study resources.
 export const studyKeys = {
   all: ['studies'] as const,
   list: () => [...studyKeys.all, 'list'] as const,
@@ -353,6 +375,7 @@ export const studyKeys = {
   consent: (studyId: string) => [...studyKeys.all, 'consent', studyId] as const,
 }
 
+// Fetch a single study record.
 async function fetchStudy(studyId: string): Promise<Study> {
   const { data, error, response } = await client.GET('/studies/{study_id}', {
     params: { path: { study_id: studyId } },
@@ -363,6 +386,7 @@ async function fetchStudy(studyId: string): Promise<Study> {
   throw toApiError(error, response)
 }
 
+// Fetch study team members.
 async function fetchMembers(studyId: string): Promise<StudyMember[]> {
   const { data, error, response } = await client.GET('/studies/{study_id}/members', {
     params: { path: { study_id: studyId } },
@@ -373,6 +397,7 @@ async function fetchMembers(studyId: string): Promise<StudyMember[]> {
   throw toApiError(error, response)
 }
 
+// Fetch study participants.
 async function fetchParticipants(studyId: string): Promise<Participant[]> {
   const { data, error, response } = await client.GET('/studies/{study_id}/participants', {
     params: { path: { study_id: studyId } },
@@ -383,6 +408,7 @@ async function fetchParticipants(studyId: string): Promise<Participant[]> {
   throw toApiError(error, response)
 }
 
+// Fetch pending approvals for a study.
 async function fetchApprovals(studyId: string): Promise<Approval[]> {
   const { data, error, response } = await client.GET('/studies/{study_id}/approvals', {
     params: { path: { study_id: studyId } },
@@ -393,6 +419,7 @@ async function fetchApprovals(studyId: string): Promise<Approval[]> {
   throw toApiError(error, response)
 }
 
+// Fetch day-resolution timeline data over [start, end].
 async function fetchTimeline(studyId: string, start: string, end: string): Promise<Timeline> {
   const { data, error, response } = await client.GET('/studies/{study_id}/timeline', {
     params: {
@@ -406,6 +433,7 @@ async function fetchTimeline(studyId: string, start: string, end: string): Promi
   throw toApiError(error, response)
 }
 
+// List studies accessible to the signed-in user.
 export function useStudies(enabled = true) {
   return useQuery({
     queryKey: studyKeys.list(),
@@ -420,6 +448,7 @@ export function useStudies(enabled = true) {
   })
 }
 
+// Adapt a StudyListItem into the summary card model expected by StudiesListPage.
 export function useStudyCard(study: StudyListItem): StudySummary {
   const { user } = useAuth()
   const role: StudyRole | null =
@@ -493,6 +522,7 @@ export function useStudyCard(study: StudyListItem): StudySummary {
   }
 }
 
+// Query hook for a single study.
 export function useStudy(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.detail(studyId ?? ''),
@@ -501,6 +531,7 @@ export function useStudy(studyId: string | undefined) {
   })
 }
 
+// Query hook for a study's team members.
 export function useStudyMembers(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.members(studyId ?? ''),
@@ -509,6 +540,7 @@ export function useStudyMembers(studyId: string | undefined) {
   })
 }
 
+// Query hook for a study's participants.
 export function useParticipants(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.participants(studyId ?? ''),
@@ -517,6 +549,7 @@ export function useParticipants(studyId: string | undefined) {
   })
 }
 
+// Query hook for pending approvals.
 export function useApprovals(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.approvals(studyId ?? ''),
@@ -525,6 +558,7 @@ export function useApprovals(studyId: string | undefined) {
   })
 }
 
+// Default to a 90-day lookback window when a study doesn't have starts_on set yet.
 function timelineRange(study: Study | undefined): { start: string; end: string } {
   const end = new Date()
   const start = study?.starts_on
@@ -533,6 +567,7 @@ function timelineRange(study: Study | undefined): { start: string; end: string }
   return { start: start.toISOString(), end: end.toISOString() }
 }
 
+// Query hook for a study's day-level timeline.
 export function useTimeline(studyId: string | undefined, study: Study | undefined) {
   const { start, end } = timelineRange(study)
   return useQuery({
@@ -552,6 +587,7 @@ export type StudyAccess = {
   error: unknown
 }
 
+// Derive role-based capabilities; portal admins inherit PI view permissions here.
 export function useStudyRole(studyId: string | undefined): StudyAccess {
   const { user } = useAuth()
   const members = useStudyMembers(studyId)
@@ -571,6 +607,7 @@ export function useStudyRole(studyId: string | undefined): StudyAccess {
   }
 }
 
+// Fetch aggregated KPIs, daily adherence, and alerts for StudyOverviewPage.
 export function useStudyOverview(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.overview(studyId ?? ''),
@@ -590,6 +627,7 @@ export function useStudyOverview(studyId: string | undefined) {
   })
 }
 
+// Fetch the scheduler plan for one study day; keeps previous day rendered while switching dates.
 export function useStudyPlan(studyId: string | undefined, date: string | undefined) {
   return useQuery({
     queryKey: studyKeys.plan(studyId ?? '', date ?? ''),
@@ -610,6 +648,7 @@ export function useStudyPlan(studyId: string | undefined, date: string | undefin
   })
 }
 
+// Fetch custom onboarding questions configured for the study.
 export function useStudyQuestions(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.questions(studyId ?? ''),
@@ -629,6 +668,7 @@ export function useStudyQuestions(studyId: string | undefined) {
   })
 }
 
+// Fetch the study's informed consent text and acceptance count.
 export function useStudyConsent(studyId: string | undefined) {
   return useQuery({
     queryKey: studyKeys.consent(studyId ?? ''),
@@ -648,6 +688,7 @@ export function useStudyConsent(studyId: string | undefined) {
   })
 }
 
+// Create a new draft study and refresh the study list.
 export function useCreateStudy() {
   const queryClient = useQueryClient()
 
@@ -665,6 +706,7 @@ export function useCreateStudy() {
   })
 }
 
+// Transition a draft study to running and refresh detail, list, and overview caches.
 export function useStartStudy(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -686,6 +728,7 @@ export function useStartStudy(studyId: string) {
   })
 }
 
+// Close a running study (irreversible) and refresh detail, list, and overview caches.
 export function useCloseStudy(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -707,6 +750,7 @@ export function useCloseStudy(studyId: string) {
   })
 }
 
+// Update study settings or consent text and invalidate dependent caches.
 export function useUpdateStudy(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -730,6 +774,7 @@ export function useUpdateStudy(studyId: string) {
   })
 }
 
+// Add a new onboarding question to the study.
 export function useCreateQuestion(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -750,6 +795,7 @@ export function useCreateQuestion(studyId: string) {
   })
 }
 
+// Edit an existing onboarding question.
 export function useUpdateQuestion(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -776,6 +822,7 @@ export function useUpdateQuestion(studyId: string) {
   })
 }
 
+// Delete an onboarding question.
 export function useDeleteQuestion(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -795,6 +842,7 @@ export function useDeleteQuestion(studyId: string) {
   })
 }
 
+// Persist a new ordering of onboarding question IDs.
 export function useReorderQuestions(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -818,6 +866,7 @@ export function useReorderQuestions(studyId: string) {
   })
 }
 
+// Invite/add a researcher to the study team.
 export function useAddStudyMember(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -838,6 +887,7 @@ export function useAddStudyMember(studyId: string) {
   })
 }
 
+// Change a study team member's role.
 export function useChangeStudyMemberRole(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -858,6 +908,7 @@ export function useChangeStudyMemberRole(studyId: string) {
   })
 }
 
+// Remove a researcher from the study team.
 export function useRemoveStudyMember(studyId: string) {
   const queryClient = useQueryClient()
 

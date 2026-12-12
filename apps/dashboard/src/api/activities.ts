@@ -1,3 +1,5 @@
+// Activity domain types, form validation, draft/API adapters, and React Query hooks.
+// Used by ActivitiesListPage, ActivityEditPage, and template/preview components.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from './client'
 import type { components } from './schema'
@@ -40,6 +42,7 @@ export type ActivityDraft = {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Typed API error for activity endpoints carrying the backend error code and HTTP status.
 export class ActivitiesApiError extends Error {
   readonly code: string
   readonly status: number
@@ -52,6 +55,7 @@ export class ActivitiesApiError extends Error {
   }
 }
 
+// Normalize an openapi-fetch error payload into ActivitiesApiError.
 function toApiError(error: unknown, response: Response): ActivitiesApiError {
   const body = error as ErrorEnvelope | undefined
   return new ActivitiesApiError(
@@ -61,11 +65,13 @@ function toApiError(error: unknown, response: Response): ActivitiesApiError {
   )
 }
 
+// Map activity error codes (and HTTP status fallbacks) to user-facing pt-PT strings.
 export function activitiesErrorMessage(error: unknown): string {
   const candidate = error as { code?: unknown; status?: unknown } | null | undefined
   const code = typeof candidate?.code === 'string' ? candidate.code : null
   const status = typeof candidate?.status === 'number' ? candidate.status : null
 
+  // No custom code and not our error class means fetch rejected before reaching the API.
   if (!(error instanceof ActivitiesApiError) && code === null) {
     return t('error.network')
   }
@@ -108,6 +114,7 @@ export function activitiesErrorMessage(error: unknown): string {
   return t('error.generic')
 }
 
+// The portal uses slightly different scale names than the backend enum ('number'/'bar' vs 'numbers'/'slider').
 const scaleKindFromApi: Record<NonNullable<ActivityOptions['scale_type']>, ScaleKind> = {
   numbers: 'number',
   faces: 'faces',
@@ -124,19 +131,23 @@ const scaleKindToApi: Record<ScaleKind, NonNullable<ActivityOptions['scale_type'
 
 const captureTypes: ActivityCaptureType[] = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice']
 
+// Type guard filtering unknown entry_types from older or future backend payloads.
 function isCaptureType(value: string): value is ActivityCaptureType {
   return (captureTypes as string[]).includes(value)
 }
 
+// Strip seconds from API "HH:MM:SS" strings for <input type="time"> controls.
 export function shortTime(value: string): string {
   return value.slice(0, 5)
 }
 
+// Pad "HH:MM" back to "HH:MM:00" when sending time windows to the API.
 function apiTime(value: string): string {
   const trimmed = value.trim()
   return trimmed.length === 5 ? `${trimmed}:00` : trimmed
 }
 
+// Build a blank activity draft with sensible defaults for ActivityEditPage.
 export function newActivityDraft(): ActivityDraft {
   return {
     id: null,
@@ -146,7 +157,7 @@ export function newActivityDraft(): ActivityDraft {
     scale: {
       kind: 'number',
       points: 7,
-      lowLabel: 'Muito mal',
+      lowLabel: 'Muito mal', // hardcoded Portuguese defaults until we move form defaults into i18n
       highLabel: 'Muito bem',
       midLabel: '',
     },
@@ -163,6 +174,7 @@ export function newActivityDraft(): ActivityDraft {
   }
 }
 
+// Convert a fetched Activity record into editable form state.
 export function draftFromActivity(activity: Activity): ActivityDraft {
   const types = activity.entry_types.filter(isCaptureType)
   const options = activity.options
@@ -192,6 +204,7 @@ export function draftFromActivity(activity: Activity): ActivityDraft {
   }
 }
 
+// Serialize scale and choice options for the API, dropping unused scale fields per variant.
 function buildOptions(draft: ActivityDraft): ActivityOptions {
   const options: ActivityOptions = {}
   if (draft.types.includes('choice')) {
@@ -218,6 +231,7 @@ function buildOptions(draft: ActivityDraft): ActivityOptions {
     }
   }
 
+  // Yes, faces and the default branch return the same object right now; kept split in case faces diverges later.
   if (kind === 'faces') {
     return {
       ...options,
@@ -225,6 +239,7 @@ function buildOptions(draft: ActivityDraft): ActivityOptions {
       points: scale.points,
       start_label: start || null,
       end_label: end || null,
+      // Only odd-point scales have an actual middle step to label.
       middle_label: scale.points % 2 === 1 && middle ? middle : null,
     }
   }
@@ -239,6 +254,7 @@ function buildOptions(draft: ActivityDraft): ActivityOptions {
   }
 }
 
+// Convert form draft state into the ActivityCreate/Update payload expected by the API.
 export function draftToBody(draft: ActivityDraft): ActivityCreate {
   return {
     title: draft.title.trim(),
@@ -268,6 +284,7 @@ export type ActivityNumericField =
 
 export type ActivityFieldErrors = Partial<Record<ActivityNumericField | 'window', string>>
 
+// Mirror backend bounds so inline validation catches out-of-range numbers before submit.
 export const ACTIVITY_LIMITS: Record<ActivityNumericField, { min: number; max: number }> = {
   effortMinutes: { min: 1, max: 60 },
   freeEntriesPerDay: { min: 1, max: 20 },
@@ -377,6 +394,7 @@ export function draftFieldErrors(
   return errors
 }
 
+// Run full form-level validation (title, capture types, scale labels, choices, numeric bounds).
 export function draftValidationError(
   draft: ActivityDraft,
   rawInputs?: Partial<Record<ActivityNumericField, string>>,
@@ -392,6 +410,7 @@ export function draftValidationError(
       return t('edit.error.labels')
     }
   }
+  // At least two distinct non-empty choices <= 80 chars, matching the backend constraint.
   if (draft.types.includes('choice')) {
     if (draft.choices.length < 2) {
       return t('edit.choice.min')
@@ -423,6 +442,7 @@ export function draftValidationError(
   return null
 }
 
+// Shared React Query key factory so mutations and template creation invalidate the right list.
 export const activityKeys = {
   all: (studyId: string) => ['studies', studyId, 'activities'] as const,
   list: (studyId: string) => [...activityKeys.all(studyId), 'list'] as const,
@@ -430,6 +450,7 @@ export const activityKeys = {
     [...activityKeys.all(studyId), 'detail', activityId] as const,
 }
 
+// Fetch all activities belonging to a study.
 async function fetchActivities(studyId: string): Promise<Activity[]> {
   const { data, error, response } = await client.GET('/studies/{study_id}/activities', {
     params: { path: { study_id: studyId } },
@@ -440,6 +461,7 @@ async function fetchActivities(studyId: string): Promise<Activity[]> {
   throw toApiError(error, response)
 }
 
+// Fetch a single activity by id.
 async function fetchActivity(studyId: string, activityId: string): Promise<Activity> {
   const { data, error, response } = await client.GET(
     '/studies/{study_id}/activities/{activity_id}',
@@ -451,6 +473,7 @@ async function fetchActivity(studyId: string, activityId: string): Promise<Activ
   throw toApiError(error, response)
 }
 
+// Query hook for the study's activity list.
 export function useActivities(studyId: string | undefined) {
   return useQuery({
     queryKey: activityKeys.list(studyId ?? ''),
@@ -459,6 +482,7 @@ export function useActivities(studyId: string | undefined) {
   })
 }
 
+// Query hook for a single activity; disabled until both ids are present.
 export function useActivity(studyId: string | undefined, activityId: string | undefined) {
   return useQuery({
     queryKey: activityKeys.detail(studyId ?? '', activityId ?? ''),
@@ -467,6 +491,7 @@ export function useActivity(studyId: string | undefined, activityId: string | un
   })
 }
 
+// Create a new activity and invalidate the study's activity list.
 export function useCreateActivity(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -487,6 +512,7 @@ export function useCreateActivity(studyId: string) {
   })
 }
 
+// Patch an existing activity and refresh both the list and its detail cache entry.
 export function useUpdateActivity(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -513,6 +539,7 @@ export function useUpdateActivity(studyId: string) {
   })
 }
 
+// Delete an activity and drop its detail query so stale edits don't linger in cache.
 export function useDeleteActivity(studyId: string) {
   const queryClient = useQueryClient()
 

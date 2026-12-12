@@ -1,7 +1,8 @@
+// Auth API wrappers used by AuthProvider and the sign-in / password-reset pages.
 import { client, refreshSession, type AuthUser as SessionUser } from './client'
 import { setAccessToken } from './tokens'
 
-// The generated schema does not carry ``name`` yet; it is added here until it is regenerated.
+// UserOut in schema.d.ts doesn't expose name everywhere yet, so extend it locally.
 export type AuthUser = SessionUser & { name?: string | null }
 
 export type SignInOutcome =
@@ -14,6 +15,7 @@ export type TotpEnrolment = {
   otpauth_uri: string
 }
 
+// Typed auth error carrying the backend error code (e.g. totp_required, account_locked).
 export class AuthError extends Error {
   readonly code: string
   readonly status: number
@@ -28,6 +30,7 @@ export class AuthError extends Error {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Extract backend error envelope or fall back to synthetic http_<status>.
 function toAuthError(error: unknown, response: Response): AuthError {
   const body = error as ErrorEnvelope | undefined
   return new AuthError(
@@ -37,6 +40,7 @@ function toAuthError(error: unknown, response: Response): AuthError {
   )
 }
 
+// Shared credential post; totpCode is omitted on step 1 and sent on step 2.
 async function login(email: string, password: string, totpCode?: string): Promise<AuthUser> {
   const { data, error, response } = await client.POST('/auth/login', {
     body: { email, password, totp_code: totpCode },
@@ -48,6 +52,7 @@ async function login(email: string, password: string, totpCode?: string): Promis
   throw toAuthError(error, response)
 }
 
+// Step 1 of login: returns authenticated directly or asks for TOTP verification/enrolment.
 export async function signIn(email: string, password: string): Promise<SignInOutcome> {
   try {
     const user = await login(email, password)
@@ -63,6 +68,7 @@ export async function signIn(email: string, password: string): Promise<SignInOut
   }
 }
 
+// Request a provisional TOTP secret and otpauth URI for an admin's first login.
 export async function enrolTotp(email: string, password: string): Promise<TotpEnrolment> {
   const { data, error, response } = await client.POST('/auth/totp/enrolment', {
     body: { email, password },
@@ -73,6 +79,7 @@ export async function enrolTotp(email: string, password: string): Promise<TotpEn
   throw toAuthError(error, response)
 }
 
+// Verify the first 6-digit code to persist TOTP enrolment on the account.
 export async function confirmTotpEnrolment(
   email: string,
   password: string,
@@ -86,6 +93,7 @@ export async function confirmTotpEnrolment(
   }
 }
 
+// Step 2 of login once TOTP is already enrolled on the account.
 export async function signInTotp(
   email: string,
   password: string,
@@ -94,11 +102,13 @@ export async function signInTotp(
   return login(email, password, totpCode)
 }
 
+// Silent session restore on app boot using the HttpOnly refresh cookie.
 export async function refresh(): Promise<AuthUser | null> {
   const session = await refreshSession()
   return session?.user ?? null
 }
 
+// Ask the backend to email a password-reset link; returns the generic confirmation copy.
 export async function requestPasswordReset(email: string): Promise<string> {
   const { data, error, response } = await client.POST('/auth/password-reset/request', {
     body: { email },
@@ -109,6 +119,7 @@ export async function requestPasswordReset(email: string): Promise<string> {
   throw toAuthError(error, response)
 }
 
+// Finish password reset using the single-use token from the email link.
 export async function confirmPasswordReset(
   token: string,
   newPassword: string,
@@ -121,6 +132,7 @@ export async function confirmPasswordReset(
   }
 }
 
+// Change password for the currently signed-in user.
 export async function changePassword(
   currentPassword: string,
   newPassword: string,
@@ -133,6 +145,7 @@ export async function changePassword(
   }
 }
 
+// Revoke refresh cookie server-side and always wipe the in-memory token even if the call fails.
 export async function signOut(): Promise<void> {
   try {
     await client.POST('/auth/logout')
@@ -141,6 +154,7 @@ export async function signOut(): Promise<void> {
   }
 }
 
+// Fetch the current authenticated user profile.
 export async function me(): Promise<AuthUser> {
   const { data, error, response } = await client.GET('/auth/me')
   if (data) {

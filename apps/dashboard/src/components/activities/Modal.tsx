@@ -1,3 +1,4 @@
+// Reusable accessible modal shell shared by activity dialogs (SaveTemplate, TemplatePicker, SendNow).
 import { useEffect, useId, type ReactNode } from 'react'
 import { XIcon } from './ActivityIcons'
 
@@ -9,9 +10,11 @@ type ModalProps = {
   footer?: ReactNode
 }
 
+// Dialog container with backdrop-click dismissal, Escape key handling, and aria-labelledby wiring.
 export default function Modal({ title, closeLabel, onClose, children, footer }: ModalProps) {
   const titleId = useId()
 
+  // Register Escape handler; depends on [onClose] so the latest close callback is always invoked.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -26,6 +29,7 @@ export default function Modal({ title, closeLabel, onClose, children, footer }: 
   return (
     <div
       className="ac-modal-backdrop"
+      // Only close on backdrop mousedown when the click originated on the backdrop itself, not inside the dialog.
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose()

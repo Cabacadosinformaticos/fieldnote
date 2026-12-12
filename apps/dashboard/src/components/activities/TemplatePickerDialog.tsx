@@ -1,3 +1,4 @@
+// Dialog for browsing saved activity templates, creating an activity from one, or deleting a template.
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -27,6 +28,7 @@ const typeLabels: Record<string, string> = {
   drawing: t('type.drawing'),
 }
 
+// Modal dialog listing the researcher's templates with nested ConfirmDialog deletion support.
 export default function TemplatePickerDialog({ studyId, onClose }: Props) {
   const navigate = useNavigate()
   const templatesQuery = useActivityTemplates()
@@ -38,6 +40,8 @@ export default function TemplatePickerDialog({ studyId, onClose }: Props) {
   const blockedMessage =
     !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
+  // Focus the dialog close button on mount and trap Tab within whichever [role="dialog"] is on top
+  // (the picker itself or the nested ConfirmDialog); restores focus on unmount. Empty deps [] = mount only.
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const content = dialogContentRef.current
@@ -69,6 +73,7 @@ export default function TemplatePickerDialog({ studyId, onClose }: Props) {
       }
     }
 
+    // captura na fase de capture para apanhar o diálogo de confirmação por cima
     document.addEventListener('keydown', trapTopDialog, true)
     return () => {
       document.removeEventListener('keydown', trapTopDialog, true)
@@ -76,12 +81,14 @@ export default function TemplatePickerDialog({ studyId, onClose }: Props) {
     }
   }, [])
 
+  // Guard against closing the underlying picker while the delete confirmation modal is open.
   function closePicker() {
     if (!confirming) {
       onClose()
     }
   }
 
+  // Instantiate the chosen template inside this study and open it in ActivityEditPage.
   function createFromTemplate(template: ActivityTemplate) {
     createActivity.mutate(
       { templateId: template.id },
@@ -94,6 +101,7 @@ export default function TemplatePickerDialog({ studyId, onClose }: Props) {
     )
   }
 
+  // Delete the template selected in the confirmation modal and close the confirmation prompt.
   function confirmDelete() {
     if (!confirming) {
       return

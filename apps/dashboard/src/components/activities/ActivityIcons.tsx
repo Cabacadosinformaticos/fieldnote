@@ -1,7 +1,10 @@
+// Stroke-based SVG icon set for activity capture types, scale modes, and editor actions.
+// Inline SVGs instead of an icon package so we don't ship 500 icons we never use.
 import type { SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
+// All icons are decorative (paired with visible text or aria-label on their parent button), so aria-hidden stays true.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -12,6 +15,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+// Photo capture icon.
 export function CameraIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -21,6 +25,7 @@ export function CameraIcon(props: IconProps) {
   )
 }
 
+// Free-text capture icon.
 export function TextTypeIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -29,6 +34,7 @@ export function TextTypeIcon(props: IconProps) {
   )
 }
 
+// Video capture icon.
 export function VideoIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -38,6 +44,7 @@ export function VideoIcon(props: IconProps) {
   )
 }
 
+// Audio/microphone capture icon.
 export function AudioIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -47,6 +54,7 @@ export function AudioIcon(props: IconProps) {
   )
 }
 
+// Rating scale capture icon.
 export function ScaleIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -55,6 +63,7 @@ export function ScaleIcon(props: IconProps) {
   )
 }
 
+// Multiple-choice capture icon.
 export function ChoiceIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -66,6 +75,7 @@ export function ChoiceIcon(props: IconProps) {
   )
 }
 
+// Drawing capture icon.
 export function DrawingIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -75,6 +85,7 @@ export function DrawingIcon(props: IconProps) {
   )
 }
 
+// Edit action icon.
 export function PencilIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -83,6 +94,7 @@ export function PencilIcon(props: IconProps) {
   )
 }
 
+// Add/create action icon.
 export function PlusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -91,6 +103,7 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+// Informational callout icon.
 export function InfoIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -100,6 +113,7 @@ export function InfoIcon(props: IconProps) {
   )
 }
 
+// Warning callout icon.
 export function WarningIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -109,6 +123,7 @@ export function WarningIcon(props: IconProps) {
   )
 }
 
+// Location / GPS capture icon.
 export function MapPinIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -118,6 +133,7 @@ export function MapPinIcon(props: IconProps) {
   )
 }
 
+// Confirmation checkmark icon.
 export function CheckIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -126,6 +142,7 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
+// Faces scale-kind icon.
 export function FaceIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -135,6 +152,7 @@ export function FaceIcon(props: IconProps) {
   )
 }
 
+// Word-scale kind icon.
 export function TextLinesIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -143,6 +161,7 @@ export function TextLinesIcon(props: IconProps) {
   )
 }
 
+// Continuous slider scale-kind icon.
 export function SliderIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -152,6 +171,7 @@ export function SliderIcon(props: IconProps) {
   )
 }
 
+// Locked / read-only indicator icon.
 export function LockIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -161,6 +181,7 @@ export function LockIcon(props: IconProps) {
   )
 }
 
+// Delete action icon.
 export function TrashIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -169,6 +190,7 @@ export function TrashIcon(props: IconProps) {
   )
 }
 
+// Drag/reorder handle icon.
 export function GripIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -182,6 +204,7 @@ export function GripIcon(props: IconProps) {
   )
 }
 
+// Close / dismiss button icon.
 export function XIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -190,6 +213,7 @@ export function XIcon(props: IconProps) {
   )
 }
 
+// Scheduled time / clock icon.
 export function ClockIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -199,6 +223,7 @@ export function ClockIcon(props: IconProps) {
   )
 }
 
+// Copy-to-clipboard icon.
 export function CopyIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -208,6 +233,7 @@ export function CopyIcon(props: IconProps) {
   )
 }
 
+// QR code action icon.
 export function QrIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>

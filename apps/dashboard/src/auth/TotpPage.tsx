@@ -1,3 +1,4 @@
+// Second-factor TOTP verification page shown after password login when TOTP is already enrolled.
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { AuthError } from '../api/auth'
@@ -11,6 +12,7 @@ import { useAuth } from './useAuth'
 const LENGTH = 6
 const emptyDigits = Array.from({ length: LENGTH }, () => '')
 
+// Map TOTP login errors to pt-PT copy without leaking backend internals.
 function errorMessage(error: unknown): string {
   if (error instanceof AuthError) {
     if (error.code === 'account_locked') {
@@ -20,6 +22,7 @@ function errorMessage(error: unknown): string {
   return t('totp.error.invalid')
 }
 
+// Pretty much the same 6-box input as TotpEnrolPage — keep them in sync if you change the keyboard behaviour.
 export default function TotpPage() {
   const navigate = useNavigate()
   const { status, pendingEmail, signInTotp } = useAuth()
@@ -30,10 +33,12 @@ export default function TotpPage() {
 
   const complete = digits.every((digit) => /^\d$/.test(digit))
 
+  // Update one slot in the 6-digit code array.
   function setDigitAt(index: number, value: string) {
     setDigits((current) => current.map((digit, position) => (position === index ? value : digit)))
   }
 
+  // Accept only numeric input and advance focus as each digit is typed.
   function handleChange(index: number, raw: string) {
     const digit = raw.replace(/\D/g, '').slice(-1)
     setDigitAt(index, digit)
@@ -42,6 +47,7 @@ export default function TotpPage() {
     }
   }
 
+  // Keyboard navigation across the 6 boxes (Backspace clears previous if empty, arrows move focus).
   function handleKeyDown(index: number, event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Backspace' && digits[index] === '' && index > 0) {
       inputs.current[index - 1]?.focus()
@@ -57,6 +63,7 @@ export default function TotpPage() {
     }
   }
 
+  // Distribute a pasted 6-digit OTP across all inputs and move focus to the end.
   function handlePaste(event: ClipboardEvent<HTMLInputElement>) {
     const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, LENGTH)
     if (pasted.length === 0) {
@@ -71,6 +78,7 @@ export default function TotpPage() {
     inputs.current[Math.min(pasted.length, LENGTH - 1)]?.focus()
   }
 
+  // Verify the 6-digit TOTP code with AuthProvider; handles expired step-1 state or unenrolled accounts.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!complete || submitting) {
@@ -104,10 +112,12 @@ export default function TotpPage() {
     )
   }
 
+  // Bounce back if visited directly without pending step-1 login state.
   if (!pendingEmail) {
     return <Navigate to={status === 'authenticated' ? '/admin/contas' : '/entrar'} replace />
   }
 
+  // Keep the alert region mounted so role="alert" + aria-live="polite" announces invalid-code messages.
   return (
     <div className="signin-shell">
       <section className="signin-hero">
@@ -170,6 +180,7 @@ export default function TotpPage() {
                     onChange={(event) => handleChange(index, event.target.value)}
                     onKeyDown={(event) => handleKeyDown(index, event)}
                     onPaste={handlePaste}
+                    // First box hints one-time-code for OS/browser OTP autofill; each slot is labelled individually.
                     autoComplete={index === 0 ? 'one-time-code' : 'off'}
                     autoFocus={index === 0}
                   />

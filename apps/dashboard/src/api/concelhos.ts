@@ -1,6 +1,7 @@
 // Copied from apps/mobile/src/components/account/poolOptionsConcelhos.ts and poolOptions.ts
 // so the researcher portal shares the exact 308 concelhos and parish suggestions with the mobile app.
 
+// Alphabetical list of all 308 Portuguese municipalities (including Azores and Madeira).
 export const poolConcelhos: readonly string[] = [
   'Abrantes',
   'Águeda',
@@ -312,6 +313,7 @@ export const poolConcelhos: readonly string[] = [
   'Vouzela',
 ]
 
+// Curated parish suggestions for the Lisbon metro municipalities; other concelhos use free text.
 export const poolFreguesias: Record<string, readonly string[]> = {
   Amadora: [
     'Alfragide',

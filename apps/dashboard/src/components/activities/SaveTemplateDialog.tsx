@@ -1,3 +1,4 @@
+// Dialog for saving an existing activity as a reusable template in the researcher's library.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   activityTemplatesErrorMessage,
@@ -14,6 +15,7 @@ type Props = {
   onOpenTemplates: () => void
 }
 
+// Modal form with focus trapping, initial input focus, and success shortcut to the template picker.
 export default function SaveTemplateDialog({
   studyId,
   activity,
@@ -27,6 +29,8 @@ export default function SaveTemplateDialog({
   const contentRef = useRef<HTMLDivElement | null>(null)
   const saveTemplate = useSaveAsTemplate(studyId)
 
+  // Capture the opener element, move focus into the name input, trap Tab cycling inside the dialog,
+  // and restore focus when closed. Empty deps [] because this runs for the dialog's mount lifetime.
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialog = contentRef.current?.closest('[role="dialog"]') as HTMLElement | null
@@ -61,6 +65,7 @@ export default function SaveTemplateDialog({
     }
   }, [])
 
+  // Validate non-empty template name and submit via React Query mutation.
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setNameError('')

@@ -1,3 +1,4 @@
+// Modal form dialog used by AdminAccountsPage to create a portal account or edit role/name.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { UserRole } from '../../api/admin'
 import { t } from '../../i18n/admin'
@@ -14,6 +15,7 @@ type Props = {
   onSubmit: (draft: AccountDraft) => void
 }
 
+// Accessible create/edit account modal; locks email to read-only when editing an existing user.
 export default function AccountDialog({
   mode,
   account,
@@ -30,6 +32,9 @@ export default function AccountDialog({
   const isCreate = mode === 'create'
   const canSubmit = email.trim().length > 0 && !submitting
 
+  // Focus the name input on open, restore previous focus on close, and block Escape while submitting.
+  // Re-binds when [onClose, submitting] change so Escape respects the latest submitting state.
+  // TODO: trap Tab inside this dialog too like SaveTemplateDialog does.
   useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     nameRef.current?.focus()
@@ -47,6 +52,7 @@ export default function AccountDialog({
     }
   }, [onClose, submitting])
 
+  // Trim inputs and normalize blank display name to null before delegating to the parent mutation.
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSubmit) {
@@ -59,6 +65,7 @@ export default function AccountDialog({
   return (
     <div
       className="ad-overlay"
+      // Dismiss only when clicking the dimmed backdrop directly, and never while a save is in flight.
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) {
           onClose()

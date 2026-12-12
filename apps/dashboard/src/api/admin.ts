@@ -1,7 +1,9 @@
+// Admin portal API functions and React Query hooks (accounts, studies, audit log, pool, erasures).
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { client } from './client'
 import type { components } from './schema'
 
+// Hand-written extensions for fields added on the API before schema.d.ts was regenerated.
 export type AdminAccount = components['schemas']['app__schemas__admin__AccountOut'] & {
   name?: string | null
 }
@@ -10,7 +12,6 @@ export type CreatedAccount = components['schemas']['AccountCreatedOut'] & {
 }
 export type AccountLinkResult = components['schemas']['AccountLinkOut']
 export type ScheduleStyle = components['schemas']['ScheduleStyle']
-// The generated schema is refreshed after all workers finish; these fields are hand-written.
 export type AdminStudy = Omit<components['schemas']['AdminStudyOut'], 'team'> & {
   schedule_style: ScheduleStyle
   active_participants: number
@@ -34,7 +35,7 @@ export type AuditPage = Omit<components['schemas']['AuditLogPage'], 'items'> & {
   total: number
   page_count: number
 }
-// The generated schema predates the alias and the counts kept on a done request.
+// Extra alias and completion counts returned on finished erasure items.
 export type ErasureList = Omit<components['schemas']['ErasureListOut'], 'completed'> & {
   completed: CompletedErasure[]
 }
@@ -58,6 +59,7 @@ export type ErasureResult = components['schemas']['ErasureResultOut']
 export type UserRole = components['schemas']['UserRole']
 export type PoolOverview = components['schemas']['AdminPoolOverviewOut']
 
+// Typed error for admin endpoints; preserves backend error code and HTTP status.
 export class AdminApiError extends Error {
   readonly code: string
   readonly status: number
@@ -72,6 +74,7 @@ export class AdminApiError extends Error {
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
+// Parse error code/message from either openapi-fetch's parsed error or the raw response body.
 async function toAdminError(error: unknown, response: Response): Promise<AdminApiError> {
   const body = error as ErrorEnvelope | undefined
   let code = body?.error?.code
@@ -92,6 +95,7 @@ async function toAdminError(error: unknown, response: Response): Promise<AdminAp
   )
 }
 
+// List all portal accounts (researchers and admins).
 export async function fetchAccounts(): Promise<AdminAccount[]> {
   const { data, error, response } = await client.GET('/admin/accounts')
   if (data) {
@@ -100,6 +104,7 @@ export async function fetchAccounts(): Promise<AdminAccount[]> {
   throw await toAdminError(error, response)
 }
 
+// Provision a new researcher or admin account; backend returns an activation link.
 export async function createAccount(input: {
   email: string
   name: string | null
@@ -113,6 +118,7 @@ export async function createAccount(input: {
   throw await toAdminError(error, response)
 }
 
+// Update an account's role or display name.
 export async function updateAccount(
   userId: string,
   role: UserRole,
@@ -129,6 +135,7 @@ export async function updateAccount(
   throw await toAdminError(error, response)
 }
 
+// Shared POST helper for locking/unlocking an account (revokes active sessions on lock).
 async function accountAction(
   action: 'lock' | 'unlock',
   userId: string,
@@ -144,14 +151,17 @@ async function accountAction(
   throw await toAdminError(error, response)
 }
 
+// Disable login and kill active sessions for userId.
 export function lockAccount(userId: string): Promise<AdminAccount> {
   return accountAction('lock', userId)
 }
 
+// Re-enable a locked account.
 export function unlockAccount(userId: string): Promise<AdminAccount> {
   return accountAction('unlock', userId)
 }
 
+// Generate and email a fresh password-setup / recovery link for an account.
 export async function sendAccountLink(userId: string): Promise<AccountLinkResult> {
   const { data, error, response } = await client.POST('/admin/accounts/{user_id}/send-link', {
     params: { path: { user_id: userId } },
@@ -162,11 +172,13 @@ export async function sendAccountLink(userId: string): Promise<AccountLinkResult
   throw await toAdminError(error, response)
 }
 
+// openapi-fetch doesn't type reset-totp yet, hence the cast — prettier than rewriting fetch by hand.
 type ResetTotpPost = (
   path: '/admin/accounts/{user_id}/reset-totp',
   options: { params: { path: { user_id: string } } },
 ) => Promise<{ data?: AdminAccount; error?: unknown; response: Response }>
 
+// Clear TOTP enrolment for an admin who lost their authenticator device.
 export async function resetAccountTotp(userId: string): Promise<AdminAccount> {
   const postReset = client.POST as unknown as ResetTotpPost
   const { data, error, response } = await postReset('/admin/accounts/{user_id}/reset-totp', {
@@ -178,6 +190,7 @@ export async function resetAccountTotp(userId: string): Promise<AdminAccount> {
   throw await toAdminError(error, response)
 }
 
+// Fetch all studies for the admin oversight table (read-only metadata).
 export async function fetchStudies(): Promise<AdminStudy[]> {
   const { data, error, response } = await client.GET('/admin/studies')
   if (data) {
@@ -196,6 +209,7 @@ export type AuditFilters = {
   limit?: number
 }
 
+// Query one cursor-paginated slice of the admin audit log.
 export async function fetchAuditLog(filters: AuditFilters): Promise<AuditPage> {
   const { data, error, response } = await client.GET('/admin/audit-log', {
     params: {
@@ -216,6 +230,7 @@ export async function fetchAuditLog(filters: AuditFilters): Promise<AuditPage> {
   throw await toAdminError(error, response)
 }
 
+// Fetch scheduled and completed GDPR participant erasures.
 export async function fetchErasures(): Promise<ErasureList> {
   const { data, error, response } = await client.GET('/admin/erasures')
   if (data) {
@@ -224,6 +239,7 @@ export async function fetchErasures(): Promise<ErasureList> {
   throw await toAdminError(error, response)
 }
 
+// Fetch aggregate volunteer-pool stats (k-anonymity enforced server-side).
 export async function fetchPoolOverview(): Promise<PoolOverview> {
   const { data, error, response } = await client.GET('/admin/pool/overview')
   if (data) {
@@ -234,8 +250,7 @@ export async function fetchPoolOverview(): Promise<PoolOverview> {
 
 type ErasurePostResult = { data?: ErasureResult; error?: unknown; response: Response }
 
-// The generated schema predates the TOTP code in the body; openapi.json is refreshed after the
-// batch, so the route is called through this narrow cast instead of being regenerated here.
+// Narrow cast because schema.d.ts doesn't include totp_code in the erasure request body yet.
 const postErasure = client.POST as unknown as (
   path: '/admin/participants/{participant_id}/erasure',
   options: {
@@ -244,6 +259,7 @@ const postErasure = client.POST as unknown as (
   },
 ) => Promise<ErasurePostResult>
 
+// Permanently erase a participant's data; requires a fresh TOTP code from the acting admin.
 export async function eraseParticipant(
   participantId: string,
   totpCode: string,
@@ -269,14 +285,17 @@ const keys = {
   pool: ['admin', 'pool'] as const,
 }
 
+// Query hook for the admin accounts list.
 export function useAccounts() {
   return useQuery({ queryKey: keys.accounts, queryFn: fetchAccounts })
 }
 
+// Query hook for the admin studies overview.
 export function useStudies() {
   return useQuery({ queryKey: keys.studies, queryFn: fetchStudies })
 }
 
+// Query hook for scheduled/completed erasures; can be gated on admin role.
 export function useErasures(enabled = true) {
   return useQuery({
     queryKey: keys.erasures,
@@ -285,10 +304,12 @@ export function useErasures(enabled = true) {
   })
 }
 
+// Query hook for volunteer pool statistics.
 export function usePoolOverview() {
   return useQuery({ queryKey: keys.pool, queryFn: fetchPoolOverview })
 }
 
+// Cursor-paginated audit query; keepPreviousData prevents table flicker between filter changes.
 export function useAuditLog(filters: AuditFilters) {
   return useQuery({
     queryKey: [...keys.audit, filters],
@@ -297,6 +318,7 @@ export function useAuditLog(filters: AuditFilters) {
   })
 }
 
+// Shared mutation wrapper so any account change also refreshes the audit log.
 function useAccountMutation<TInput, TResult>(
   mutationFn: (input: TInput) => Promise<TResult>,
 ) {
@@ -310,34 +332,41 @@ function useAccountMutation<TInput, TResult>(
   })
 }
 
+// Create an account and refresh accounts + audit queries.
 export function useCreateAccount() {
   return useAccountMutation((input: { email: string; name: string | null; role: UserRole }) =>
     createAccount(input),
   )
 }
 
+// Update account role/name and refresh accounts + audit queries.
 export function useUpdateAccount() {
   return useAccountMutation((input: { userId: string; role: UserRole; name: string | null }) =>
     updateAccount(input.userId, input.role, input.name),
   )
 }
 
+// Lock an account and refresh accounts + audit queries.
 export function useLockAccount() {
   return useAccountMutation((userId: string) => lockAccount(userId))
 }
 
+// Unlock an account and refresh accounts + audit queries.
 export function useUnlockAccount() {
   return useAccountMutation((userId: string) => unlockAccount(userId))
 }
 
+// Re-send account setup/reset link and refresh accounts + audit queries.
 export function useSendAccountLink() {
   return useAccountMutation((userId: string) => sendAccountLink(userId))
 }
 
+// Reset TOTP on an admin account and refresh accounts + audit queries.
 export function useResetAccountTotp() {
   return useAccountMutation((userId: string) => resetAccountTotp(userId))
 }
 
+// Execute an irreversible participant erasure and clear pending erasure / audit caches.
 export function useEraseParticipant() {
   const queryClient = useQueryClient()
   return useMutation({

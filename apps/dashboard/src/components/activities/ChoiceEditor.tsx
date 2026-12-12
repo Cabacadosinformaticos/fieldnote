@@ -1,3 +1,4 @@
+// Controlled list editor for multiple-choice activity options (2..12 items, reorder, inline validation).
 import { t } from '../../i18n/activities'
 
 type ChoiceEditorProps = {
@@ -5,13 +6,16 @@ type ChoiceEditorProps = {
   onChange: (choices: string[]) => void
 }
 
+// Renders editable option rows with move up/down, remove, character count, and live error feedback.
 export default function ChoiceEditor({ choices, onChange }: ChoiceEditorProps) {
   const normalized = choices.map((choice) => choice.trim().toLowerCase())
 
+  // Replace one option in place without mutating the parent array.
   function update(index: number, value: string) {
     onChange(choices.map((choice, item) => (item === index ? value : choice)))
   }
 
+  // Swap option at index with its neighbour when moving up (-1) or down (+1).
   function move(index: number, offset: -1 | 1) {
     const target = index + offset
     if (target < 0 || target >= choices.length) {
@@ -27,6 +31,7 @@ export default function ChoiceEditor({ choices, onChange }: ChoiceEditorProps) {
   return (
     <div className="ac-choice-editor">
       {choices.map((choice, index) => {
+        // Check duplicates against normalized lowercase text; indexOf flags only the second+ occurrence.
         const duplicate =
           normalized[index] !== '' && normalized.indexOf(normalized[index]) !== index
         const error = !choice.trim()
@@ -38,6 +43,7 @@ export default function ChoiceEditor({ choices, onChange }: ChoiceEditorProps) {
               : ''
         const id = `choice-option-${index}`
 
+        // índice + length na key não é ideal, mas evita perder o foco ao escrever
         return (
           <div className="ac-choice-field" key={`${index}-${choices.length}`}>
             <label className="ac-label" htmlFor={id}>
@@ -49,6 +55,7 @@ export default function ChoiceEditor({ choices, onChange }: ChoiceEditorProps) {
                 className="ac-input"
                 maxLength={80}
                 value={choice}
+                // Bind character counter and conditional error text to the input for screen readers.
                 aria-invalid={Boolean(error)}
                 aria-describedby={`${id}-count${error ? ` ${id}-error` : ''}`}
                 onChange={(event) => update(index, event.target.value)}
