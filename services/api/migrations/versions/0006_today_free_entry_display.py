@@ -4,6 +4,8 @@ Revision ID: 0006_today_free_entry_display
 Revises: 0005_plan_run_created_at
 Create Date: 2026-11-06 00:00:00.000000
 
+Adds a per-study display preference controlling whether the mobile Today screen
+shows free-entry shortcuts, only open prompt requests, or a quiet notice.
 """
 
 from collections.abc import Sequence
@@ -19,7 +21,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Create the enum type first, then attach the column with create_type=False."""
     op.execute("CREATE TYPE today_free_entry_display AS ENUM ('both', 'request_only', 'notice')")
+    # o default 'both' mantém o comportamento antigo nos estudos já criados
     op.add_column(
         "study",
         sa.Column(
@@ -38,5 +42,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Column must be dropped before PostgreSQL lets us drop the enum type.
     op.drop_column("study", "today_free_entry_display")
     op.execute("DROP TYPE today_free_entry_display")

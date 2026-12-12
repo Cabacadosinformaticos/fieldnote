@@ -1,5 +1,10 @@
 """Initial schema
 
+Baseline PostgreSQL schema for Fieldnote: custom enum types, auth/account tables,
+studies and activities, participant enrolment, CSP scheduling runs and prompts,
+diary entries and media metadata, the Portuguese participant pool, and
+operational tables (audit log, outbox, leader lease).
+
 Revision ID: 0001_initial_schema
 Revises:
 Create Date: 2026-11-02 17:19:35.400996
@@ -19,7 +24,9 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Create all PostgreSQL enum types, core tables, constraints, and indexes."""
     # PostgreSQL enum types are created once and shared by every column that uses them.
+    # Roles, study lifecycle, scheduling, and participant states.
     op.execute("CREATE TYPE user_role AS ENUM ('admin', 'researcher')")
     op.execute(
         "CREATE TYPE study_role AS ENUM ('principal_investigator', 'co_investigator', 'member')"
@@ -36,6 +43,7 @@ def upgrade() -> None:
         "CREATE TYPE question_kind AS ENUM "
         "('single_choice', 'multiple_choice', 'yes_no', 'short_text')"
     )
+    # Prompt, entry, media, audit, and email verification enums.
     op.execute(
         "CREATE TYPE prompt_status AS ENUM ('planned', 'unplanned', 'sent', 'answered', 'expired')"
     )
@@ -52,6 +60,7 @@ def upgrade() -> None:
     )
     op.execute("CREATE TYPE audit_actor_type AS ENUM ('user', 'participant', 'system')")
     op.execute("CREATE TYPE email_code_purpose AS ENUM ('sign_in', 'add_method')")
+    # Optional demographic enums used by the voluntary participant pool.
     op.execute("CREATE TYPE age_band AS ENUM ('18-24', '25-34', '35-44', '45-54', '55-64', '65+')")
     op.execute("CREATE TYPE gender AS ENUM ('female', 'male', 'other')")
     op.execute(
@@ -63,6 +72,7 @@ def upgrade() -> None:
         "'bicycle', 'scooter', 'other')"
     )
 
+    # Chronological event trail for researcher, participant, and background actions.
     op.create_table(
         "audit_log",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
@@ -83,6 +93,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_audit_log")),
     )
     op.create_index(op.f("ix_audit_log_at"), "audit_log", ["at"], unique=False)
+    # one row per lock name; overkill for one scheduler, saves a migration if we add another job
     op.create_table(
         "leader_lease",
         sa.Column("name", sa.Text(), nullable=False),
@@ -90,6 +101,7 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.PrimaryKeyConstraint("name", name=op.f("pk_leader_lease")),
     )
+    # Transactional outbox: API writes events in the same DB commit; relay publishes when published_at is NULL.
     op.create_table(
         "outbox_event",
         sa.Column("id", sa.BigInteger(), sa.Identity(always=False), nullable=False),
@@ -107,6 +119,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_outbox_event_created_at"), "outbox_event", ["created_at"], unique=False
     )
+    # Cross-study participant account; lookup hashes keep email/recovery searchable without plaintext.
     op.create_table(
         "participant_account",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -122,6 +135,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=True),
+        # Prevents leaving an account stranded with zero sign-in methods.
         sa.CheckConstraint(
             "recovery_lookup IS NOT NULL OR email_lookup IS NOT NULL "
             "OR google_subject_id IS NOT NULL",
@@ -134,6 +148,7 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("recovery_lookup", name=op.f("uq_participant_account_recovery_lookup")),
     )
+    # Study definition, scheduling caps, and per-study 32-byte salt for device hashing.
     op.create_table(
         "study",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -158,11 +173,13 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("device_salt", sa.LargeBinary(length=32), nullable=False),
+        # Fixed 32-byte salt so the same device produces different hashes across studies.
         sa.CheckConstraint(
             "octet_length(device_salt) = 32", name=op.f("ck_study_device_salt_length")
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_study")),
     )
+    # Portal researcher and admin accounts with brute-force lockout fields and optional TOTP.
     op.create_table(
         "user_account",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -185,6 +202,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_user_account")),
         sa.UniqueConstraint("email", name=op.f("uq_user_account_email")),
     )
+    # Long-lived bearer tokens for participant accounts (hashed at rest).
     op.create_table(
         "account_device_token",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -213,6 +231,7 @@ def upgrade() -> None:
         ["account_id"],
         unique=False,
     )
+    # Short-lived email OTP codes for participant sign-in or linking a new login method.
     op.create_table(
         "account_email_code",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -234,6 +253,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True),
+        # belt-and-suspenders cap in case concurrent requests slip past the API check
         sa.CheckConstraint(
             "attempts >= 0 AND attempts <= 5", name=op.f("ck_account_email_code_attempts_limit")
         ),
@@ -254,6 +274,7 @@ def upgrade() -> None:
         ["email_lookup"],
         unique=False,
     )
+    # Scheduled or free-entry tasks belonging to a study.
     op.create_table(
         "activity",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -274,6 +295,7 @@ def upgrade() -> None:
         ),
         sa.Column("max_free_entries_per_day", sa.Integer(), nullable=True),
         sa.Column("expected_minutes", sa.Integer(), nullable=False),
+        # Keep entry_types non-empty and restricted to supported response modalities.
         sa.CheckConstraint(
             "cardinality(entry_types) >= 1 AND entry_types <@ "
             "ARRAY['text', 'photo', 'video', 'audio', 'scale', 'choice']::text[]",
@@ -290,6 +312,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_activity")),
     )
     op.create_index(op.f("ix_activity_study_id"), "activity", ["study_id"], unique=False)
+    # Per-study participant enrolment; status_before_erasure lets us restore state if erasure is cancelled.
     op.create_table(
         "participant",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -352,6 +375,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_participant")),
+        # Blocks duplicate anonymous joins from the same device within one study.
         sa.UniqueConstraint("study_id", "device_hash", name="uq_participant_study_device_hash"),
     )
     op.create_index(
@@ -365,6 +389,7 @@ def upgrade() -> None:
         op.f("ix_participant_device_token_hash"), "participant", ["device_token_hash"], unique=True
     )
     op.create_index(op.f("ix_participant_study_id"), "participant", ["study_id"], unique=False)
+    # Telemetry recorded per CSP scheduling run (nodes searched, planned/unplanned counts, duration).
     op.create_table(
         "plan_run",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -381,6 +406,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_plan_run")),
     )
     op.create_index(op.f("ix_plan_run_study_id"), "plan_run", ["study_id"], unique=False)
+    # Voluntary participant pool with Portuguese municipality/parish and optional demographics.
     op.create_table(
         "pool_member",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -457,6 +483,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("account_id", name=op.f("uq_pool_member_account_id")),
         sa.UniqueConstraint("credential_hash", name=op.f("uq_pool_member_credential_hash")),
     )
+    # Rotating JWT refresh tokens grouped by family_id so token reuse can revoke the whole family.
     op.create_table(
         "refresh_token",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -479,6 +506,7 @@ def upgrade() -> None:
         op.f("ix_refresh_token_family_id"), "refresh_token", ["family_id"], unique=False
     )
     op.create_index(op.f("ix_refresh_token_user_id"), "refresh_token", ["user_id"], unique=False)
+    # Researcher membership and role within a specific study.
     op.create_table(
         "study_member",
         sa.Column("study_id", sa.Uuid(), nullable=False),
@@ -509,6 +537,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("study_id", "user_id", name=op.f("pk_study_member")),
     )
     op.create_index(op.f("ix_study_member_user_id"), "study_member", ["user_id"], unique=False)
+    # Intake questionnaire items configured on a study.
     op.create_table(
         "study_question",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -541,6 +570,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_study_question_study_id"), "study_question", ["study_id"], unique=False
     )
+    # Researcher-defined labels for organising entries inside a study.
     op.create_table(
         "tag",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -552,6 +582,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_tag")),
     )
     op.create_index(op.f("ix_tag_study_id"), "tag", ["study_id"], unique=False)
+    # Links a cross-study participant_account to a study-level participant (at most one per study).
     op.create_table(
         "account_participation",
         sa.Column("participant_id", sa.Uuid(), nullable=False),
@@ -592,6 +623,7 @@ def upgrade() -> None:
         ["study_id"],
         unique=False,
     )
+    # Weekly prompt availability windows; weekdays uses ISO 1..7 (Monday..Sunday).
     op.create_table(
         "availability",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -614,6 +646,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_availability_participant_id"), "availability", ["participant_id"], unique=False
     )
+    # Audit trail of when each participant accepted a consent version.
     op.create_table(
         "consent",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -634,6 +667,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_consent")),
     )
     op.create_index(op.f("ix_consent_participant_id"), "consent", ["participant_id"], unique=False)
+    # Study-wide plaintext codes vs single-participant hashed personal codes.
     op.create_table(
         "invite_code",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -666,6 +700,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
+        # Enforce the two mutually exclusive invite code shapes at the DB layer.
         sa.CheckConstraint(
             "(kind = 'personal' AND code_hash IS NOT NULL AND code_value IS NULL) OR "
             "(kind = 'study' AND code_value IS NOT NULL AND code_hash IS NULL)",
@@ -708,6 +743,7 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
+    # split out on purpose so wiping PII does not touch the participant row ID
     op.create_table(
         "participant_identity",
         sa.Column("participant_id", sa.Uuid(), nullable=False),
@@ -721,6 +757,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("participant_id", name=op.f("pk_participant_identity")),
     )
+    # Invitations sent to pool members; SET NULL keeps study invitation stats if a member leaves the pool.
     op.create_table(
         "pool_invitation",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -767,6 +804,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_pool_invitation_study_id"), "pool_invitation", ["study_id"], unique=False
     )
+    # Scheduled prompt slots generated per (participant, activity, plan_date, occurrence).
     op.create_table(
         "prompt",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -804,6 +842,7 @@ def upgrade() -> None:
             ),
             nullable=True,
         ),
+        # unplanned_reason only makes sense when status is 'unplanned'.
         sa.CheckConstraint(
             "unplanned_reason IS NULL OR status = 'unplanned'",
             name=op.f("ck_prompt_unplanned_reason_matches_status"),
@@ -831,6 +870,7 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_prompt_activity_id"), "prompt", ["activity_id"], unique=False)
     op.create_index(op.f("ix_prompt_participant_id"), "prompt", ["participant_id"], unique=False)
+    # Participant answers to intake questions; question_text is copied so edits/deletes keep context.
     op.create_table(
         "study_answer",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -882,6 +922,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_study_answer_question_id"), "study_answer", ["question_id"], unique=False
     )
+    # Submitted diary/EMA entries; activity_id and prompt_id use SET NULL so responses outlive replans.
     op.create_table(
         "entry",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -944,6 +985,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_entry_activity_id"), "entry", ["activity_id"], unique=False)
     op.create_index(op.f("ix_entry_participant_id"), "entry", ["participant_id"], unique=False)
     op.create_index(op.f("ix_entry_prompt_id"), "entry", ["prompt_id"], unique=False)
+    # Many-to-many join between entries and study tags.
     op.create_table(
         "entry_tag",
         sa.Column("entry_id", sa.Uuid(), nullable=False),
@@ -957,6 +999,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("entry_id", "tag_id", name=op.f("pk_entry_tag")),
     )
     op.create_index(op.f("ix_entry_tag_tag_id"), "entry_tag", ["tag_id"], unique=False)
+    # Object-storage metadata for uploaded photo, video, and audio attachments.
     op.create_table(
         "media_object",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -992,6 +1035,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Drop all tables in reverse FK order and remove the 19 PostgreSQL enum types."""
+    # apagar primeiro a FK circular senão o Postgres não deixa cair nenhuma das duas
     op.drop_constraint(
         "fk_participant_admitted_by_code_id_invite_code", "participant", type_="foreignkey"
     )
@@ -1057,6 +1102,7 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_audit_log_at"), table_name="audit_log")
     op.drop_table("audit_log")
 
+    # 19 enum types by hand; autogenerate never cleans these up on its own
     op.execute("DROP TYPE user_role")
     op.execute("DROP TYPE study_role")
     op.execute("DROP TYPE study_status")

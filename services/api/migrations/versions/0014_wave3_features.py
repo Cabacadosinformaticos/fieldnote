@@ -1,5 +1,9 @@
 """Add field notes, route and weather context, and activity templates.
 
+Extends entry types with 'drawing', attaches optional GPS routes, weather
+snapshots, and gallery provenance to entries, and adds researcher field notes
+(with ordered media) plus reusable activity templates.
+
 Revision ID: 0014_wave3_features
 Revises: 0013_participant_left_at
 Create Date: 2026-12-09
@@ -18,9 +22,12 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Extend entry/activity schemas and create field_note, field_note_media, activity_template."""
+    # o Postgres exige commit antes de usar o novo valor do enum
     with op.get_context().autocommit_block():
         op.execute("ALTER TYPE entry_type ADD VALUE IF NOT EXISTS 'drawing'")
 
+    # Replace the activity CHECK constraint to allow 'drawing' in entry_types[].
     op.drop_constraint(op.f("ck_activity_entry_types_valid"), "activity", type_="check")
     op.create_check_constraint(
         op.f("ck_activity_entry_types_valid"),
@@ -40,6 +47,7 @@ def upgrade() -> None:
         sa.Column("from_gallery", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
     op.add_column("entry", sa.Column("captured_at", sa.DateTime(timezone=True), nullable=True))
+    # Bound GPS routes to 2000 points and require weather to be a JSON object when present.
     op.create_check_constraint(
         "route_valid",
         "entry",
@@ -52,6 +60,7 @@ def upgrade() -> None:
         "weather IS NULL OR jsonb_typeof(weather) = 'object'",
     )
 
+    # Private researcher field journal entries, independent of any study.
     op.create_table(
         "field_note",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -67,6 +76,7 @@ def upgrade() -> None:
         sa.Column(
             "updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
         ),
+        # Enforce all-or-nothing WGS-84 coordinates so half-empty lat/lon pairs are rejected.
         sa.CheckConstraint(
             "(latitude IS NULL AND longitude IS NULL) OR "
             "(latitude IS NOT NULL AND longitude IS NOT NULL AND "
@@ -82,10 +92,12 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_field_note")),
     )
     op.create_index(op.f("ix_field_note_owner_user_id"), "field_note", ["owner_user_id"])
+    # Composite index matches the researcher field-notes timeline query (owner + newest/range).
     op.create_index(
         "ix_field_note_owner_user_id_taken_at", "field_note", ["owner_user_id", "taken_at"]
     )
 
+    # One media_object cannot be attached to multiple field notes (unique constraint on media_object_id).
     op.create_table(
         "field_note_media",
         sa.Column("field_note_id", sa.Uuid(), nullable=False),
@@ -109,6 +121,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("media_object_id", name=op.f("uq_field_note_media_media_object_id")),
     )
 
+    # Reusable activity presets saved per researcher.
     op.create_table(
         "activity_template",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -132,6 +145,7 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_activity_template_owner_user_id"), "activity_template", ["owner_user_id"]
     )
+    # Functional unique index prevents case-variant duplicate template names for the same owner.
     op.create_index(
         "uq_activity_template_owner_name",
         "activity_template",
@@ -141,6 +155,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Revert wave 3 tables, columns, and the 'drawing' enum value if unused."""
+    # Fail loudly before touching anything if live rows still reference 'drawing'.
     connection = op.get_bind()
     has_drawing_entries = connection.scalar(
         sa.text("SELECT EXISTS (SELECT 1 FROM entry WHERE entry_type = 'drawing')")
@@ -179,6 +195,7 @@ def downgrade() -> None:
         "cardinality(entry_types) >= 1 AND entry_types <@ "
         "ARRAY['text', 'photo', 'video', 'audio', 'scale', 'choice']::text[]",
     )
+    # Postgres still has no DROP VALUE for enums, so we do the rename-create-cast-drop dance.
     op.execute("ALTER TYPE entry_type RENAME TO entry_type_with_drawing")
     op.execute(
         "CREATE TYPE entry_type AS ENUM ('text', 'photo', 'video', 'audio', 'scale', 'choice')"

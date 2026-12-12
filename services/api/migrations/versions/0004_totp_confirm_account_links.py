@@ -23,23 +23,28 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Add totp_confirmed_at and migrate temporary-password accounts to email links."""
     op.add_column(
         "user_account",
         sa.Column("totp_confirmed_at", sa.DateTime(timezone=True), nullable=True),
     )
+    # Backfill existing TOTP holders as already confirmed so admins are not locked out.
     op.execute(
         "UPDATE user_account SET totp_confirmed_at = created_at WHERE totp_secret IS NOT NULL"
     )
+    # Revoke active sessions for unrotated temp-password accounts before invalidating their hash.
     op.execute(
         "UPDATE refresh_token SET revoked_at = now() "
         "WHERE revoked_at IS NULL AND user_id IN "
         "(SELECT id FROM user_account WHERE must_change_password)"
     )
+    # '!' can never match an Argon2/bcrypt digest, forcing login via the setup email link.
     op.execute("UPDATE user_account SET password_hash = '!' WHERE must_change_password")
     op.drop_column("user_account", "must_change_password")
 
 
 def downgrade() -> None:
+    # Restores the column only; wiped '!' password hashes and revoked tokens stay invalidated.
     op.add_column(
         "user_account",
         sa.Column(

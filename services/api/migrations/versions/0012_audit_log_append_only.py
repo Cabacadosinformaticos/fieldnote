@@ -1,5 +1,8 @@
 """Enforce append-only behaviour on audit_log at the database layer (IN-008, NFR-43).
 
+Blocks UPDATE, DELETE, and TRUNCATE via PostgreSQL triggers unless the session
+sets `fieldnote.audit_maintenance = 'on'` for explicit maintenance runs.
+
 Revision ID: 0012_audit_log_append_only
 Revises: 0010_totp_last_step
 Create Date: 2026-12-09
@@ -16,8 +19,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Install the audit_log trigger function and attach row/statement triggers."""
     # Shared trigger function for both row-level UPDATE/DELETE and statement-level TRUNCATE.
     # Returning OLD on DELETE and NEW on UPDATE lets maintenance runs proceed when the flag is on.
+    # o segundo argumento 'true' evita erro quando a variável de sessão não está definida
     op.execute(
         """
         CREATE OR REPLACE FUNCTION audit_log_prevent_modification()
@@ -39,6 +44,7 @@ def upgrade() -> None:
         $$;
         """
     )
+    # Drop first so re-running the migration on a partially migrated DB stays idempotent.
     op.execute("DROP TRIGGER IF EXISTS trg_audit_log_no_update_delete ON audit_log")
     op.execute(
         """
@@ -61,6 +67,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Drop the triggers before dropping the function they reference."""
     op.execute("DROP TRIGGER IF EXISTS trg_audit_log_no_truncate ON audit_log")
     op.execute("DROP TRIGGER IF EXISTS trg_audit_log_no_update_delete ON audit_log")
     op.execute("DROP FUNCTION IF EXISTS audit_log_prevent_modification()")

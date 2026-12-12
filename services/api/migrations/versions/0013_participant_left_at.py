@@ -17,8 +17,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # tiny migration, big relief when a participant asks which date we recorded
+    # Populated only when a participant withdraws or is removed; stays NULL for active rows.
     op.add_column("participant", sa.Column("left_at", sa.DateTime(timezone=True), nullable=True))
 
 
 def downgrade() -> None:
+    # Remove participant departure timestamp.
     op.drop_column("participant", "left_at")

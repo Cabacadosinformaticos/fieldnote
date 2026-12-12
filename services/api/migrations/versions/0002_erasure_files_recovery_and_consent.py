@@ -4,6 +4,9 @@ Revision ID: 0002_erasure_recovery_consent
 Revises: 0001_initial_schema
 Create Date: 2026-11-04 00:00:00.000000
 
+Adds per-study consent wording, a retry queue for S3 object cleanups after
+participant erasure, hashed password-reset tokens for portal accounts, and
+uniqueness on participant aliases within a study.
 """
 
 from collections.abc import Sequence
@@ -18,8 +21,10 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    """Add consent_text, erasure_file_deletion, password_reset_token, and alias uniqueness."""
     op.add_column("study", sa.Column("consent_text", sa.Text(), nullable=True))
 
+    # Intentionally has no FK to participant: the participant row is gone before S3 cleanup retries.
     op.create_table(
         "erasure_file_deletion",
         sa.Column("participant_id", sa.Uuid(), nullable=False),
@@ -39,6 +44,7 @@ def upgrade() -> None:
         ["study_id"],
     )
 
+    # Short-lived single-use reset links; only the SHA-256 digest is persisted.
     op.create_table(
         "password_reset_token",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -58,10 +64,12 @@ def upgrade() -> None:
     )
     op.create_index("ix_password_reset_token_user_id", "password_reset_token", ["user_id"])
 
+    # Keep generated aliases (e.g. P-01) unique per study even under concurrent joins.
     op.create_unique_constraint("uq_participant_study_alias", "participant", ["study_id", "alias"])
 
 
 def downgrade() -> None:
+    """Revert the four schema additions from 0002."""
     op.drop_constraint("uq_participant_study_alias", "participant", type_="unique")
     op.drop_index("ix_password_reset_token_user_id", table_name="password_reset_token")
     op.drop_table("password_reset_token")
