@@ -1,3 +1,6 @@
+// Study settings page: general metadata, scheduling limits, consent text versioning,
+// onboarding questions (with reorder), team membership, and study closure.
+
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -48,6 +51,7 @@ import {
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
+// Scheduling styles offered by the CSP planner (fixed routine, balanced, or varied across the day).
 const scheduleStyles: {
   id: Study['schedule_style']
   label: ActivitiesKey
@@ -58,6 +62,7 @@ const scheduleStyles: {
   { id: 'varied', label: 'settings.style.varied', hint: 'settings.style.variedHint' },
 ]
 
+// Controls how today's optional/free entries appear in the mobile app.
 const todayDisplays: {
   id: Study['today_free_entry_display']
   label: ActivitiesKey
@@ -68,6 +73,7 @@ const todayDisplays: {
   { id: 'notice', label: 'settings.today.notice', hint: 'settings.today.noticeHint' },
 ]
 
+// Display labels and pill colour tokens for onboarding question types.
 const questionTypeLabels: Record<QuestionKind, ActivitiesKey> = {
   single_choice: 'settings.questions.single',
   multiple_choice: 'settings.questions.multiple',
@@ -82,12 +88,14 @@ const questionTypePills: Record<QuestionKind, string> = {
   short_text: 'da',
 }
 
+// Study role labels shown in the team list and confirmation modal.
 const roleLabels: Record<StudyRole, ActivitiesKey> = {
   principal_investigator: 'settings.team.principal',
   co_investigator: 'settings.team.coInvestigator',
   member: 'settings.team.member',
 }
 
+// Palette classes cycled for team member avatars and validation bounds matching the API.
 const avatarTones = ['teal', 'amber', 'violet', 'blue']
 
 const QUESTION_TEXT_MAX = 300
@@ -117,6 +125,7 @@ type QuestionEditor = {
 
 type QuestionFieldErrors = Partial<Record<'text' | 'options', string>>
 
+// True for question types that require at least two newline-separated choices.
 function isChoice(kind: QuestionKind): boolean {
   return kind === 'single_choice' || kind === 'multiple_choice'
 }
@@ -221,6 +230,7 @@ function validateQuestionEditor(editor: QuestionEditor): {
   return { errors, text, options }
 }
 
+// Turn `ana.silva@iade.pt` into `Ana Silva` when a team member has no display name set.
 function emailName(email: string): string {
   const localPart = email.split('@')[0] ?? email
   return (
@@ -232,10 +242,12 @@ function emailName(email: string): string {
   )
 }
 
+// Prefer the account's explicit name and fall back to a formatted email prefix.
 function memberName(member: { email: string; name?: string | null }): string {
   return member.name?.trim() || emailName(member.email)
 }
 
+// Compute two-letter uppercase initials for the member's avatar badge (NC if empty).
 function memberInitials(member: { email: string; name?: string | null }): string {
   const words = memberName(member).split(' ').filter(Boolean)
   return (
@@ -247,6 +259,8 @@ function memberInitials(member: { email: string; name?: string | null }): string
   )
 }
 
+// Main study configuration screen; separates `manage` permissions (metadata, team, closure)
+// from `design` permissions (onboarding questions).
 export default function StudySettingsPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const navigate = useNavigate()
@@ -254,12 +268,15 @@ export default function StudySettingsPage() {
 
   const studyQuery = useStudy(studyId)
   const activitiesQuery = useActivities(studyId)
+  // só o investigador principal pode mexer nas definições de gestão
   const manageWrite = useStudyWritable(studyId, 'manage')
   const designWrite = useStudyWritable(studyId, 'design')
   const membersQuery = useStudyMembers(studyId)
   const questionsQuery = useStudyQuestions(studyId)
   const consentQuery = useStudyConsent(studyId)
 
+  // Two separate useUpdateStudy instances so saving consent in its modal doesn't trigger
+  // the topbar Save button's pending spinner.
   const updateStudy = useUpdateStudy(studyId)
   const updateConsent = useUpdateStudy(studyId)
   const startStudy = useStartStudy(studyId)
@@ -303,6 +320,7 @@ export default function StudySettingsPage() {
   const [endOpen, setEndOpen] = useState(false)
   const [endText, setEndText] = useState('')
 
+  // Sync server data into local draft whenever `study` refetches, unless the user has dirty edits.
   useEffect(() => {
     if (!study) {
       return
@@ -319,12 +337,14 @@ export default function StudySettingsPage() {
     })
   }, [study])
 
+  // Apply a local form edit and reset any stale saved/error banners.
   function patch(values: Partial<Draft>) {
     setDraft((current) => (current ? { ...current, ...values } : current))
     setSaved(false)
     setSaveError('')
   }
 
+  // Validate and persist study settings; `starts_on` and `timezone` are locked after draft.
   function saveStudy() {
     if (!draft || !canManage) {
       return
@@ -361,6 +381,7 @@ export default function StudySettingsPage() {
     })
   }
 
+  // Open the consent-text editor modal seeded with the current study consent copy.
   function openConsentDialog() {
     if (!canManage) {
       return
@@ -370,6 +391,7 @@ export default function StudySettingsPage() {
     setConsentEditor(study?.consent_text ?? '')
   }
 
+  // Dismiss the consent modal and return keyboard focus to the button that opened it.
   function closeConsentDialog() {
     setConsentEditor(null)
     setConsentError('')
@@ -377,6 +399,7 @@ export default function StudySettingsPage() {
     window.requestAnimationFrame(() => consentEditButtonRef.current?.focus())
   }
 
+  // Require non-empty consent text before saving, since publishing bumps the consent version.
   function saveConsent() {
     if (consentEditor === null || !canManage) {
       return
@@ -397,6 +420,7 @@ export default function StudySettingsPage() {
     )
   }
 
+  // Transition a ready draft study to running and jump straight to its overview.
   function startDraftStudy() {
     if (!canManage || !isDraft) {
       return
@@ -408,6 +432,7 @@ export default function StudySettingsPage() {
     })
   }
 
+  // Invite an existing researcher account to the study team with the chosen role.
   function addCollaborator() {
     const email = collaboratorEmail.trim()
     if (!email || !canManage) {
@@ -424,6 +449,7 @@ export default function StudySettingsPage() {
     )
   }
 
+  // Remove a collaborator from the study team (self and last PI are guarded in UI + API).
   function removeTeamMember(userId: string) {
     if (!canManage) {
       return
@@ -431,11 +457,13 @@ export default function StudySettingsPage() {
     removeMember.mutate(userId)
   }
 
+  // Open the onboarding question modal in creation mode.
   function openNewQuestion() {
     setQuestionEditor({ id: null, text: '', kind: 'single_choice', optionsText: '' })
     setQuestionSubmitted(false)
   }
 
+  // Open the onboarding question modal prefilled with an existing question.
   function openQuestion(question: StudyQuestion) {
     setQuestionEditor({
       id: question.id,
@@ -446,6 +474,7 @@ export default function StudySettingsPage() {
     setQuestionSubmitted(false)
   }
 
+  // Validate question text/options and either create or update the onboarding question.
   function saveQuestion() {
     if (!questionEditor || !canDesign) {
       return
@@ -474,6 +503,7 @@ export default function StudySettingsPage() {
     }
   }
 
+  // Delete an onboarding question immediately; only allowed when designWrite is enabled.
   function removeQuestion(questionId: string) {
     if (!canDesign) {
       return
@@ -481,6 +511,7 @@ export default function StudySettingsPage() {
     deleteQuestion.mutate(questionId)
   }
 
+  // Keyboard-accessible question reordering via the up/down arrow buttons.
   function moveQuestion(index: number, delta: number) {
     if (!canDesign) {
       return
@@ -495,6 +526,7 @@ export default function StudySettingsPage() {
     reorderQuestions.mutate(ids)
   }
 
+  // Pointer drag-and-drop reordering counterpart to moveQuestion.
   function reorderQuestion(targetId: string) {
     if (!dragId || dragId === targetId || !canDesign) {
       setDragId(null)
@@ -513,6 +545,7 @@ export default function StudySettingsPage() {
     setDragId(null)
   }
 
+  // Permanently close a running study after the user types the exact study title to confirm.
   function confirmTerminate() {
     if (!study || endText.trim() !== study.title.trim()) {
       return
@@ -603,6 +636,9 @@ export default function StudySettingsPage() {
         : studyWriteReasonMessage(manageWrite.reason)
       : ''
 
+  // Accessibility: segmented selectors expose radiogroup/radio semantics, the consent preview
+  // toggle tracks aria-expanded, icon-only question buttons carry numbered aria-labels, and
+  // closing the consent modal restores focus back to the Edit trigger button.
   return (
     <div className="ac-page">
       <header className="ac-header">

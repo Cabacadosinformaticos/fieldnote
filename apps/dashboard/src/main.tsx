@@ -1,3 +1,6 @@
+// Dashboard SPA entry point: loads self-hosted variable fonts and stylesheets, configures
+// TanStack Query, React Router, and AuthProvider, and mounts the app onto #root.
+
 import '@fontsource-variable/jetbrains-mono'
 import '@fontsource-variable/manrope'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -11,8 +14,10 @@ import './styles/base.css'
 import './styles/layout.css'
 import './styles/pages.css'
 
+// Shared query cache instance for all API hooks across the portal.
 const queryClient = new QueryClient()
 
+// #root is guaranteed by index.html; StrictMode double-invokes effects in dev to catch leaks.
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

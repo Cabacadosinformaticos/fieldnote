@@ -1,3 +1,6 @@
+// Activities list page for a study: displays the daily participant effort bar,
+// activity cards, and modals for templates and immediate "send now" prompts.
+
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { InfoIcon, MapPinIcon, PencilIcon, PlusIcon, WarningIcon } from '../../components/activities/ActivityIcons'
@@ -20,6 +23,7 @@ import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 import '../../styles/templates.css'
 
+// Maps non-scale capture types to their pt-PT chip label keys.
 const typeLabels: Record<Exclude<ActivityCaptureType, 'scale'>, ActivitiesKey> = {
   photo: 'type.photo',
   text: 'type.text',
@@ -29,12 +33,15 @@ const typeLabels: Record<Exclude<ActivityCaptureType, 'scale'>, ActivitiesKey> =
   drawing: 'type.drawing',
 }
 
+// Three alternating accent tones cycled across activity badges and effort segments.
 const tones = ['blue', 'teal', 'amber'] as const
 
+// Pick a deterministic CSS tone class by list position (A1, A2, A3, ...).
 function toneClass(index: number) {
   return `ac-tone-${tones[index % tones.length]}`
 }
 
+// Type guard narrowing API `entry_types` strings to supported capture types.
 function isCaptureType(value: string): value is ActivityCaptureType {
   return (
     value === 'photo' ||
@@ -47,6 +54,7 @@ function isCaptureType(value: string): value is ActivityCaptureType {
   )
 }
 
+// Format the chip label for a capture type; scale chips include the computed min-max bounds.
 function typeLabel(activity: Activity, type: ActivityCaptureType): string {
   if (type === 'scale') {
     const scaleType = activity.options?.scale_type
@@ -65,6 +73,7 @@ function typeLabel(activity: Activity, type: ActivityCaptureType): string {
   return t(typeLabels[type])
 }
 
+// Study activities overview and launchpad for creating, editing, templating, or sending prompts.
 export default function ActivitiesListPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const basePath = `/estudos/${studyId}/atividades`
@@ -74,6 +83,7 @@ export default function ActivitiesListPage() {
   const study = studyQuery.data
   const activities = activitiesQuery.data ?? []
   const maxRequestsPerDay = study?.max_prompts_per_day ?? 0
+  // Aggregate daily prompt count and participant burden across all configured activities.
   const requestsPerDay = activities.reduce(
     (total, activity) => total + activity.prompts_per_day,
     0,
@@ -98,11 +108,15 @@ export default function ActivitiesListPage() {
       ? activitiesErrorMessage(activitiesQuery.error)
       : ''
   const blockedMessage = !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
+  // Only active, running studies with write permission allow ad-hoc "send now" prompts.
   const canSendNow = write.writable && study?.status === 'running'
   const [sendActivity, setSendActivity] = useState<Activity | null>(null)
   const [templateActivity, setTemplateActivity] = useState<Activity | null>(null)
   const [showTemplatePicker, setShowTemplatePicker] = useState(false)
 
+  // Accessibility: the effort bar uses role="img" with a combined summary aria-label,
+  // disabled read-only buttons explain why via `title`, and icon links have per-activity labels.
+  // Yes, each bar segment uses flexGrow: minutes so zero-effort activities collapse cleanly.
   return (
     <div className="ac-page">
       <header className="ac-header">

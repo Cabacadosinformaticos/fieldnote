@@ -1,3 +1,6 @@
+// Portuguese (pt-PT) strings for study entries, detail drawer, timeline, and CSV/media export.
+// Used across the entries and export pages.
+
 import { roles } from './roles'
 
 const pt = {
@@ -79,6 +82,8 @@ const pt = {
   'activity.unknown': 'Atividade removida',
   'dates.all': 'Todas as datas',
 
+  /* Entry detail drawer, media, location, weather, and tags */
+
   'detail.selected': 'Registo selecionado',
   'detail.selectPrompt': 'Selecione um registo',
   'detail.recorded': 'Gravado',
@@ -154,6 +159,8 @@ const pt = {
   'detail.photoAlt': 'Fotografia de {alias}',
   'detail.videoAlt': 'Vídeo de {alias}',
 
+  /* API error messages for entries and export */
+
   'error.notFound': 'Estudo ou registo não encontrado.',
   'error.activityNotFound': 'Atividade não encontrada.',
   'error.participantNotFound': 'Participante não encontrado.',
@@ -165,6 +172,8 @@ const pt = {
   'error.validation': 'Os dados enviados não são válidos.',
   'error.unavailable': 'O serviço está temporariamente indisponível. Tente novamente.',
   'error.generic': 'Não foi possível carregar os dados. Tente novamente.',
+
+  /* Timeline view (week / day / hours zoom) */
 
   'timeline.title': 'Registos',
   'timeline.subtitle':
@@ -218,6 +227,9 @@ const pt = {
   'timeline.after': 'depois',
   'timeline.edgeBefore': 'Antes das {time}',
   'timeline.edgeAfter': 'Depois das {time}',
+
+  /* Export builder and column descriptions */
+  // manter as chaves export.column.* alinhadas com o CSV da API
 
   'export.title': 'Exportar',
   'export.subtitle':
@@ -386,6 +398,7 @@ const pt = {
 
 export type EntriesKey = keyof typeof pt
 
+// Format an entries/export copy key with optional `{name}` replacements.
 export function t(key: EntriesKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

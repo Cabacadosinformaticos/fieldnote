@@ -1,3 +1,6 @@
+// Activity creation and editing page: configures capture types, scale/choice builders,
+// daily time-window fit validation, and a live mobile prompt preview.
+
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -43,8 +46,10 @@ import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess
 import { t, type ActivitiesKey } from '../../i18n/activities'
 import '../../styles/activities.css'
 
+// Canonical display order for capture-type chips and preview tabs, regardless of click order.
 const typeOrder: ActivityCaptureType[] = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice']
 
+// Translation keys for each capture type button and preview tab.
 const typeLabelKeys: Record<ActivityCaptureType, ActivitiesKey> = {
   photo: 'type.photo',
   text: 'type.text',
@@ -55,9 +60,11 @@ const typeLabelKeys: Record<ActivityCaptureType, ActivitiesKey> = {
   drawing: 'type.drawing',
 }
 
+// Supported scale variants and the discrete point counts valid for each one.
 const scaleKinds: ScaleKind[] = ['number', 'faces', 'text', 'bar']
 const scalePointChoices = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const
 
+// Faces only have 3 or 5 icons, text scales support 3/5/7 anchors, and bar is continuous.
 const allowedScalePoints: Record<ScaleKind, readonly number[]> = {
   number: scalePointChoices,
   faces: [3, 5],
@@ -65,6 +72,7 @@ const allowedScalePoints: Record<ScaleKind, readonly number[]> = {
   bar: [],
 }
 
+// Label and helper copy keys for the scale-kind selector cards.
 const scaleKindCopy: Record<ScaleKind, { label: ActivitiesKey; hint: ActivitiesKey }> = {
   number: { label: 'edit.scale.number', hint: 'edit.scale.numberHint' },
   faces: { label: 'edit.scale.faces', hint: 'edit.scale.facesHint' },
@@ -72,6 +80,8 @@ const scaleKindCopy: Record<ScaleKind, { label: ActivitiesKey; hint: ActivitiesK
   bar: { label: 'edit.scale.bar', hint: 'edit.scale.barHint' },
 }
 
+// Route wrapper that keys ActivityEditor by activityId (or 'nova') so switching
+// between activities resets all local draft and raw-input state.
 export default function ActivityEditPage() {
   const { studyId = '', activityId } = useParams<{
     studyId: string
@@ -83,6 +93,7 @@ export default function ActivityEditPage() {
   )
 }
 
+// Stateful activity form + live phone preview; supports both create and edit modes.
 function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?: string }) {
   const navigate = useNavigate()
   const basePath = `/estudos/${studyId}/atividades`
@@ -92,9 +103,11 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   const write = useStudyWritable(studyId)
   const createActivity = useCreateActivity(studyId)
   const updateActivity = useUpdateActivity(studyId)
+  // New activities start with an initialized draft; existing ones derive from the query until edited.
   const [draftState, setDraftState] = useState<ActivityDraft | null>(
     activityId ? null : newActivityDraft(),
   )
+  // Keep raw text for numeric fields while typing so empty or intermediate values don't jump.
   const [rawInputs, setRawInputs] = useState<Partial<Record<ActivityNumericField, string>>>({})
   const [activeType, setActiveType] = useState<ActivityCaptureType>('photo')
   const [saveError, setSaveError] = useState('')
@@ -145,6 +158,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     return current ?? (activityQuery.data ? draftFromActivity(activityQuery.data) : null)
   }
 
+  // Shallow-patch top-level draft fields and clear any previous save error.
   function patch(values: Partial<ActivityDraft>) {
     setSaveError('')
     setDraftState((current) => {
@@ -153,6 +167,8 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     })
   }
 
+  // Update raw input text immediately and only commit the parsed number when within API limits.
+  // não mexer nos limites sem atualizar a validação da API
   function patchNumeric(field: ActivityNumericField, raw: string) {
     setSaveError('')
     setRawInputs((current) => ({ ...current, [field]: raw }))
@@ -163,6 +179,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     }
   }
 
+  // Patch nested scale configuration without losing untouched scale fields.
   function patchScale(values: Partial<ActivityDraft['scale']>) {
     setDraftState((current) => {
       const base = baseDraft(current)
@@ -170,6 +187,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     })
   }
 
+  // Toggle a capture type on or off in the activity's selected types list.
   function toggleType(type: ActivityCaptureType) {
     setDraftState((current) => {
       const base = baseDraft(current)
@@ -184,6 +202,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     })
   }
 
+  // Switch scale kind and clamp `points` to the nearest allowed count for that kind.
   function pickScaleKind(kind: ScaleKind) {
     setDraftState((current) => {
       const base = baseDraft(current)
@@ -199,6 +218,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     })
   }
 
+  // Validate draft and raw numeric strings locally, then create or update the activity.
   function save() {
     if (!draft || !write.writable) {
       return
@@ -225,6 +245,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   const scale = draft.scale
   const isBar = scale.kind === 'bar'
   const isText = scale.kind === 'text'
+  // Even-numbered discrete scales have no true midpoint, so the middle label input is disabled.
   const midDisabled = !isBar && scale.points % 2 === 0
   const showPrefix = !isText
   const scaleSummary = isBar
@@ -253,6 +274,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
     { points: scale.points },
   )
 
+  // N prompts need (N - 1) gaps between them to fit inside [windowStart, windowEnd].
   const fieldErrors = draftFieldErrors(draft, rawInputs)
   const hasFieldErrors = Object.keys(fieldErrors).length > 0
   const windowValid = isValidWindow(draft.windowStart, draft.windowEnd)
@@ -277,6 +299,7 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   const hasInstruction = draft.instruction.trim().length > 0
   const { low: lowestNumber, high: highestNumber } = scaleBounds(scale.kind, scale.points)
 
+  // Build the daily burden summary table, substituting live draft numbers for the current activity.
   const impactRows = activities.map((activity, index) => ({
     code: `A${index + 1}`,
     requests: activity.id === draft.id ? draft.requestsPerDay : activity.prompts_per_day,
@@ -298,6 +321,10 @@ function ActivityEditor({ studyId, activityId }: { studyId: string; activityId?:
   const title = draft.title.trim() || t('edit.newTitle')
   const studyTitle = study?.title ?? ''
 
+  // Accessibility: the whole editor lives inside a disabled <fieldset> when read-only;
+  // capture types use aria-pressed, scale options use radiogroup/radio, preview uses tablist/tab,
+  // and validation errors wire aria-invalid + role="alert".
+  // The phone photo preview draws a tiny hardcoded hill-and-tree SVG — beats shipping a sample image.
   return (
     <div className="ac-page">
       <header className="ac-header">

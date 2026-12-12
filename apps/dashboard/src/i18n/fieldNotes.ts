@@ -1,3 +1,6 @@
+// pt-PT copy for the researcher's personal field-notes notebook (list, editor, media uploads).
+// Kept separate from study entries since field notes are private to each researcher.
+
 const pt = {
   'list.title': 'Caderno de campo',
   'list.subtitle': 'As suas notas de observação, fora dos estudos.',
@@ -19,6 +22,7 @@ const pt = {
   'list.audio.many': '{count} áudios',
   'list.open': 'Abrir nota {title}',
 
+  /* Note editor and browser media upload states */
   'edit.newTitle': 'Nova nota',
   'edit.title': 'Título',
   'edit.body': 'Observações',
@@ -59,6 +63,7 @@ const pt = {
   'edit.notFound': 'Esta nota não existe ou já foi apagada.',
   'edit.unsaved': 'Tem alterações por guardar.',
 
+  /* API validation and upload errors */
   'error.network': 'Não foi possível contactar a API. Verifique a ligação e tente novamente.',
   'error.notFound': 'Esta nota não existe ou já foi apagada.',
   'error.conflict': 'Já existe uma nota com este identificador.',
@@ -73,6 +78,7 @@ const pt = {
 
 export type FieldNotesKey = keyof typeof pt
 
+// Look up a field-notes string and replace `{name}` placeholders when provided.
 export function t(key: FieldNotesKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

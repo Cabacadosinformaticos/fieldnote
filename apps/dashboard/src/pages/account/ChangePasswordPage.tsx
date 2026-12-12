@@ -1,3 +1,6 @@
+// Authenticated password-change page reached from the sidebar user card.
+// Enforces the 12-character minimum locally before calling the API.
+
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AuthError, changePassword } from '../../api/auth'
@@ -6,8 +9,10 @@ import { EyeIcon } from '../../components/icons'
 import { t } from '../../i18n'
 import '../../styles/activities.css'
 
+// Must match the backend minimum password length policy.
 const MIN_LENGTH = 12
 
+// Map AuthError codes from password change to pt-PT feedback messages.
 function errorMessage(error: unknown): string {
   if (error instanceof AuthError) {
     switch (error.code) {
@@ -30,6 +35,7 @@ function errorMessage(error: unknown): string {
   return t('password.error')
 }
 
+// Form for authenticated users (researchers and admins) to rotate their own password.
 export default function ChangePasswordPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -42,6 +48,8 @@ export default function ChangePasswordPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
+  // Validate minimum length and confirmation match before hitting the API, then redirect home
+  // with `passwordChanged` state so AppLayout shows the confirmation banner.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
@@ -66,6 +74,9 @@ export default function ChangePasswordPage() {
     }
   }
 
+  // Accessibility: form carries aria-label, fields use standard autoComplete hints for password
+  // managers, and errors render in a polite live alert region.
+  // Yes, all three toggles share one `showPassword` boolean — simpler than toggling each field.
   return (
     <div className="ac-page">
       <header className="ac-header">

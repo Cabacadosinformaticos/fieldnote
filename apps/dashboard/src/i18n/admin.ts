@@ -1,3 +1,6 @@
+// Portuguese (pt-PT) strings and formatter for the admin section, TOTP challenge/enrolment,
+// and erasure workflows. Imported by pages under pages/admin/ and auth TOTP routes.
+
 import { roles } from './roles'
 
 const pt = {
@@ -297,6 +300,7 @@ const pt = {
   'audit.loading': 'A carregar o registo…',
   'audit.loadError': 'Não foi possível carregar o registo de auditoria.',
   'audit.detailsEmpty': 'Sem detalhe.',
+  // One entry per backend audit action enum; anything unmapped falls back to audit.actionUnknown.
   'audit.action.login': 'Início de sessão',
   'audit.action.login_failed': 'Início de sessão falhado',
   'audit.action.logout': 'Fim de sessão',
@@ -589,6 +593,7 @@ const pt = {
   'totp.heroBullet3': 'Organize com etiquetas e exporte os dados',
   'totp.footer': 'Projeto académico, IADE, 2026-27',
 
+  // TOTP first enrolment — shown before an admin account can reach the dashboard.
   /* TOTP first enrolment */
 
   'totp.enrol.title': 'Ative o código TOTP',
@@ -615,6 +620,8 @@ const pt = {
 
 export type AdminKey = keyof typeof pt
 
+// Interpolate `{placeholder}` tokens in an admin string; leaves unmatched tokens verbatim
+// so a missing argument never blanks out the UI.
 export function t(key: AdminKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

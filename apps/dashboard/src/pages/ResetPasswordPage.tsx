@@ -1,15 +1,20 @@
+// Public password-reset and first-password setup page reached via one-time email links.
+// Reads the reset token from the URL hash so it never leaks in Referer headers or server logs.
+
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthError, confirmPasswordReset } from '../api/auth'
 import { CheckIcon, EyeIcon, LogoMark } from '../components/icons'
 import { t } from '../i18n'
 
+// Marketing/feature bullets shared with the sign-in split hero panel.
 const heroBullets = [
   t('signIn.heroBullet1'),
   t('signIn.heroBullet2'),
   t('signIn.heroBullet3'),
 ] as const
 
+// Map AuthError codes from password reset confirmation into user-facing pt-PT messages.
 function resetErrorMessage(error: unknown): string {
   if (error instanceof AuthError) {
     switch (error.code) {
@@ -26,8 +31,10 @@ function resetErrorMessage(error: unknown): string {
   return t('reset.error.generic')
 }
 
+// Password reset / first-time activation page.
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
+  // Parse token and first-password flag once from location.hash before the effect strips it.
   const [link] = useState(() => {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ''))
     return {
@@ -42,12 +49,15 @@ export default function ResetPasswordPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
+  // Scrub the hash fragment from the browser URL as soon as token is captured in state.
+  // Re-runs only if `token` changes (practically once on mount).
   useEffect(() => {
     if (token) {
       history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
     }
   }, [token])
 
+  // Validate password length/confirmation locally before submitting the one-time token to the API.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
@@ -76,6 +86,8 @@ export default function ResetPasswordPage() {
     }
   }
 
+  // Accessibility: error container uses role="alert" + aria-live="polite" and the eye toggle
+  // carries an explicit aria-label since it is icon-only.
   return (
     <div className="signin-shell">
       <section className="signin-hero">

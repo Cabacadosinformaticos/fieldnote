@@ -1,3 +1,6 @@
+// pt-PT copy and error-code mapper for study participants, personal/poster codes,
+// A4 printable posters, and volunteer-pool recruitment.
+
 import { roles } from './roles'
 
 export const pt = {
@@ -44,6 +47,7 @@ export const pt = {
   'action.sendInvitesNeedCriteria': 'Escolha pelo menos um critério',
   'action.backToCodes': 'Códigos de convite',
 
+  /* Participant statuses and entry channels */
   'status.active': 'Ativo',
   'status.pendingApproval': 'Por aprovar',
   'status.removed': 'Retirado do estudo',
@@ -66,6 +70,7 @@ export const pt = {
   'entry.pool': 'Bolsa de voluntários',
   'entry.none': '–',
 
+  /* Participant list, filters, and adherence legend */
   'list.waitingBanner': '{count} à espera de aprovação',
   'list.waitingBannerPlural': '{count} pessoas à espera de aprovação',
   'list.waitingBannerNote': ' · entraram por um código de estudo e ainda não são participantes',
@@ -129,6 +134,7 @@ export const pt = {
     '{answered} respondidos de {sent} enviados (hoje, até às 14:32)',
   'table.dash': '–',
 
+  /* Participant detail view and adherence matrix */
   'detail.subtitle': 'Participante do estudo {study} · {language}',
   'detail.subtitleNoLanguage': 'Participante do estudo {study}',
   'detail.consentVersion': 'Consentimento v{version}',
@@ -240,6 +246,7 @@ export const pt = {
   'entryKind.scale': 'Escala',
   'entryKind.choice': 'Escolha',
 
+  /* Add participant modal and printable single-use invite */
   'add.title': 'Adicionar participante',
   'add.stepData': 'Dados',
   'add.stepInvite': 'Convite',
@@ -295,6 +302,7 @@ export const pt = {
   'personalCode.issuing': 'A gerar convite…',
   'personalCode.error': 'Não foi possível gerar o convite.',
 
+  /* Study poster codes and pending approval queue */
   'codes.subtitle':
     'Um código de estudo serve para um cartaz ou um folheto: muitas pessoas podem usá-lo, até ao limite, se o definir. Cada pessoa aprovada recebe um pseudónimo novo (logo à entrada, se a aprovação estiver desligada) e só começa a receber pedidos depois de aprovada.',
   'codes.waitingTitle': '{count} à espera de aprovação',
@@ -422,6 +430,7 @@ export const pt = {
   'newCode.creating': 'A criar…',
   'newCode.error': 'Não foi possível criar o código.',
 
+  /* A4 poster builder and print preview */
   'poster.title': 'Cartaz do estudo',
   'poster.sub':
     'Escolha o estilo e o que o cartaz mostra. A pré-visualização é o cartaz em A4, tal como sai da impressora.',
@@ -495,6 +504,8 @@ export const pt = {
     'O código «{name}» está atualmente {state}. Ninguém conseguirá entrar com ele enquanto permanecer assim. Imprimir mesmo assim?',
   'poster.printAnyway': 'Imprimir mesmo assim',
 
+  /* Volunteer pool criteria and k-anonymity (min 5) messaging */
+  // Yes, this dictionary is over 650 lines; the poster and pool privacy copy add up fast.
   'recruit.subtitle':
     'Escolha que tipo de pessoas quer convidar. A bolsa de voluntários reúne quem aceitou receber convites para estudos. Nunca vê os perfis nem as pessoas, só quantas cumprem os critérios.',
   'recruit.criteria': 'Critérios',
@@ -611,6 +622,7 @@ export const pt = {
   'recruit.byCodeText':
     'Para pessoas que já conhece, gere um código de uso único e entregue-o em QR ou por escrito.',
 
+  /* API error code translations */
   'error.study_not_found': 'Estudo não encontrado.',
   'error.participant_not_found': 'Participante não encontrado.',
   'error.study_code_not_found': 'Código não encontrado.',
@@ -632,6 +644,8 @@ export const pt = {
 
 export type ParticipantsKey = keyof typeof pt
 
+// Map a backend error code to a known `error.*` key, falling back to `error.unknown`
+// so unexpected API codes never render raw snake_case to the user.
 export function errorKey(code: string | null | undefined): ParticipantsKey {
   if (code) {
     const key = `error.${code}` as ParticipantsKey
@@ -642,6 +656,7 @@ export function errorKey(code: string | null | undefined): ParticipantsKey {
   return 'error.unknown'
 }
 
+// Resolve a participant-area translation key with optional `{name}` interpolation.
 export function t(key: ParticipantsKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

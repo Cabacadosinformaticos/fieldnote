@@ -1,3 +1,6 @@
+// Main authenticated application shell: sidebar navigation, study switcher, topbar
+// breadcrumbs/status badges, and nested route outlet. Wraps all protected portal routes.
+
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { emailDisplayName, emailInitials } from '../components/participants/format'
@@ -25,12 +28,14 @@ import {
 } from '../components/icons'
 import { t, type TranslationKey } from '../i18n'
 
+// Sidebar link descriptor rendered for both researcher and admin sections.
 type NavItem = {
   key: TranslationKey
   to: string
   icon: ComponentType<SVGProps<SVGSVGElement>>
 }
 
+// Top-level routes visible when an administrator is outside a specific study.
 const adminNav: NavItem[] = [
   { key: 'nav.admin.accounts', to: '/admin/contas', icon: ParticipantsIcon },
   { key: 'nav.admin.studies', to: '/admin/estudos', icon: FolderIcon },
@@ -39,11 +44,13 @@ const adminNav: NavItem[] = [
   { key: 'nav.admin.pool', to: '/admin/bolsa-de-voluntarios', icon: PoolIcon },
 ]
 
+// Top-level routes for researchers when not inside a study context.
 const studiesNav: NavItem[] = [
   { key: 'nav.myStudies', to: '/estudos', icon: FolderIcon },
   { key: 'nav.fieldNotes', to: '/caderno', icon: NotebookIcon },
 ]
 
+// Subset of study sections an admin can inspect in read-only mode.
 const adminStudyNavKeys: ReadonlySet<TranslationKey> = new Set([
   'nav.overview',
   'nav.plan',
@@ -52,21 +59,26 @@ const adminStudyNavKeys: ReadonlySet<TranslationKey> = new Set([
   'nav.entries',
 ])
 
+// Map normalized study phases to pt-PT status labels.
 const statusKeys = {
   ongoing: 'study.status.ongoing',
   draft: 'study.status.draft',
   finished: 'study.status.finished',
 } as const
 
+// Authenticated shell layout; adapts sidebar links and topbar badges from role and route params.
 export default function AppLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, signOut } = useAuth()
   const params = useParams<{ studyId?: string }>()
+  // studyId comes from the parent route params so the sidebar switches mode without prop drilling.
   const studyId = params.studyId
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const switcherRef = useRef<HTMLDivElement>(null)
 
+  // Close the study-switcher menu on Escape or outside click; listeners only live while open.
+  // fechar o menu ao clicar fora, senão fica preso no ecrã
   useEffect(() => {
     if (!switcherOpen) {
       return
@@ -92,6 +104,7 @@ export default function AppLayout() {
   const isAdmin = user?.role === 'admin'
   const inStudy = Boolean(studyId)
   const homePath = isAdmin ? '/admin/contas' : '/estudos'
+  // One-shot confirmation banner forwarded via router state after ChangePasswordPage succeeds.
   const [notice] = useState<{ text: string; path: string } | null>(() => {
     const state = location.state as { passwordChanged?: boolean } | null
     return state?.passwordChanged
@@ -99,12 +112,15 @@ export default function AppLayout() {
       : null
   })
 
+  // Keep admin users out of researcher-only study creation/list routes, re-checked on navigation.
   useEffect(() => {
     if (isAdmin && !inStudy && (location.pathname === '/estudos' || location.pathname === '/estudos/novo')) {
       navigate('/admin/contas', { replace: true })
     }
   }, [isAdmin, inStudy, location.pathname, navigate])
 
+  // Gate queries by role/context so researchers never hit admin endpoints and admins outside
+  // a study don't fetch the researcher study list unnecessarily.
   const studiesQuery = useStudies(inStudy || !isAdmin)
   const pendingErasuresQuery = usePendingErasureRequests(isAdmin)
   const studies = studiesQuery.data ?? []
@@ -150,6 +166,7 @@ export default function AppLayout() {
         !location.pathname.startsWith(`${studyBase}/participantes/convidar`)) ||
       location.pathname.startsWith(`${studyBase}/registos`))
 
+  // Build sidebar user card display name and two-letter initials, falling back to email local part.
   const userEmail = user?.email ?? ''
   const userName = user?.name?.trim()
   const userCard = {
@@ -172,16 +189,20 @@ export default function AppLayout() {
     ? 0
     : (pendingErasuresQuery.data?.length ?? 0)
 
+  // Clear auth session on the API/client and bounce back to sign-in.
   async function handleSignOut() {
     await signOut()
     navigate('/entrar', { replace: true })
   }
 
+  // Navigate to the selected study's overview and collapse the dropdown menu.
   function switchStudy(nextId: string) {
     setSwitcherOpen(false)
     navigate(`/estudos/${nextId}/visao-geral`)
   }
 
+  // Accessibility: switcher uses menu/menuitemradio roles, active links carry aria-current="page",
+  // and the password-changed notice uses role="status" for polite screen-reader announcement.
   return (
     <div className="app-shell">
       <aside className="sidebar">

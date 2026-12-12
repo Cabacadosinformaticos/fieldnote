@@ -1,3 +1,6 @@
+// pt-PT strings for the study list, new-study wizard, overview dashboard, and daily plan view.
+// Used by pages/studies/* and study components.
+
 import { roles } from './roles'
 
 const pt = {
@@ -15,6 +18,7 @@ const pt = {
   'role.owner': roles.principal_investigator,
   'role.collaborator': roles.member,
 
+  /* My studies list */
   'list.title': 'Os meus estudos',
   'list.subtitle':
     'Só aparecem os estudos de que é membro. {count} estudos: {ongoing} em curso, {draft} em rascunho e {finishedLabel}.',
@@ -41,6 +45,7 @@ const pt = {
   'list.empty': 'Não há estudos com este estado.',
   'list.emptyAll': 'Ainda não há estudos.',
 
+  /* New study wizard and pre-start checklist */
   'new.breadcrumb': 'Novo estudo',
   'new.title': 'Novo estudo',
   'new.subtitle':
@@ -146,6 +151,7 @@ const pt = {
   'start.missing.consent_text': 'o texto de consentimento',
   'start.missing.dates': 'datas válidas (com fim hoje ou no futuro)',
 
+  /* Study overview dashboard */
   'overview.dayOf': 'Dia {day} de {total}',
   'overview.range': '{range} · {participants}',
   'overview.periodEnded': 'Período terminado a {date}',
@@ -277,6 +283,7 @@ const pt = {
   'overview.type.scale': 'Escalas',
   'overview.type.choice': 'Escolhas',
 
+  /* Daily schedule plan and CSP solver failure reasons */
   'plan.title': 'Plano',
   'plan.subtitle':
     'O que o planeamento decidiu para cada participante. O plano é calculado todas as noites para o dia seguinte.',
@@ -343,6 +350,7 @@ const pt = {
   'plan.unplanned.extend': 'Alargar a janela de {activity}',
   'plan.unplanned.talk': 'Falar com o participante',
   'plan.unplanned.raise': 'Subir o máximo por intervalo',
+  // These five reasons map 1-to-1 with the scheduler's unplanned-prompt diagnosis buckets.
   'plan.reasons.title': 'As cinco razões possíveis',
   'plan.reasons.note': 'Quantos pedidos de hoje ficaram por planear com cada razão.',
   'plan.reasons.noteTomorrow': 'Quantos pedidos de amanhã ficaram por planear com cada razão.',
@@ -409,6 +417,7 @@ const pt = {
   'state.loading': 'A carregar…',
   'state.retry': 'Tentar novamente',
 
+  /* API error messages for study actions */
   'error.network': 'Não foi possível contactar a API. Verifique a ligação e tente novamente.',
   'error.study_not_found': 'Este estudo não existe ou já não tem acesso a ele.',
   'error.forbidden': 'O seu papel neste estudo não permite esta ação.',
@@ -463,6 +472,7 @@ const pt = {
 
 export type StudiesKey = keyof typeof pt
 
+// Resolve a study-area copy key and substitute `{name}` placeholders if given.
 export function t(key: StudiesKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

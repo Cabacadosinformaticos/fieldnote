@@ -1,8 +1,12 @@
+// Core pt-PT translation table for shared shell chrome, auth flows, password changes,
+// and study write-access banners. Re-exported via i18n/index.ts.
+
 import { roles } from './roles'
 
 export const pt = {
   'app.name': 'Fieldnote',
 
+  /* Sidebar navigation and topbar labels */
   'nav.studySections': 'Secções do estudo',
   'nav.account': 'Conta',
   'nav.administration': 'Administração',
@@ -55,6 +59,7 @@ export const pt = {
   'pages.admin.audit.title': 'Auditoria',
   'pages.admin.erasure.title': 'Pedidos de apagamento',
 
+  /* Sign-in and forgot-password screens */
   'signIn.heroTitle': 'Acompanhe o dia a dia de quem participa no seu estudo.',
   'signIn.heroBody':
     'O Fieldnote é a plataforma onde equipas de investigação preparam estudos de diário e etnografia móvel e seguem os registos dos participantes, em tempo real.',
@@ -93,6 +98,7 @@ export const pt = {
   'signIn.resetDone': 'Palavra-passe alterada. Entre com a nova palavra-passe.',
   'signIn.sessionLost': 'A sua sessão terminou. Entre outra vez.',
 
+  /* First-password setup and password reset flow */
   'reset.heroTitle': 'Defina uma nova palavra-passe para voltar ao seu estudo.',
   'reset.heroBody':
     'A ligação que recebeu por email serve para uma única alteração. Depois de guardar, todas as sessões abertas são terminadas.',
@@ -123,6 +129,7 @@ export const pt = {
   'totp.error.invalid': 'Código inválido. Verifique o código e tente novamente.',
   'totp.error.locked': 'Demasiadas tentativas falhadas. Tente novamente mais tarde.',
 
+  /* Authenticated password change page */
   'password.title': 'Palavra-passe',
   'password.subtitle': 'Escolha uma nova palavra-passe para a sua conta.',
   'password.current': 'Palavra-passe atual',
@@ -142,6 +149,7 @@ export const pt = {
   'password.error': 'Não foi possível guardar a palavra-passe. Tente novamente.',
   'password.changed': 'Palavra-passe alterada.',
 
+  /* Read-only study access explanations */
   'studyAccess.reason.admin': 'A administração só consulta os estudos.',
   'studyAccess.reason.closed': 'O estudo terminou: já não aceita alterações.',
   'studyAccess.reason.role': 'O seu papel não permite esta ação.',

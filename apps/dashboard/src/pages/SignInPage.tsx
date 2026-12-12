@@ -1,3 +1,6 @@
+// Public sign-in and password-recovery page for researchers and admins.
+// Handles password login, TOTP step-up/enrolment redirects, and session-lost notices.
+
 import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthError, requestPasswordReset } from '../api/auth'
@@ -11,6 +14,7 @@ const heroBullets = [
   t('signIn.heroBullet3'),
 ] as const
 
+// Keep sign-in failures generic unless the account is locked so we don't leak valid emails.
 function errorMessage(error: unknown): string {
   if (error instanceof AuthError) {
     if (error.code === 'account_locked') {
@@ -20,6 +24,7 @@ function errorMessage(error: unknown): string {
   return t('signIn.error')
 }
 
+// Forgot-password errors only single out mail delivery outage; invalid emails look like success.
 function forgotErrorMessage(error: unknown): string {
   if (error instanceof AuthError && error.code === 'mail_unavailable') {
     return t('signIn.forgotMailUnavailable')
@@ -27,6 +32,7 @@ function forgotErrorMessage(error: unknown): string {
   return t('signIn.forgotError')
 }
 
+// Sign-in and forgot-password flow component.
 export default function SignInPage() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -40,6 +46,7 @@ export default function SignInPage() {
   const [forgotSubmitting, setForgotSubmitting] = useState(false)
   const [forgotSent, setForgotSent] = useState(false)
   const [forgotError, setForgotError] = useState('')
+  // Read one-time status banner from router state (after reset) or auth context (session expired).
   const [notice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(() => {
     const state = location.state as { passwordReset?: boolean; sessionLost?: boolean } | null
     if (state?.passwordReset) {
@@ -51,18 +58,21 @@ export default function SignInPage() {
     return null
   })
 
+  // limpar a flag de sessão perdida depois de mostrar o aviso
   useEffect(() => {
     if (sessionLost) {
       clearSessionLost()
     }
   }, [sessionLost, clearSessionLost])
 
+  // Redirect authenticated users immediately to their role's home route when auth state settles.
   useEffect(() => {
     if (status === 'authenticated') {
       navigate(user?.role === 'admin' ? '/admin/contas' : '/estudos', { replace: true })
     }
   }, [status, user, navigate])
 
+  // Submit credentials; admins without a valid TOTP session are routed to the 2FA flow.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
@@ -86,6 +96,7 @@ export default function SignInPage() {
     }
   }
 
+  // Request a password-reset email; API returns 200 regardless of whether the address exists.
   async function handleForgot(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setForgotError('')
@@ -101,6 +112,7 @@ export default function SignInPage() {
     }
   }
 
+  // Switch card to recovery mode and clear any stale login or recovery alerts.
   function openForgot() {
     setMode('forgot')
     setError('')
@@ -108,12 +120,15 @@ export default function SignInPage() {
     setForgotSent(false)
   }
 
+  // Return to the sign-in form while keeping the typed email intact.
   function backToSignIn() {
     setMode('signin')
     setForgotError('')
     setForgotSent(false)
   }
 
+  // Accessibility: notice banner switches between role="status" (success) and role="alert" (warning),
+  // while inline form errors use aria-live="polite" and password toggle has an explicit aria-label.
   return (
     <div className="signin-shell">
       <section className="signin-hero">
