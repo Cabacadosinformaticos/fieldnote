@@ -1,3 +1,5 @@
+// Vector-free Fieldnote notebook icon drawn with stacked Views so it scales cleanly.
+
 import { StyleSheet, View } from 'react-native';
 
 import { colors } from '@/theme';
@@ -7,7 +9,9 @@ type LogoMarkProps = {
   scale?: number;
 };
 
+/** Renders the miniature notebook and accent pin mark at the given scale factor (1 = 30x34). */
 export function LogoMark({ scale = 1 }: LogoMarkProps) {
+  // Drawn with Views instead of an SVG asset so we don't fight react-native-svg sizing on Android.
   const s = (value: number) => value * scale;
 
   return (

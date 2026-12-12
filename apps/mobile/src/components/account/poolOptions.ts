@@ -1,3 +1,5 @@
+// Static option tables and label/value mappers for the volunteer pool profile form.
+
 import type {
   AgeBand,
   Gender,
@@ -10,6 +12,7 @@ export { poolConcelhos } from '@/components/account/poolOptionsConcelhos';
 
 export type PoolOption = { label: string; value: string | null };
 
+// Lisbon metro concelhos with parish dropdowns; concelhos outside this map skip parish selection.
 export const poolFreguesias: Record<string, string[]> = {
   Amadora: [
     'Alfragide',
@@ -118,6 +121,7 @@ export const poolSituationLabels = poolSituationOptions.map((option) => option.l
 export const poolTransportLabels = poolTransportOptions.map((option) => option.label);
 export const poolLanguageLabels = poolLanguageOptions.map((option) => option.label);
 
+// Shared lookup helpers so every profile field maps between API codes and PT-PT labels uniformly.
 function labelFor(options: readonly PoolOption[], value: string | null): string {
   return options.find((option) => option.value === value)?.label ?? '';
 }
@@ -126,6 +130,7 @@ function valueFor(options: readonly PoolOption[], label: string): string | null 
   return options.find((option) => option.label === label)?.value ?? null;
 }
 
+/** Bidirectional mappers between stored API enum codes and Portuguese display labels. */
 export function ageLabel(value: AgeBand | null): string {
   return labelFor(poolAgeOptions, value);
 }
@@ -175,6 +180,7 @@ export function languageLabels(values: string[] | null): string[] {
 }
 
 export function languageValues(labels: string[]): Locale[] {
+  // filtrar os nulls caso o utilizador escolha "Prefiro não dizer"
   return labels
     .map((label) => valueFor(poolLanguageOptions, label))
     .filter(

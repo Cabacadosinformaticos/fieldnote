@@ -1,3 +1,5 @@
+// OpenAPI fetch clients for the mobile app, wired to the configured gateway failover.
+
 import Constants from 'expo-constants';
 import createClient from 'openapi-fetch';
 
@@ -6,12 +8,15 @@ import { getDeviceToken } from '@/state/participations';
 import { createFailoverFetch, gatewayOrigin } from './failover';
 import type { paths } from './schema';
 
+// Android emulator's alias for localhost; real devices need app.json extra overridden.
 const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
 
+// Strip trailing slash so gatewayOrigin and openapi-fetch join paths cleanly.
 function normaliseBaseUrl(value: string): string {
   return value.trim().replace(/\/$/, '');
 }
 
+// Reads the gateway list from Expo's app.json extra config, falling back to the single-URL key or emulator host.
 function configuredApiBaseUrls(): string[] {
   const extra = Constants.expoConfig?.extra;
   const configured: unknown = extra?.apiBaseUrls;
@@ -75,6 +80,7 @@ export function poolClient(credential: string) {
   });
 }
 
+/** Looks up the study's stored device token and returns a scoped client, or null if not joined. */
 export async function deviceClientForStudy(studyId: string) {
   const deviceToken = await getDeviceToken(studyId);
 

@@ -1,3 +1,5 @@
+// Prompt instruction card at the top of recording screens, with an expandable privacy/location notice row.
+
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +14,7 @@ type InstructionCardProps = {
   warnings: WarningId[];
 };
 
+/** Displays what the study requested and opens WarningSheet when location, route, or privacy notices apply. */
 export function InstructionCard({ instruction, warnings }: InstructionCardProps) {
   const [warningsOpen, setWarningsOpen] = useState(false);
 

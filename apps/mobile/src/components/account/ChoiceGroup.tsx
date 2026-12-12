@@ -1,3 +1,5 @@
+// Labelled wrap-row of ChoiceChips supporting single-select strings and multi-select arrays.
+
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ChoiceChip } from '@/components/account/ChoiceChip';
@@ -12,6 +14,7 @@ type ChoiceGroupProps = {
   hint?: string;
 };
 
+/** Renders an optional-marked field label, wrapping chip row, and optional helper hint. */
 export function ChoiceGroup({
   label,
   onChange,
@@ -24,6 +27,7 @@ export function ChoiceGroup({
       <FieldLabel label={label} optional />
       <View style={styles.chips}>
         {options.map((option) => {
+          // Support both single-value (string) and multi-value (string[]) selection modes.
           const selected =
             typeof value === 'string'
               ? value === option

@@ -1,7 +1,10 @@
+// Date, answer, scale, and outbox error formatting helpers for Entries and Entry Detail screens.
+
 import { td, type DailyTranslationKey } from '@/i18n/td';
 import { faceLevel, scaleMaximum } from '@/queue/scale';
 import type { OutboxEntry } from '@/queue/types';
 
+// Hardcoded PT arrays instead of Intl.DateTimeFormat because Hermes on older Androids was flaky with pt-PT.
 const MONTHS_SHORT = [
   'jan.',
   'fev.',
@@ -50,6 +53,7 @@ const FACE_LABEL_KEYS: DailyTranslationKey[] = [
   'scale.face.veryGood',
 ];
 
+// Local calendar helpers for grouping entries into Hoje / Ontem / older days.
 function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -66,21 +70,25 @@ function sameDay(left: Date, right: Date): boolean {
   );
 }
 
+/** Local HH:MM clock string for an ISO timestamp. */
 export function clockOf(iso: string): string {
   const date = localDate(iso);
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** Short Portuguese day-month string (e.g. "9 out."). */
 export function shortDateOf(iso: string): string {
   const date = localDate(iso);
   return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}`;
 }
 
+/** Full Portuguese weekday and date header for the Today screen. */
 export function longDateToday(): string {
   const now = new Date();
   return `${WEEKDAYS[now.getDay()]}, ${now.getDate()} de ${MONTHS_LONG[now.getMonth()]}`;
 }
 
+/** Human-readable recorded timestamp ("Hoje às HH:MM", "Ontem às HH:MM", or short date). */
 export function formatRecorded(iso: string): string {
   const date = localDate(iso);
   const now = new Date();
@@ -99,11 +107,13 @@ export function formatRecorded(iso: string): string {
   });
 }
 
+/** Full date with year and clock time for the Entry Detail screen. */
 export function formatFullRecorded(iso: string): string {
   const date = localDate(iso);
   return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}, ${clockOf(iso)}`;
 }
 
+/** Formats the server-received timestamp shown once an entry has synced. */
 export function formatReceived(iso: string): string {
   const date = localDate(iso);
   const now = new Date();
@@ -116,6 +126,7 @@ export function formatReceived(iso: string): string {
   });
 }
 
+/** Extracts the short inline preview answer for choice and drawing entries (text uses its own body). */
 export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
   if (entry.entryType === 'choice') {
     return entry.payload.choice;
@@ -123,6 +134,7 @@ export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): 
   return entry.entryType === 'drawing' ? entry.payload.body : null;
 }
 
+/** Filters outbox entries to the active study unless includeAll is requested. */
 export function entriesForStudy<T extends Pick<OutboxEntry, 'studyId'>>(
   entries: readonly T[],
   studyId: string | null,
@@ -134,6 +146,7 @@ export function entriesForStudy<T extends Pick<OutboxEntry, 'studyId'>>(
     : entries.filter((entry) => entry.studyId === studyId);
 }
 
+/** Resolves numeric value, custom or fallback face label, face level, and prompt origin for a scale entry. */
 export function scaleAnswerOf(entry: OutboxEntry): {
   value: string;
   label: string | null;
@@ -143,6 +156,7 @@ export function scaleAnswerOf(entry: OutboxEntry): {
   const scale = entry.payload.scaleShown;
   const value = entry.payload.value;
   const max = scaleMaximum(scale);
+  // 11-point numeric scales run 0..10 (zero-indexed); all other scales run 1..N.
   const position =
     value === null
       ? -1
@@ -182,11 +196,13 @@ export function scaleAnswerOf(entry: OutboxEntry): {
   };
 }
 
+/** Local YYYY-MM-DD bucket key for grouping entries by day. */
 export function groupIdOf(iso: string): string {
   const date = localDate(iso);
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** Localized section title ("Hoje", "Ontem", or short date) for an entry day bucket. */
 export function groupLabelOf(iso: string): string {
   const date = localDate(iso);
   const now = new Date();
@@ -202,6 +218,7 @@ export function groupLabelOf(iso: string): string {
   return shortDateOf(iso);
 }
 
+// Auth/participation errors that point to session expiry or study removal rather than a transient glitch.
 const SESSION_ERROR_CODES = new Set([
   'http_401',
   'http_403',
@@ -215,6 +232,7 @@ const SESSION_ERROR_CODES = new Set([
   'entry_declined',
 ]);
 
+// Permanent 4xx payload/state rejections where retrying the same entry won't succeed.
 const REJECTED_ERROR_CODES = new Set([
   'entry_conflict',
   'validation_error',

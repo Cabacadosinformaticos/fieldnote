@@ -1,3 +1,5 @@
+// Translates API error payloads and network failures into safe Portuguese UI strings.
+
 import { tj } from '@/i18n/tj';
 
 type ApiErrorBody = {
@@ -16,6 +18,7 @@ export function readApiErrorCode(error: unknown): string | null {
 export function apiErrorMessage(error: unknown): string {
   const code = readApiErrorCode(error);
 
+  // Keep a closed allowlist of codes so raw backend messages never reach participants.
   switch (code) {
     case 'invalid_code':
       return tj('error.invalidCode');
@@ -62,6 +65,7 @@ export function apiErrorMessage(error: unknown): string {
   }
 }
 
+/** Generic offline/transport failure copy when no HTTP error body came back. */
 export function networkErrorMessage(): string {
   return tj('error.network');
 }

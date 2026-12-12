@@ -1,3 +1,5 @@
+// Top header bar and unsaved-content navigation guard shared by all capture screens.
+
 import { router, usePreventRemove } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -13,6 +15,7 @@ type RecordHeaderProps = {
   title: string;
 };
 
+/** Displays the back button, study/activity eyebrow, and activity title. */
 export function RecordHeader({ eyebrow, title }: RecordHeaderProps) {
   return (
     <View style={styles.header}>
@@ -29,6 +32,7 @@ export function RecordHeader({ eyebrow, title }: RecordHeaderProps) {
   );
 }
 
+/** Intercepts back navigation when the participant has unsaved input and asks for confirmation via ConfirmSheet. */
 export function useRecordLeaveGuard(
   hasUnsavedContent: boolean,
   onLeave?: () => void | Promise<void>,
@@ -37,6 +41,7 @@ export function useRecordLeaveGuard(
   const repeatRemoval = useRef<(() => void) | null>(null);
   const skipConfirmation = useRef(false);
 
+  // When allowLeave() was called right before submitting, let the blocked navigation proceed immediately.
   usePreventRemove(
     hasUnsavedContent,
     useCallback(({ repeat }) => {
@@ -50,6 +55,7 @@ export function useRecordLeaveGuard(
     }, []),
   );
 
+  // Run cleanup (e.g. discard temp media or stop route tracking) before replaying the blocked navigation.
   const leave = async () => {
     await onLeave?.();
     setVisible(false);

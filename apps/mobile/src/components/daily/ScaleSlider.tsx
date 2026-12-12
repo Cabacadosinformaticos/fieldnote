@@ -1,3 +1,5 @@
+// Accessible 0-100 continuous slider built with PanResponder for numeric scale captures.
+
 import { useCallback, useMemo, useState } from 'react';
 import {
   PanResponder,
@@ -18,10 +20,12 @@ type ScaleSliderProps = {
   onChange: (value: number) => void;
 };
 
+// Keeps slider values strictly within [0, 100] across drag overshoot and accessibility steps.
 function clamp(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
+/** Continuous 0-100 slider supporting touch drag and +/-5% screen-reader adjustable increments. */
 export function ScaleSlider({
   value,
   startLabel,
@@ -30,6 +34,7 @@ export function ScaleSlider({
 }: ScaleSliderProps) {
   const [trackWidth, setTrackWidth] = useState(0);
 
+  // Map horizontal touch position along the measured track linearly onto 0..100.
   const update = useCallback(
     (position: number) => {
       if (trackWidth <= 0) {
@@ -40,6 +45,7 @@ export function ScaleSlider({
     [onChange, trackWidth],
   );
 
+  // PanResponder instead of RN community Slider so Android and iOS don't look completely different.
   const panResponder = useMemo(
     () =>
       PanResponder.create({

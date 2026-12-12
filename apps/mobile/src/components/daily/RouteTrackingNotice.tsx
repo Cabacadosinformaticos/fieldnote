@@ -1,3 +1,5 @@
+// Foreground GPS route-tracking banner shown on recording screens when trackRoute is enabled.
+
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -22,12 +24,14 @@ type RouteTrackingNoticeProps = {
   activity: PromptActivity;
 };
 
+/** Starts/stops route tracking with screen focus and prompts for location permission if not yet granted. */
 export function RouteTrackingNotice({ activity }: RouteTrackingNoticeProps) {
   const key = routeKeyFor(activity.id, activity.promptId);
   const [state, setState] = useState<RouteTrackerState>(routeState);
 
   useEffect(() => subscribeRouteState(setState), []);
 
+  // Track only while this recording screen is focused; leaving the screen stops GPS updates.
   useFocusEffect(
     useCallback(() => {
       if (!activity.trackRoute) {
@@ -38,10 +42,12 @@ export function RouteTrackingNotice({ activity }: RouteTrackingNoticeProps) {
     }, [activity.trackRoute, key]),
   );
 
+  // sem tracking neste pedido, não mostramos nada
   if (!activity.trackRoute) {
     return null;
   }
 
+  // Ask for foreground permission only on explicit tap, then start tracking immediately if granted.
   const activateLocation = async () => {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();

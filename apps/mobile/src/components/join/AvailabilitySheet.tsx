@@ -1,3 +1,5 @@
+// Bottom modal sheet for adding or editing a participant's weekly availability window.
+
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +23,7 @@ type AvailabilitySheetProps = {
   onSave: (draft: AvailabilityDraft) => void;
 };
 
+/** Lets the participant pick start/end half-hour slots via TimeWheel and toggle active weekdays. */
 export function AvailabilitySheet({
   mode,
   initial,
@@ -31,6 +34,7 @@ export function AvailabilitySheet({
   const [to, setTo] = useState(initial.to);
   const [days, setDays] = useState(initial.days);
 
+  // Flip a single weekday slot without mutating the 7-boolean draft array.
   const toggleDay = (index: number) => {
     setDays((current) =>
       current.map((day, position) => (position === index ? !day : day)),

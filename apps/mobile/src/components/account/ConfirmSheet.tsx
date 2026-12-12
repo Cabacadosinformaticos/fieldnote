@@ -1,3 +1,5 @@
+// Bottom-aligned confirmation modal sheet with primary, danger, or dark confirm tone.
+
 import type { ReactNode } from 'react';
 import {
   Modal,
@@ -11,6 +13,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 type ConfirmTone = 'primary' | 'danger' | 'dark';
 
+// Confirm button fill colours mapped by action severity.
 const tones: Record<ConfirmTone, string> = {
   primary: colors.primary,
   danger: '#9B1C1C',
@@ -31,6 +34,7 @@ type ConfirmSheetProps = {
   visible: boolean;
 };
 
+/** Modal confirmation sheet used for destructive or leave-confirmation prompts. */
 export function ConfirmSheet({
   body,
   cancelLabel,
@@ -100,6 +104,7 @@ export function ConfirmSheet({
 }
 
 const styles = StyleSheet.create({
+  // fundo escuro meio transparente para destacar o cartão
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',

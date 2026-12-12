@@ -1,3 +1,5 @@
+// Seven-day Mon..Sun chip row used both as a read-only summary and an interactive checkbox strip.
+
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { JoinKey } from '@/i18n/join';
@@ -24,6 +26,7 @@ const FULL_KEYS = [
   'weekday.sunFull',
 ] as const satisfies readonly JoinKey[];
 
+/** Summarizes a 7-day boolean mask into "Todos os dias", "Dias úteis", "Fim de semana", or named days. */
 export function formatDays(days: readonly boolean[]): string {
   const key = days.map((day) => (day ? '1' : '0')).join('');
 
@@ -50,6 +53,7 @@ type WeekdayChipsProps = {
   variant?: 'display' | 'input';
 };
 
+/** Renders a read-only grouped text summary when onToggle is omitted, or 7 toggleable checkboxes otherwise. */
 export function WeekdayChips({
   days,
   onToggle,
@@ -57,6 +61,7 @@ export function WeekdayChips({
 }: WeekdayChipsProps) {
   const chipStyle = variant === 'input' ? styles.chipInput : styles.chipDisplay;
 
+  // Collapsed into one accessible element in display mode so screen readers announce the schedule in one shot.
   if (!onToggle) {
     return (
       <View

@@ -1,3 +1,5 @@
+// Pressable dropdown-style form field that opens a SelectSheet.
+
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -14,6 +16,7 @@ type FieldSelectProps = {
   required?: boolean;
 };
 
+/** Form select row showing the current value or placeholder beside a downward chevron. */
 export function FieldSelect({
   label,
   onPress,

@@ -1,3 +1,5 @@
+// Primary and secondary action buttons used across all app flows.
+
 import type { ReactNode } from 'react';
 import {
   Pressable,
@@ -22,6 +24,7 @@ type ButtonProps = {
   labelSize?: number;
 };
 
+/** Full-width pill button with primary/secondary variants and optional dark-background border styling. */
 export function Button({
   label,
   onPress,
@@ -34,6 +37,7 @@ export function Button({
 }: ButtonProps) {
   const isPrimary = variant === 'primary';
 
+  // Keep label on one line in the JSX so long Portuguese strings don't double the button height.
   return (
     <Pressable
       accessibilityRole="button"
@@ -66,6 +70,7 @@ export function Button({
 }
 
 const styles = StyleSheet.create({
+  // mínimo 48 de altura para não falhar nos alvos de toque
   base: {
     minHeight: 48,
     flexDirection: 'row',

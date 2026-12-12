@@ -1,3 +1,5 @@
+// Portuguese date, period, entry-type, request-budget, and team formatting helpers for join and study cards.
+
 import type { JoinKey } from '@/i18n/join';
 import { tj } from '@/i18n/tj';
 
@@ -16,6 +18,7 @@ const MONTHS = [
   'dez.',
 ];
 
+// milissegundos num dia para calcular a duração do estudo
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ENTRY_TYPE_LABELS: Record<string, JoinKey> = {
@@ -29,8 +32,10 @@ const ENTRY_TYPE_LABELS: Record<string, JoinKey> = {
 };
 
 // Keep drawing beside photos; both use an image, while the written answers follow.
+// Yes, we keep a hardcoded order array so photos and drawings always lead the invitation list.
 const ENTRY_TYPE_ORDER = ['photo', 'drawing', 'text', 'video', 'audio', 'scale', 'choice'] as const;
 
+// Date-only strings (<=10 chars) are parsed as UTC so negative timezone offsets don't shift dates back a day.
 function parseDate(value: string): Date {
   return value.length <= 10
     ? new Date(`${value}T00:00:00Z`)
@@ -128,6 +133,7 @@ export function formatDateTimeCompact(
   return `${formatDateCompact(value, now)}, ${hours}:${minutes}`;
 }
 
+/** Formats a study date range ("6 a 20 out. 2026 · 15 dias"), collapsing shared year or month. */
 export function formatPeriod(
   startsOn: string | null | undefined,
   endsOn: string | null | undefined,
@@ -148,6 +154,7 @@ export function formatPeriod(
   const endMonth = end.getUTCMonth();
   const startYear = start.getUTCFullYear();
   const endYear = end.getUTCFullYear();
+  // +1 makes the study duration inclusive of both start and end days.
   const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS) + 1);
 
   if (startYear === endYear && startMonth === endMonth) {
@@ -238,6 +245,7 @@ export type TeamMember = {
   institution: string | null;
 };
 
+/** Normalizes legacy string team entries (email or name) and structured API objects into TeamMember records. */
 export function teamMembers(team: TeamMemberLike[]): TeamMember[] {
   return team.map((member) => {
     if (typeof member === 'string') {

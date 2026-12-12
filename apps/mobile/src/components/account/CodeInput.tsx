@@ -1,3 +1,5 @@
+// Six-digit OTP input rendered as separate digit boxes over a hidden native TextInput.
+
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -10,7 +12,9 @@ type CodeInputProps = {
   value: string;
 };
 
+/** Displays 6 digit boxes backed by an invisible TextInput so OS one-time-code autofill works natively. */
 export function CodeInput({ label, onChange, value }: CodeInputProps) {
+  // Clamp highlight to the last box once all 6 digits are entered.
   const activeIndex = Math.min(value.length, BOX_COUNT - 1);
 
   return (
@@ -77,6 +81,7 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     color: '#131A2A',
   },
+  // opacity: 0 on a full-bleed TextInput is ugly, but it beats juggling 6 focus refs on Android.
   input: {
     position: 'absolute',
     left: 0,

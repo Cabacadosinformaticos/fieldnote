@@ -1,3 +1,5 @@
+// Pressable or static settings row with leading icon, optional subtitle, and trailing chevron or control.
+
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -16,6 +18,7 @@ type SettingsRowProps = {
   trailing?: ReactNode;
 };
 
+/** Renders a row in More/Settings; omitting onPress makes it a non-interactive container (e.g. for a switch). */
 export function SettingsRow({
   icon,
   title,
@@ -48,6 +51,7 @@ export function SettingsRow({
 
   const rowStyle = [styles.row, divider && styles.divider];
 
+  // sem onPress fica só uma View normal para linhas com switch
   if (!onPress) {
     return <View style={rowStyle}>{content}</View>;
   }

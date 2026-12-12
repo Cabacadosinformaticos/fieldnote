@@ -1,3 +1,5 @@
+// Selectable pill chip for screening questions during study enrolment.
+
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
@@ -11,6 +13,7 @@ type ChoiceChipProps = {
   style?: StyleProp<ViewStyle>;
 };
 
+/** Pill button supporting radio, checkbox, or button accessibility roles and custom layout styles. */
 export function ChoiceChip({
   label,
   selected,

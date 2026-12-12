@@ -1,3 +1,5 @@
+// Selectable pill chip used by account and profile choice groups.
+
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
@@ -9,6 +11,7 @@ type ChoiceChipProps = {
   selected: boolean;
 };
 
+/** Pill button with a leading checkmark when selected (simpler sibling of join/ChoiceChip). */
 export function ChoiceChip({ label, onPress, selected }: ChoiceChipProps) {
   return (
     <Pressable

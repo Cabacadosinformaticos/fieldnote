@@ -1,3 +1,5 @@
+// E-mail verification resend cooldown timer and M:SS formatter.
+
 import { useCallback, useEffect, useState } from 'react';
 
 export const RESEND_COOLDOWN_SECONDS = 60;
@@ -30,6 +32,7 @@ export function useResendCountdown(active: boolean) {
     setSecondsLeft(0);
   }, []);
 
+  // 1 Hz interval re-arms via secondsLeft dep — cheap enough for a 60s countdown.
   useEffect(() => {
     if (!active || secondsLeft <= 0) {
       return;

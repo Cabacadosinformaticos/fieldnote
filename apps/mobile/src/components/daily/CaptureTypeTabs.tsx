@@ -1,3 +1,5 @@
+// Capture mode switcher shown on recording screens when an activity accepts multiple entry types.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,6 +16,7 @@ type CaptureTypeTabsProps = {
   promptId?: string | null;
 };
 
+/** Picks between a 3+ tab strip, a 2-type toggle button, or nothing for single-type activities. */
 export function typeSwitcherMode(
   types: readonly CaptureType[],
 ): 'tabs' | 'switch' | 'none' {
@@ -21,6 +24,7 @@ export function typeSwitcherMode(
   return types.length >= 3 ? 'tabs' : types.length === 2 ? 'switch' : 'none';
 }
 
+/** Replaces the current recording route when the participant switches capture type. */
 export function CaptureTypeTabs({
   active,
   types,
@@ -34,6 +38,7 @@ export function CaptureTypeTabs({
 
   const switchTarget = types.find((type) => type !== active) ?? types[0];
   if (mode === 'switch' && switchTarget) {
+    // router.replace swaps the capture screen in place so Back still goes to Today instead of cycling modes.
     return (
       <Pressable
         accessibilityRole="button"
@@ -54,11 +59,14 @@ export function CaptureTypeTabs({
           color={colors.text}
         />
         <Text style={styles.switchLabel}>
-          {switchTarget === 'text' && active === 'audio'
-            ? td('record.audio.toText')
-            : switchTarget === 'audio' && active === 'text'
-              ? td('record.text.toAudio')
-              : td(captureTypeLabelKeys[switchTarget])}
+          {
+            // audio<->text gets dedicated copy ("Escrever"/"Gravar") instead of just the bare type name.
+            switchTarget === 'text' && active === 'audio'
+              ? td('record.audio.toText')
+              : switchTarget === 'audio' && active === 'text'
+                ? td('record.text.toAudio')
+                : td(captureTypeLabelKeys[switchTarget])
+          }
         </Text>
       </Pressable>
     );

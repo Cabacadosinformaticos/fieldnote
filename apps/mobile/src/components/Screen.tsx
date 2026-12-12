@@ -1,3 +1,5 @@
+// Root screen wrapper handling safe-area insets, optional scrolling, and pull-to-refresh.
+
 import type { PropsWithChildren } from 'react';
 import {
   RefreshControl,
@@ -21,6 +23,7 @@ type ScreenProps = PropsWithChildren<{
   refreshing?: boolean;
 }>;
 
+/** SafeAreaView container that switches between a ScrollView (default) and a static flex View. */
 export function Screen({
   children,
   backgroundColor = colors.background,
@@ -31,6 +34,7 @@ export function Screen({
   onRefresh,
   refreshing = false,
 }: ScreenProps) {
+  // keyboardShouldPersistTaps="handled" lets submit buttons fire on the first tap instead of just closing the keyboard.
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor }, style]} edges={edges}>
       {scroll ? (

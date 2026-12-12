@@ -1,3 +1,5 @@
+// Icon-and-copy row for study details, privacy notes, and erasure status screens.
+
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -15,6 +17,7 @@ type InfoRowProps = {
   plain?: boolean;
 };
 
+/** Renders either a tinted 36dp icon tile or a plain 20dp icon beside optional title and body text. */
 export function InfoRow({
   icon,
   title,

@@ -1,3 +1,5 @@
+// Global swipe-to-dismiss top banner provider and imperative bridge for non-React listeners.
+
 import { Ionicons } from '@expo/vector-icons';
 import {
   createContext,
@@ -56,14 +58,17 @@ const TopBannerContext = createContext<TopBannerContextValue | null>(null);
 let externalShow: ((options: TopBannerOptions) => void) | null = null;
 let externalHide: (() => void) | null = null;
 
+/** Imperative trigger used outside React trees (e.g. notification listeners). */
 export function showTopBanner(options: TopBannerOptions): void {
   externalShow?.(options);
 }
 
+/** Dismisses the active banner from outside React trees if one is currently mounted. */
 export function hideTopBanner(): void {
   externalHide?.();
 }
 
+/** Context hook for components inside TopBannerProvider to show or hide banners. */
 export function useTopBanner(): TopBannerContextValue {
   const value = useContext(TopBannerContext);
   if (!value) {
@@ -72,8 +77,10 @@ export function useTopBanner(): TopBannerContextValue {
   return value;
 }
 
+// Starts off-screen above the status bar/notch before sliding down.
 const EXIT_OFFSET = 320;
 
+/** Hosts the animated top banner overlay and exposes show/hide via context and module refs. */
 export function TopBannerProvider({ children }: PropsWithChildren) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -90,9 +97,12 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
   const sequenceRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Cap at 140px so tablets don't require dragging halfway across the screen to dismiss.
   const swipeThreshold = Math.min(140, width * 0.3);
+  // puxar para cima fecha logo, 72 chega bem
   const verticalThreshold = 72;
 
+  // Reset animated values after the exit animation finishes so the next banner starts clean.
   const finishExit = useCallback(() => {
     visibleRef.current = false;
     bannerRef.current = null;
@@ -108,6 +118,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      // Guard against double-dismissal if an exit animation already started.
       if (!visibleRef.current) {
         return;
       }
@@ -157,6 +168,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
       return;
     }
 
+    // Not visible yet (e.g. hidden mid-mount): snap straight back to the resting hidden state.
     sequenceRef.current += 1;
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -174,6 +186,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
 
   const show = useCallback(
     (options: TopBannerOptions) => {
+      // Bump sequenceRef so any in-flight callback from a replaced banner becomes a no-op.
       sequenceRef.current += 1;
       if (timerRef.current) {
         clearTimeout(timerRef.current);
@@ -188,6 +201,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
         opacity.setValue(0);
       }
       setBanner(options);
+      // sync.sent stays slightly shorter (6s vs 7s) since it is just a quiet confirmation.
       timerRef.current = setTimeout(
         () => exit('up'),
         options.key === 'sync.sent' ? 6000 : 7000,
@@ -196,6 +210,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
     [exit, opacity, translateX, translateY],
   );
 
+  // Register the imperative bridge while this provider is mounted.
   useEffect(() => {
     externalShow = show;
     externalHide = hide;
@@ -209,6 +224,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
     };
   }, [hide, show]);
 
+  // Clear any pending auto-dismiss timer when the provider unmounts.
   useEffect(
     () => () => {
       if (timerRef.current) {
@@ -218,6 +234,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
     [],
   );
 
+  // Respect OS reduce-motion preference when sliding a newly shown banner in.
   useEffect(() => {
     if (!banner || visibleRef.current) {
       return;
@@ -255,6 +272,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
     };
   }, [banner, opacity, translateY]);
 
+  // Snap back to origin when a swipe didn't cross either horizontal or vertical dismiss threshold.
   const springBack = useCallback(() => {
     if (reduceMotionRef.current) {
       translateX.setValue(0);
@@ -278,6 +296,7 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
   }, [translateX, translateY]);
 
   const handlePress = useCallback(() => {
+    // Snapshot bannerRef before exit('up') starts clearing state.
     const current = bannerRef.current;
     if (!current) {
       return;

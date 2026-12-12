@@ -1,6 +1,9 @@
+// Computes the "Estudo · Dia X de Y" subtitle shown on the main tabs.
+
 import { td } from '@/i18n/td';
 import type { Participation } from '@/state/participations';
 
+// Parse YYYY-MM-DD as UTC midnight to avoid local DST shifts changing day counts.
 function utcDate(iso: string | null): number | null {
   if (!iso) {
     return null;
@@ -12,6 +15,7 @@ function utcDate(iso: string | null): number | null {
   return Date.UTC(year, month - 1, day);
 }
 
+// Local calendar date mapped to UTC midnight so subtraction with utcDate is exact multiples of 86,400,000 ms.
 function todayUtc(): number {
   const now = new Date();
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -37,6 +41,7 @@ export function studyLineOf(
     return td('today.studyLine', { study: participation.title });
   }
 
+  // +1 makes the study span inclusive (day 1 on startsOn, total on endsOn), clamped to [1, total].
   const total = Math.round((end - start) / 86_400_000) + 1;
   const day = Math.min(
     Math.max(Math.floor((todayUtc() - start) / 86_400_000) + 1, 1),

@@ -1,3 +1,5 @@
+// Compact status/badge pill used in headers and study cards.
+
 import type { PropsWithChildren, ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -8,6 +10,7 @@ type PillProps = PropsWithChildren<{
   icon?: ReactNode;
 }>;
 
+// Colour pairs per surface context; onDark matches the semi-transparent scanner pill.
 const toneStyles = {
   neutral: {
     backgroundColor: colors.surface,
@@ -27,6 +30,7 @@ const toneStyles = {
   },
 } as const;
 
+/** Displays an optional leading icon and short label inside a rounded pill. */
 export function Pill({ children, tone = 'neutral', icon }: PillProps) {
   const palette = toneStyles[tone];
 

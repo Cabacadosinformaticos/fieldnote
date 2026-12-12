@@ -1,3 +1,5 @@
+// Circular back button shared across light screens and the dark QR scanner.
+
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet } from 'react-native';
 
@@ -9,6 +11,7 @@ type BackButtonProps = {
   onDark?: boolean;
 };
 
+/** Renders a 48dp accessible back button; set onDark when placed over camera/dark headers. */
 export function BackButton({ onPress, onDark = false }: BackButtonProps) {
   return (
     <Pressable
@@ -31,6 +34,7 @@ export function BackButton({ onPress, onDark = false }: BackButtonProps) {
 }
 
 const styles = StyleSheet.create({
+  // 48x48 keeps the touch target comfortable even though the chevron itself is 22dp.
   button: {
     width: 48,
     height: 48,

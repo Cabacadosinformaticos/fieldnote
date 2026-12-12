@@ -1,3 +1,5 @@
+// Decorative park-bench illustration built from positioned Views for empty/welcome states.
+
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { radii } from '@/theme';
@@ -8,6 +10,7 @@ type GardenSceneProps = {
   style?: StyleProp<ViewStyle>;
 };
 
+/** Pure View-based garden scene scaled by container percentages; avoids loading bitmap assets. */
 export function GardenScene({ height, label, style }: GardenSceneProps) {
   return (
     <View
@@ -29,6 +32,7 @@ export function GardenScene({ height, label, style }: GardenSceneProps) {
 }
 
 const styles = StyleSheet.create({
+  // Percentage positioning keeps the bench and trees lined up regardless of card height.
   scene: {
     overflow: 'hidden',
     borderRadius: radii.card,

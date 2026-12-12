@@ -1,3 +1,5 @@
+// Header sync-status button showing outbox queue state and opening a TopBanner with manual retry.
+
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -22,6 +24,7 @@ const errorColors = {
   text: '#9B1C1C',
 } as const;
 
+/** Polls participation presence and outbox summary, opening a status banner (with Retry when waiting > 0). */
 export function SyncStatus() {
   const { show } = useTopBanner();
   const retrying = useRef(false);
@@ -31,6 +34,7 @@ export function SyncStatus() {
   const badge = waiting + failed;
   const noStudy = !hasParticipation && badge === 0;
 
+  // Re-check whether any study is enrolled so the button stays muted ("sem estudo") before first join.
   useEffect(() => {
     let active = true;
     const refresh = () => {
@@ -72,6 +76,7 @@ export function SyncStatus() {
         ? waitingColors.background
         : colors.successBackground;
 
+  // Ref guard prevents overlapping retryOutbox runs if the user taps Retry twice quickly.
   const retry = async () => {
     if (retrying.current) {
       return;
@@ -82,6 +87,7 @@ export function SyncStatus() {
   };
 
   const openStatus = () => {
+    // sem estudos ativos nem fila pendente, o toque não abre nada
     if (noStudy) {
       return;
     }

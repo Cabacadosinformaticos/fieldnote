@@ -1,3 +1,5 @@
+// Modal single-choice picker sheet with accent-insensitive Portuguese search.
+
 import { useState } from 'react';
 import {
   Modal,
@@ -23,6 +25,7 @@ type SelectSheetProps = {
   visible: boolean;
 };
 
+// Fold Portuguese diacritics manually instead of NFD normalization so older Hermes builds don't trip.
 function searchKey(value: string): string {
   return value
     .toLowerCase()
@@ -35,6 +38,7 @@ function searchKey(value: string): string {
     .replace(/[^a-z0-9 ]/g, '');
 }
 
+/** Centered modal radio list with optional live search input and cancel footer. */
 export function SelectSheet({
   hint,
   onClose,
@@ -47,6 +51,7 @@ export function SelectSheet({
 }: SelectSheetProps) {
   const [query, setQuery] = useState('');
 
+  // Clear the filter on both close and select so the sheet opens fresh next time.
   const close = () => {
     setQuery('');
     onClose();

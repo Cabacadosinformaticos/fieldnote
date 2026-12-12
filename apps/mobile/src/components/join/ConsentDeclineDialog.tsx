@@ -1,3 +1,5 @@
+// Confirmation modal shown when a participant taps "Não aceito" on the consent step.
+
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
@@ -10,6 +12,7 @@ type ConsentDeclineDialogProps = {
   onLeave: () => void;
 };
 
+/** Gives the participant a chance to go back to consent or exit the enrolment flow. */
 export function ConsentDeclineDialog({
   visible,
   onClose,

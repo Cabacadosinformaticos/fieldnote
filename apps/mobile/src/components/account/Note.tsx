@@ -1,3 +1,5 @@
+// Inline callout box with icon and optional bold lead-in text.
+
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
@@ -7,6 +9,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 type NoteTone = 'default' | 'info' | 'warning';
 
+// Surface and text colours for neutral, info, and warning callouts.
 const tones: Record<
   NoteTone,
   { background: string; border: string; color: string }
@@ -35,6 +38,7 @@ type NoteProps = {
   tone?: NoteTone;
 };
 
+/** Renders a bordered notice banner in default, info, or warning tone. */
 export function Note({
   body,
   icon = 'eye-off-outline',

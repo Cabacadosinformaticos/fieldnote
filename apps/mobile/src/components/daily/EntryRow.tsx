@@ -1,3 +1,5 @@
+// Summary row card for one queued, sent, or failed entry in the Entries tab.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -19,9 +21,11 @@ type EntryRowProps = {
   entry: OutboxEntry;
 };
 
+/** Renders entry icon (or face glyph for face scales), answer preview, timestamp, status pill, and failure banner. */
 export function EntryRow({ entry }: EntryRowProps) {
   const isPhoto = entry.entryType === 'photo';
   const failed = entry.state === 'failed';
+  // Face-scale entries show the actual chosen expression in the leading tile instead of a generic icon.
   const scale = entry.entryType === 'scale' ? scaleAnswerOf(entry) : null;
   const answer = scale
     ? [scale.value, scale.label].filter(Boolean).join(' · ')

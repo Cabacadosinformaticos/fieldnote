@@ -1,3 +1,5 @@
+// Custom bottom tab bar for the daily tabs and the pushed study-details screen.
+
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { type ComponentProps, useEffect, useState } from 'react';
@@ -12,6 +14,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
+// Icon pairs and i18n labels keyed by Expo Router tab route name.
 const tabPresentation: Record<
   string,
   { label: string; icon: IoniconName; activeIcon: IoniconName }
@@ -32,10 +35,12 @@ type DailyTabBarProps = {
   navigateToTab: (key: string) => void;
 };
 
+/** Renders the 4 main tabs plus a count badge on Studies when other enrolled studies have open prompts. */
 export function DailyTabBar({ state, insets, navigateToTab }: DailyTabBarProps) {
   const { focusedStudyId } = useStudyFocus();
   const [otherPrompts, setOtherPrompts] = useState(0);
 
+  // Count open prompts belonging to any study other than the currently focused or primary one.
   useEffect(() => {
     let active = true;
 
@@ -134,9 +139,11 @@ const studyDetailsHrefs = {
 } as const;
 
 // Study details open above the tabs, and the mockup keeps the bar there with Studies active.
+/** Keeps the bottom tab bar visible on the pushed study-details screen with Studies highlighted. */
 export function StudyDetailsTabBar() {
   const insets = useSafeAreaInsets();
 
+  // fechar os detalhes de volta para o separador escolhido
   return (
     <DailyTabBar
       insets={insets}

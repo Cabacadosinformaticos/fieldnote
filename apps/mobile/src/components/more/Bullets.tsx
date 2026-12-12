@@ -1,3 +1,5 @@
+// Plain bulleted list component used in privacy, study info, and settings screens.
+
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, fonts } from '@/theme';
@@ -8,6 +10,7 @@ type BulletsProps = {
   compact?: boolean;
 };
 
+/** Renders bullet rows in standard (15/22) or compact (14/19) typography. */
 export function Bullets({ items, compact = false }: BulletsProps) {
   return (
     <View style={[styles.list, compact && styles.listCompact]}>

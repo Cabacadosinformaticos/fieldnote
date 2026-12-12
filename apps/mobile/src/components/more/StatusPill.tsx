@@ -1,9 +1,12 @@
+// Study lifecycle badge ("Agora", "Ativo", "Terminado", "A apagar") for study cards.
+
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, fonts, radii } from '@/theme';
 
 export type StatusTone = 'now' | 'active' | 'ended' | 'erasing';
 
+// Colour tokens per study lifecycle state.
 const tones: Record<StatusTone, { background: string; color: string }> = {
   now: { background: colors.primarySoft, color: colors.primaryDark },
   active: { background: colors.successBackground, color: colors.successText },
@@ -16,6 +19,7 @@ type StatusPillProps = {
   label: string;
 };
 
+/** Renders a compact status pill styled for the given study StatusTone. */
 export function StatusPill({ tone, label }: StatusPillProps) {
   const palette = tones[tone];
 

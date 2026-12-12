@@ -1,3 +1,5 @@
+// Decorative static confetti backdrop for confirmation/completion cards.
+
 import { StyleSheet, View } from 'react-native';
 
 import { colors } from '@/theme';
@@ -34,6 +36,7 @@ const SPARKLES: Sparkle[] = [
   { top: 152, left: 218, size: 7, color: colors.accent, round: false, rotation: -20 },
 ];
 
+/** Hidden from screen readers; renders precomputed rotated squares and circles via absoluteFill. */
 export function Sparkles() {
   return (
     <View

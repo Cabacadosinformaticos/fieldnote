@@ -1,3 +1,5 @@
+// Text-and-chevron back link used on secondary More/Settings screens.
+
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
@@ -8,6 +10,7 @@ type BackLinkProps = {
   onPress: () => void;
 };
 
+/** Renders a 48dp-tall accessible back button with a primary-dark chevron and label. */
 export function BackLink({ label, onPress }: BackLinkProps) {
   return (
     <Pressable

@@ -1,3 +1,5 @@
+// Form field label with inline "(obrigatório)" or "(opcional)" suffix.
+
 import { StyleSheet, Text } from 'react-native';
 
 import { ta } from '@/i18n/ta';
@@ -9,6 +11,7 @@ type FieldLabelProps = {
   required?: boolean;
 };
 
+/** Renders the bold field title and optional required or optional tag. */
 export function FieldLabel({
   label,
   optional = false,

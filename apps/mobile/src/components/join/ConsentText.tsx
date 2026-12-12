@@ -1,3 +1,5 @@
+// Renders study consent either from researcher-authored markdown-lite text or structured card fields.
+
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { components } from '@/api/schema';
@@ -57,6 +59,8 @@ export function parseConsentBlocks(text: string): ConsentBlock[] {
   let paragraphLines: string[] = [];
   let bulletItems: string[] = [];
 
+  // Intentionally only handles #, ## and -; full markdown would let studies inject unexpected formatting.
+  // Flush any open block before switching kinds so headings, paragraphs, and bullets never merge.
   const flushParagraph = () => {
     if (paragraphLines.length > 0) {
       blocks.push({ kind: 'paragraph', text: paragraphLines.join('\n') });
@@ -114,6 +118,7 @@ export function parseConsentBlocks(text: string): ConsentBlock[] {
  * Join screens add the acceptance sentence themselves so read-only views never show it.
  */
 export function ConsentText({ study }: ConsentTextProps) {
+  // sem estudo carregado não há texto de consentimento para mostrar
   if (!study) {
     return null;
   }
@@ -156,6 +161,7 @@ export function ConsentText({ study }: ConsentTextProps) {
     );
   }
 
+  // Fallback structured view built from study card metadata when no custom consent_text was set.
   const requestsPerDay = study.requests_per_day;
   const expectedMinutes = study.expected_minutes_per_day;
   const entryTypes = study.entry_types;

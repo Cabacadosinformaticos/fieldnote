@@ -4,6 +4,7 @@
  * Two names exist in two places and carry the region in parentheses so the list stays
  * unambiguous: Calheta (Açores/Madeira) and Lagoa (Açores/Algarve).
  */
+// Kept in Portuguese alphabetical order so SelectSheet renders cleanly without re-sorting.
 export const poolConcelhos: readonly string[] = [
   'Abrantes',
   'Águeda',

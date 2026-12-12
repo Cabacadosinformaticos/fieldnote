@@ -1,3 +1,5 @@
+// "Registo livre" card on Today: renders either the hero card (no open prompts) or the 30% secondary card.
+
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -21,6 +23,7 @@ type Availability = {
   reason: string | null;
 };
 
+// Checks whether the daily free-entry cap has been reached or the activity has no supported capture type.
 function availabilityOf(activity: FreeEntryActivity): Availability {
   // freeEntriesUsedToday already includes today's queued outbox entries from loadTodayPrompts.
   const capReached =
@@ -37,6 +40,7 @@ function availabilityOf(activity: FreeEntryActivity): Availability {
   return { disabled: false, reason: null };
 }
 
+// Formats the "X de Y usados hoje" counter or "Sem limite" when uncapped.
 function usedLabel(activity: FreeEntryActivity): string {
   if (activity.maxFreeEntriesPerDay === null) {
     return td('today.freeNoLimit');
@@ -48,6 +52,7 @@ function usedLabel(activity: FreeEntryActivity): string {
   });
 }
 
+/** Renders the free-entry call-to-action and opens a SelectSheet when multiple free activities are available. */
 export function FreeEntrySection({
   activities,
   main,
@@ -56,6 +61,7 @@ export function FreeEntrySection({
 }: FreeEntrySectionProps) {
   const [selectorVisible, setSelectorVisible] = useState(false);
 
+  // Show a disabled placeholder card when an open prompt takes the main slot and this study has no free entry.
   if (unavailable && !main) {
     return (
       <View style={[styles.card, styles.cardSecondary]}>
@@ -94,6 +100,7 @@ export function FreeEntrySection({
     availableActivities.length > 1
       ? td('today.freeChooseActivity')
       : td('today.freeAction');
+  // juntar título, tipos e limite numa linha para o seletor
   const describeActivity = (item: FreeEntryActivity) => {
     const types = item.captureTypes.map((type) => td(captureTypeLabelKeys[type]));
     const typeLabel = types.join(td('common.listOr'));
@@ -106,6 +113,7 @@ export function FreeEntrySection({
           });
     return `${item.title} · ${typeLabel} · ${usage}`;
   };
+  // Only prompt the participant to pick an activity when more than one is still under its daily cap.
   const chooseActivity = () => {
     if (availableActivities.length > 1) {
       setSelectorVisible(true);
@@ -114,6 +122,7 @@ export function FreeEntrySection({
     }
   };
 
+  // Yes, SelectSheet is rendered in both branches; keeping each return self-contained beats portal gymnastics.
   if (main) {
     return (
       <View style={[styles.card, styles.cardMain]}>

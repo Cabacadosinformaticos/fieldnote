@@ -1,3 +1,5 @@
+// Five-step facial expression glyph drawn with React Native borders for scale inputs and entry rows.
+
 import { StyleSheet, View } from 'react-native';
 
 import type { ScaleFaceLevel } from '@/queue/scale';
@@ -31,6 +33,7 @@ export function ScaleFace({ level, color, selected = false }: ScaleFaceProps) {
         ? styles.mouthStrongSmile
         : styles.mouthSoftSmile;
 
+  // Selected point gets a 2.5px outer ring so selection stays obvious without relying on colour alone.
   return (
     <View
       style={[

@@ -1,3 +1,5 @@
+// Accessible binary switch control matching the app's 56x32 pill geometry.
+
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { colors } from '@/theme';
@@ -8,6 +10,7 @@ type ToggleSwitchProps = {
   value: boolean;
 };
 
+/** Custom switch wrapper with a 48dp hit target and accessible switch state. */
 export function ToggleSwitch({ label, onChange, value }: ToggleSwitchProps) {
   return (
     <Pressable

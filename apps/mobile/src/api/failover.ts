@@ -2,6 +2,7 @@
 // makes the next gateway try the same request once; if it answers, it becomes the preferred one.
 // The load generator keeps the same rule (tools/loadgen/src/loadgen/client.py).
 
+// 10s per gateway attempt before failing over; keeps slow hangs from eating the retry budget.
 const ATTEMPT_TIMEOUT_MS = 10_000;
 const GATEWAY_FAILURE_STATUSES = new Set([502, 503, 504]);
 
@@ -12,10 +13,12 @@ export function gatewayOrigin(baseUrl: string): string {
   return baseUrl.replace(/\/api\/v1\/?$/, '').replace(/\/$/, '');
 }
 
+// Only proxy/upstream errors trigger failover; 4xx/500 come from the API itself and won't improve elsewhere.
 function isGatewayFailure(status: number): boolean {
   return GATEWAY_FAILURE_STATUSES.has(status);
 }
 
+// Swap the scheme, host, and base path for the candidate gateway while keeping the endpoint path and query.
 function requestTarget(baseUrl: string, request: Request): string {
   const url = new URL(request.url);
 
@@ -42,6 +45,7 @@ async function send(
   request: Request,
   callerSignal: AbortSignal,
 ): Promise<Response> {
+  // Mirror caller cancellation onto a per-attempt AbortController so we can enforce our own timeout.
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (callerSignal.aborted) {
@@ -81,6 +85,7 @@ export function createFailoverFetch(baseUrls: readonly string[]): (input: Reques
       throw new Error('No API gateway is configured.');
     }
 
+    // Only two tries per request -- retrying the whole ring would stall the UI for way too long.
     const attempts = [preferred];
     if (gateways.length > 1) {
       attempts.push((preferred + 1) % gateways.length);

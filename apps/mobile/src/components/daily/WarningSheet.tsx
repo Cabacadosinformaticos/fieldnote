@@ -1,3 +1,5 @@
+// Bottom modal sheet explaining privacy, location, and route-tracking notices for an activity.
+
 import { Ionicons } from '@expo/vector-icons';
 import type { ComponentProps } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -15,6 +17,7 @@ type WarningContent = {
   bodyKey?: DailyTranslationKey;
 };
 
+// Maps each WarningId from the prompt payload to its icon and PT-PT translation keys.
 const warningContent: Record<WarningId, WarningContent> = {
   privacy: {
     icon: 'shield-checkmark-outline',
@@ -43,6 +46,7 @@ type WarningSheetProps = {
   onClose: () => void;
 };
 
+/** Lists active capture notices; locationOn appends the weather-privacy disclosure. */
 export function WarningSheet({ visible, warnings, onClose }: WarningSheetProps) {
   const title =
     warnings.length === 1

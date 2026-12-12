@@ -1,3 +1,5 @@
+// Segmented step bar and position helpers for the multi-screen study join flow.
+
 import { StyleSheet, Text, View } from 'react-native';
 
 import { tj } from '@/i18n/tj';
@@ -46,6 +48,7 @@ type StepProgressProps = {
   label: string;
 };
 
+/** Renders the horizontal progress bars and "Passo X de Y" label at the top of join screens. */
 export function StepProgress({ filled, total = 4, label }: StepProgressProps) {
   return (
     <View style={styles.container}>
