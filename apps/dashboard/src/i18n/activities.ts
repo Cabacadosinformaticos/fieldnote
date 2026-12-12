@@ -1,5 +1,8 @@
+// European Portuguese copy dictionary and interpolator for Activities and Study Settings screens.
+
 import { roles } from './roles'
 
+// Static pt-PT string table; role names come from roles.ts so terminology stays consistent.
 const pt = {
   'common.cancel': 'Cancelar',
   'common.edit': 'Editar',
@@ -62,6 +65,7 @@ const pt = {
   'list.freeNo': 'Não',
   'list.freeCount': '{count} registos livres até agora',
 
+  // Editor copy (activity details, scale/choice builders, mobile preview, effort impact).
   'edit.title': 'Editar atividade {code}',
   'edit.newTitle': 'Nova atividade',
   'edit.subtitle': '{title} · Estudo {study}',
@@ -197,6 +201,7 @@ const pt = {
   'edit.impact.schedule':
     'A alteração aplica-se a partir do plano da próxima noite. O plano de hoje não muda.',
 
+  // Study settings copy (metadata, schedule style/caps, consent versioning, onboarding questions, team, close).
   'settings.title': 'Definições',
   'settings.subtitle': 'Estudo {study}.',
   'settings.subtitleDraft': 'Rascunho: ainda não foram enviados pedidos.',
@@ -400,6 +405,7 @@ const pt = {
   'error.prompt_request_pending':
     'Já existe um pedido imediato pendente para esta atividade num dos participantes escolhidos.',
 
+  // chaves do botão "Enviar agora" e dos motivos vindos do agendador
   'sendNow.button': 'Enviar agora',
   'sendNow.buttonAria': 'Enviar {title} agora',
   'sendNow.dialogTitle': 'Enviar agora · {title}',
@@ -437,6 +443,10 @@ const pt = {
 
 export type ActivitiesKey = keyof typeof pt
 
+/**
+ * Look up a pt-PT UI string for Activities/Settings and substitute `{name}` placeholders.
+ * Keeps unmatched `{tokens}` visible instead of swallowing them silently so typos stand out.
+ */
 export function t(key: ActivitiesKey, values?: Record<string, string | number>): string {
   const template = pt[key]
   if (!values) {

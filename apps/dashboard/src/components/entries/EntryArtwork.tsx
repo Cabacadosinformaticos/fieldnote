@@ -1,3 +1,5 @@
+// Thumbnail and visual-summary artwork rendered inside entry cards and detail fallbacks.
+
 import { useState } from 'react'
 import { t } from '../../i18n/entries'
 import DrawingComposite from './DrawingComposite'
@@ -16,6 +18,7 @@ import { AlertTriangleIcon, EntryTypeIcon, PlayIcon, RefreshIcon } from './Entry
 
 type Palette = ReturnType<typeof paletteFor>
 
+/** Decorative landscape SVG used as a calm placeholder when media is missing or gated behind "Load files". */
 export function ScenicFrame({
   palette,
   className,
@@ -43,8 +46,10 @@ export function ScenicFrame({
   )
 }
 
+// Fake waveform heights; decoding every audio file just for the grid would melt the browser.
 const WAVE_BARS = [10, 22, 14, 30, 38, 20, 44, 28, 16, 34, 42, 24, 12, 30, 20, 36, 14, 26, 18, 10]
 
+/** Static bar-chart waveform badge for audio entries. */
 export function Waveform({ color = '#0E7C66' }: { color?: string }) {
   return (
     <span className="en-wave" aria-hidden="true">
@@ -55,6 +60,7 @@ export function Waveform({ color = '#0E7C66' }: { color?: string }) {
   )
 }
 
+// Five mouth Bezier curves ordered from frowning (0) to beaming (4).
 const FACE_MOUTHS = [
   'M8.5 16.5c1-1.6 2.1-2.3 3.5-2.3s2.5.7 3.5 2.3',
   'M8.5 16c1-.7 2.1-1.1 3.5-1.1s2.5.4 3.5 1.1',
@@ -63,6 +69,7 @@ const FACE_MOUTHS = [
   'M8 14c1.2 2.4 2.6 3.5 4 3.5s2.8-1.1 4-3.5',
 ]
 
+/** Single mood-face glyph used in 3- or 5-point face scales. */
 function Face({ mood, chosen }: { mood: number; chosen: boolean }) {
   return (
     <svg className={`en-face${chosen ? ' is-chosen' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
@@ -81,6 +88,7 @@ function Face({ mood, chosen }: { mood: number; chosen: boolean }) {
   )
 }
 
+/** Renders a scale answer either as mood faces (3/5 points) or filled dots, exposed as a single accessible img. */
 export function ScaleDots({ scale }: { scale: ScaleAnswer }) {
   if (scale.points <= 0) {
     return null
@@ -110,6 +118,7 @@ export function ScaleDots({ scale }: { scale: ScaleAnswer }) {
   )
 }
 
+/** Pick the display string for text or choice entries. */
 function textOf(entry: EntryOut): string {
   if (entry.entry_type === 'choice') {
     return entry.choice ?? ''
@@ -117,7 +126,12 @@ function textOf(entry: EntryOut): string {
   return entry.body ?? ''
 }
 
+/**
+ * Picks the card preview for an entry based on its processing state and type.
+ * Tracks the last broken URL in state so refreshing a signed URL automatically retries rendering.
+ */
 export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; retrying?: boolean }) {
+  // Store the URL string (not a boolean) so a newly refreshed URL isn't stuck marked as failed.
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const status = retrying ? 'processing' : entryStatusOf(entry)
   const scale = scaleAnswer(entry)
@@ -180,6 +194,7 @@ export default function EntryArtwork({ entry, retrying }: { entry: EntryOut; ret
   }
 
   if (entry.entry_type === 'drawing') {
+    // Drawings store the transparent ink layer as PNG and any optional backdrop photo under another mime type.
     const drawing = (entry.media ?? []).find(
       (item) => item.status === 'processed' && item.mime_type === 'image/png',
     )

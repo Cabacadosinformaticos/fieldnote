@@ -1,3 +1,5 @@
+// Two-step modal for enrolling a participant manually and handing them a single-use invite code.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ParticipantsApiError, useAddParticipant, useStudy } from '../../api/participants'
@@ -19,6 +21,11 @@ import QrCode from './QrCode'
 type Step = 'data' | 'invite'
 type PendingDiscard = 'close' | 'another' | null
 
+/**
+ * Step 1 collects optional name/email (held separately from pseudonymized study data);
+ * Step 2 displays the assigned pseudonym, single-use code, QR, and printable sheet,
+ * guarding against closing before the researcher copies or prints the code.
+ */
 export default function AddParticipantModal({ studyId }: { studyId: string }) {
   const navigate = useNavigate()
   const addParticipant = useAddParticipant(studyId)
@@ -28,6 +35,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [copied, setCopied] = useState(false)
+  // Single-use codes can't be retrieved once closed, so nag the researcher if they didn't copy or print it.
   const [codeSaved, setCodeSaved] = useState(false)
   const [pendingDiscard, setPendingDiscard] = useState<PendingDiscard>(null)
   const copyTimerRef = useRef<number | null>(null)
@@ -38,6 +46,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
   const blockedMessage =
     !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
+  /** Cancel any active "Copied" pill timeout so we don't setState after unmount or reset. */
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current)
@@ -45,12 +54,15 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
     }
   }, [])
 
+  // Cleanup timer on unmount; clearCopyTimer is stable ([]).
   useEffect(() => clearCopyTimer, [clearCopyTimer])
 
+  /** Leave the modal route back to the participants list. */
   const closeNow = useCallback(() => {
     navigate(`/estudos/${studyId}/participantes`)
   }, [navigate, studyId])
 
+  /** Clear form and mutation state so another participant can be added in the same modal session. */
   const resetForm = useCallback(() => {
     clearCopyTimer()
     addParticipant.reset()
@@ -62,6 +74,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
     setPendingDiscard(null)
   }, [addParticipant, clearCopyTimer])
 
+  /** Confirm before closing if a fresh single-use invite hasn't been copied or printed yet. */
   const requestClose = useCallback(() => {
     if (step === 'invite' && invite && !codeSaved) {
       setPendingDiscard('close')
@@ -70,6 +83,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
     closeNow()
   }, [closeNow, codeSaved, invite, step])
 
+  /** Same unsaved-code guard as requestClose, but resets to Step 1 instead of leaving the modal. */
   const requestAnother = () => {
     if (step === 'invite' && invite && !codeSaved) {
       setPendingDiscard('another')
@@ -78,6 +92,8 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
     resetForm()
   }
 
+  // Bind Escape globally: dismiss the nested discard prompt first if open, otherwise attempt close.
+  // Deps keep the handler in sync with the nested dialog flag and latest codeSaved state.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -91,6 +107,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [pendingDiscard, requestClose])
 
+  /** Copy the generated invite code and mark it as saved so closing won't prompt. */
   const copy = () => {
     if (!invite || !navigator.clipboard) return
     navigator.clipboard
@@ -107,11 +124,13 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
       .catch(() => setCopied(false))
   }
 
+  /** Open the browser print dialog scoped to InvitePrintSheet and mark the code as saved. */
   const handlePrint = () => {
     if (!invite) return
     printInviteSheet(() => setCodeSaved(true))
   }
 
+  /** Create the participant via API (converting blank optional fields to null) and advance to Step 2. */
   const submit = () => {
     if (!write.writable) return
     addParticipant.mutate(
@@ -332,6 +351,7 @@ export default function AddParticipantModal({ studyId }: { studyId: string }) {
       {pendingDiscard ? (
         <div className="pts-modal-backdrop pts-modal-nested">
           <div
+            // alertdialog + aria-describedby lets screen readers announce both the title and warning copy.
             className="pts-modal pts-confirm"
             role="alertdialog"
             aria-modal="true"

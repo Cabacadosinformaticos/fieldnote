@@ -1,7 +1,14 @@
+// Decorative 52x52 SVG thumbnails shown beside recent-feed rows on the study overview page.
+
 import type { FeedItem } from '../../api/studies'
 import '../../styles/drawing.css'
 
+/**
+ * Renders a small type-matched illustration for a study feed item; marked aria-hidden since
+ * the row text already describes the entry kind.
+ */
 export default function EntryThumb({ item }: { item: FeedItem }) {
+  // Widen to string so drawing thumbnails work even if FeedItem['kind'] lags behind new types.
   const kind: string = item.kind
 
   if (kind === 'drawing') {

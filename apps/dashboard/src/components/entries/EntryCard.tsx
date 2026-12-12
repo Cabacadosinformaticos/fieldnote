@@ -1,3 +1,5 @@
+// Entry list item rendered either as a grid card or a compact table-like row on the Entries page.
+
 import type { KeyboardEvent } from 'react'
 import { entriesErrorMessage, useRetryEntryMedia } from '../../api/entries'
 import { t } from '../../i18n/entries'
@@ -26,6 +28,9 @@ type EntryCardProps = {
   onSelect: () => void
 }
 
+/**
+ * Interactive card/row for a single participant entry, with inline media retry when processing failed.
+ */
 export default function EntryCard({
   entry,
   studyId,
@@ -41,10 +46,12 @@ export default function EntryCard({
   const kind = entryKindMeta[entry.entry_type]
   const status = retrying ? 'processing' : entryStatusOf(entry)
   const failed = status === 'failed'
+  // se demorou mais de 15 min a chegar já conta como atrasado
   const late = !retrying && isLate(entry)
   const activity = entry.activity_title ?? t('activity.unknown')
   const alias = entryAlias(entry)
 
+  // Mirror native button activation for <article role="button">; preventDefault stops Space from scrolling.
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
@@ -72,6 +79,7 @@ export default function EntryCard({
         className="btn btn-sm en-retry"
         disabled={retrying}
         onClick={(event) => {
+          // Don't open/select the card when the user only meant to retry media processing.
           event.stopPropagation()
           retryMedia.mutate(entry.id)
         }}

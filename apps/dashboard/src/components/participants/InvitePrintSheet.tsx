@@ -1,3 +1,5 @@
+// Print-only single-use invite sheet portalled directly into document.body.
+
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { t } from '../../i18n/participants'
@@ -5,6 +7,10 @@ import { LogoMark } from '../icons'
 import { formatDate } from './format'
 import QrCode from './QrCode'
 
+/**
+ * Renders the printable participant invite card outside #root so @media print can hide the
+ * dashboard shell while printing only this sheet. Marked aria-hidden since it's invisible on screen.
+ */
 export default function InvitePrintSheet({
   alias,
   code,
@@ -16,12 +22,14 @@ export default function InvitePrintSheet({
   expiresAt: string
   studyTitle?: string | null
 }) {
+  // Safety net: clear the print-mode body class on unmount if navigation interrupts printing ([] deps).
   useEffect(() => {
     return () => {
       document.body.classList.remove('pts-printing-invite')
     }
   }, [])
 
+  // Portal straight to body so print CSS can hide the entire app shell cleanly.
   return createPortal(
     <article className="pts-invite-print-sheet" aria-hidden="true">
       <header className="pts-print-head">

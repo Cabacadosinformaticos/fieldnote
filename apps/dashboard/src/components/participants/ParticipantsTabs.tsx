@@ -1,6 +1,12 @@
+// Sub-navigation tabs for the Participants section (List, Study Codes, Recruit from Pool).
+
 import { Link, useLocation } from 'react-router-dom'
 import { t } from '../../i18n/participants'
 
+/**
+ * Route-aware tab bar highlighting the active subpage via aria-current="page" and showing
+ * a counter badge on the Study Codes tab when self-enrolled participants await approval.
+ */
 export default function ParticipantsTabs({
   studyId,
   waitingCount = 0,

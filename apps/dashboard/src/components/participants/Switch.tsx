@@ -1,3 +1,9 @@
+// Accessible toggle button implementing the WAI-ARIA switch pattern.
+
+/**
+ * Boolean toggle rendered as <button role="switch"> with aria-checked and an explicit aria-label,
+ * keeping the sliding knob span hidden from screen readers.
+ */
 export default function Switch({
   checked,
   onChange,

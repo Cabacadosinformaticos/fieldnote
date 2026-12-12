@@ -1,3 +1,5 @@
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import {
   useCallback,
   useEffect,
@@ -6,8 +8,14 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import { createPortal } from 'react-dom'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import { Link } from 'react-router-dom'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import {
   adherenceTone,
   entryRouteKey,
@@ -19,7 +27,11 @@ import {
   type DayStat,
   type ParticipantOut,
 } from '../../api/participants'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import { errorKey, t } from '../../i18n/participants'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import {
   availabilityGroups,
   formatDate,
@@ -27,6 +39,8 @@ import {
   rowActions,
   type RowActionKind,
 } from './format'
+// Main participants table with rolling adherence columns, horizontal scroll shadows, and row action menus.
+
 import {
   CheckIcon,
   EllipsisIcon,
@@ -52,11 +66,13 @@ const MENU_WIDTH = 300
 const VIEWPORT_MARGIN = 12
 const MENU_GAP = 6
 
+/** Map a day's answered/sent prompt ratio to its CSS tone class. */
 function rowTone(stats: DayStat | null): string {
   if (!stats || stats.sent === 0) return 'is-dash'
   return `is-${adherenceTone(stats.answered, stats.sent)}`
 }
 
+// dia 1 é a data de início do estudo, não dia 0
 function dayNumber(date: string, studyStart: string | null): number | null {
   if (!date || !studyStart) {
     return null
@@ -67,6 +83,7 @@ function dayNumber(date: string, studyStart: string | null): number | null {
   return diff + 1
 }
 
+/** Extract YYYY-MM-DD in the study timezone for same-day comparison. */
 function dateInZone(value: string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -76,6 +93,7 @@ function dateInZone(value: string, timeZone: string): string {
   }).format(new Date(value))
 }
 
+/** Format HH:MM (24h) in the study timezone for today's "last entry" label. */
 function timeInZone(value: string, timeZone: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     timeZone,
@@ -85,6 +103,7 @@ function timeInZone(value: string, timeZone: string): string {
   }).format(new Date(value))
 }
 
+/** Full weekday + weekend availability string used as the cell tooltip. */
 function availabilityText(item: ParticipantOut): string {
   const summary = item.availability_summary
   if (!summary) {
@@ -106,6 +125,7 @@ function availabilityText(item: ParticipantOut): string {
   return parts.length > 0 ? parts.join(' · ') : t('table.dash')
 }
 
+/** Deduplicated time ranges for the compact table cell (full detail stays in the title tooltip). */
 function compactAvailabilityText(item: ParticipantOut): string {
   const summary = item.availability_summary
   if (!summary) {
@@ -126,6 +146,7 @@ function compactAvailabilityText(item: ParticipantOut): string {
   return ranges.length > 0 ? ranges.join(', ') : t('table.dash')
 }
 
+/** Render today's last entry as "Today HH:MM" and older ones with full date/time. */
 function lastEntryText(value: string | null | undefined, today: string, timeZone: string): string {
   if (!value) {
     return t('table.dash')
@@ -136,6 +157,7 @@ function lastEntryText(value: string | null | undefined, today: string, timeZone
   return formatDateTime(value)
 }
 
+/** Filter status-allowed row actions down to what the current user's role permits. */
 function visibleRowActions(
   item: ParticipantOut,
   {
@@ -154,6 +176,10 @@ function visibleRowActions(
   })
 }
 
+/**
+ * Renders the participants roster, rolling day adherence ratios, and a portalized row-action menu
+ * with full WAI-ARIA keyboard navigation and viewport collision flipping.
+ */
 export default function ParticipantsTable({
   studyId,
   studyTitle,
@@ -187,6 +213,7 @@ export default function ParticipantsTable({
   const issueError =
     issueCode.error instanceof ParticipantsApiError ? issueCode.error.code : null
 
+  /** Close the row menu and optionally return focus to its trigger button after portal unmount. */
   const closeMenu = useCallback(
     (restoreFocus = false) => {
       const triggerId = menu?.id
@@ -200,6 +227,7 @@ export default function ParticipantsTable({
     [menu?.id],
   )
 
+  /** Open the row menu below the trigger button with an initial viewport-clamped X coordinate. */
   const openMenuFor = useCallback((id: string, button: HTMLButtonElement) => {
     const rect = button.getBoundingClientRect()
     const left = Math.max(
@@ -237,6 +265,7 @@ export default function ParticipantsTable({
     }
   }, [menu])
 
+  // Move focus to the first enabled menu item once the portal mounts for openMenuId.
   const openMenuId = menu?.id ?? null
   useEffect(() => {
     if (!openMenuId) return
@@ -244,6 +273,7 @@ export default function ParticipantsTable({
     first?.focus()
   }, [openMenuId])
 
+  // Close the floating menu on viewport resize/scroll (capture phase catches inner scrollables) or Escape.
   useEffect(() => {
     if (!menu) return
     const closeOnViewportChange = () => closeMenu(false)
@@ -263,6 +293,7 @@ export default function ParticipantsTable({
     }
   }, [closeMenu, menu])
 
+  // Track horizontal overflow edges so CSS can show left/right scroll shadows as columns or rows change.
   useEffect(() => {
     const el = cardRef.current
     if (!el) return
@@ -283,6 +314,7 @@ export default function ParticipantsTable({
     }
   }, [rows.length, dayColumns.length])
 
+  /** WAI-ARIA menu keyboard handler: ArrowUp/Down wrap, Home/End jump, Tab dismisses, Space clicks links. */
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(
       event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'),
@@ -306,6 +338,7 @@ export default function ParticipantsTable({
     } else if (event.key === 'Tab') {
       closeMenu(false)
     } else if (event.key === ' ' && active && active.tagName === 'A') {
+      // Links only fire on Enter natively, so fake Space activation for menuitem consistency.
       event.preventDefault()
       active.click()
     }
@@ -453,6 +486,7 @@ export default function ParticipantsTable({
                           openMenuFor(item.id, event.currentTarget)
                         }}
                         onKeyDown={(event) => {
+                          // Allow ArrowDown/ArrowUp on the trigger button to open the menu directly.
                           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                             event.preventDefault()
                             openMenuFor(item.id, event.currentTarget)

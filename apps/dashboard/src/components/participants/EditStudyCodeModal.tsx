@@ -1,3 +1,5 @@
+// Modal for editing an existing reusable study enrollment code's limits and flags.
+
 import { useEffect, useState } from 'react'
 import {
   ParticipantsApiError,
@@ -8,6 +10,10 @@ import { errorKey, t } from '../../i18n/participants'
 import { CloseIcon } from './icons'
 import Switch from './Switch'
 
+/**
+ * Edits label, expiry date, total/hourly caps, and approval/account toggles for a study code.
+ * Expects the caller to pass a fresh `code` or unmount when closed since state initializes from props.
+ */
 export default function EditStudyCodeModal({
   studyId,
   code,
@@ -19,6 +25,7 @@ export default function EditStudyCodeModal({
 }) {
   const update = useUpdateStudyCode(studyId)
   const [name, setName] = useState(code.name)
+  // o input date só quer YYYY-MM-DD, por isso cortamos o timestamp
   const [end, setEnd] = useState(code.expires_at.slice(0, 10))
   const [limitOn, setLimitOn] = useState(code.max_uses !== null)
   const [limit, setLimit] = useState(String(code.max_uses ?? 10))
@@ -27,6 +34,7 @@ export default function EditStudyCodeModal({
   const [approvalOn, setApprovalOn] = useState(code.requires_approval)
   const [accountOn, setAccountOn] = useState(code.requires_account)
 
+  // Close on Escape; depends on onClose so we don't invoke a stale callback.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
@@ -35,6 +43,7 @@ export default function EditStudyCodeModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  /** Persist edited code settings, converting disabled numeric caps back to null. */
   const submit = () => {
     update.mutate(
       {
@@ -133,6 +142,7 @@ export default function EditStudyCodeModal({
                 <span className="pts-label">{t('newCode.approval')}</span>
                 <span className="pts-help">{t('newCode.approvalHelp')}</span>
                 {!approvalOn ? (
+                  // Warn immediately via role="alert" when turning off researcher approval.
                   <span className="pts-help is-warning" role="alert">
                     {limitOn
                       ? t('newCode.approvalOffWarning')

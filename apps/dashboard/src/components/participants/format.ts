@@ -1,3 +1,5 @@
+// Formatting, permission/action matrices, and recruitment pool option tables for Participants.
+
 import type { ParticipantOut, ParticipantStatus, PoolCriteria } from '../../api/participants'
 import { addDays } from '../../api/studies'
 import { t } from '../../i18n/participants'
@@ -10,18 +12,22 @@ const dateTimeFormat = new Intl.DateTimeFormat('pt-PT', {
   minute: '2-digit',
 })
 
+/** Format an ISO date or timestamp as "DD/MM", tackling bare dates at noon to dodge UTC-midnight shifts. */
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '–'
+  // Tack on noon so a bare YYYY-MM-DD isn't parsed as UTC midnight and pulled back a day.
   const date = new Date(value.length === 10 ? `${value}T12:00:00` : value)
   return Number.isNaN(date.getTime()) ? '–' : dateFormat.format(date)
 }
 
+/** Format an ISO timestamp as "DD/MM HH:MM" in pt-PT locale. */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '–'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '–' : dateTimeFormat.format(date)
 }
 
+/** Deduplicated "HH:MM–HH:MM" time-window strings from a participant's availability summary. */
 export function availabilityRanges(
   summary: ParticipantOut['availability_summary'],
 ): string[] {
@@ -66,10 +72,12 @@ export function availabilityGroups(summary: ParticipantOut['availability_summary
   return { anyTime: false, weekdays, weekend }
 }
 
+/** Tiny singular/plural selector for pt-PT count badges. */
 export function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many
 }
 
+/** Derive a capitalized fallback display name from the local part of an email address. */
 export function emailDisplayName(email: string): string {
   const localPart = email.split('@')[0] ?? email
   const words = localPart.split(/[._-]+/).filter(Boolean)
@@ -81,6 +89,7 @@ export function emailDisplayName(email: string): string {
     .join(' ')
 }
 
+/** Up to two uppercase initials derived from an email's display name, defaulting to "?". */
 export function emailInitials(email: string): string {
   const words = emailDisplayName(email).split(' ').filter(Boolean)
   return (
@@ -93,6 +102,7 @@ export function emailInitials(email: string): string {
 }
 
 // Prefer the member's real name (keeps accents like "Inês Marques") over the email prefix.
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // memberDisplayName({ name: 'Inês Marques', email: 'ines.marques@example.org' }) -> 'Inês Marques'
 // memberDisplayName({ name: '   ', email: 'ines.marques@example.org' }) -> 'Ines Marques'
@@ -109,6 +119,7 @@ export type RowActionKind =
   | 'review_approval'
 
 // Allowed row menu actions per participant status; callers still filter by role permissions.
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // rowActions('active') -> ['new_invite', 'withdraw', 'see_identity', 'request_erasure']
 // rowActions('withdrawn') -> ['new_invite', 'request_erasure']
@@ -139,6 +150,7 @@ export interface StudyCodeActions {
 }
 
 // Allowed actions for a reusable study code given its server state ('active', 'off', 'limit_reached', 'ended').
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // studyCodeActions('active') -> { toggle: true, edit: true, regenerate: true, poster: true }
 // studyCodeActions('off') -> { toggle: true, edit: true, regenerate: true, poster: true }
@@ -152,6 +164,7 @@ export function studyCodeActions(state: string): StudyCodeActions {
 }
 
 // Default code end date: min(today + 14, study ends_on), never before today so the API does not reject it.
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // defaultCodeEndDate('2026-12-09', '2026-12-18') -> '2026-12-18'
 // defaultCodeEndDate('2026-12-09', '2027-01-20') -> '2026-12-23'
@@ -170,6 +183,7 @@ export function defaultCodeEndDate(
 }
 
 // Join items in European Portuguese prose (no Oxford comma).
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // joinPtList([]) -> ''
 // joinPtList(['fotos']) -> 'fotos'
@@ -201,6 +215,7 @@ type Gender = NonNullable<PoolCriteria['gender']>
 type Transport = NonNullable<PoolCriteria['usual_transport']>
 type Language = NonNullable<PoolCriteria['language']>
 
+// Select options for recruitment pool filters (labels kept in pt-PT to match the portal UI).
 export const occupationOptions: { id: Occupation; label: string }[] = [
   { id: 'student', label: 'Estudante' },
   { id: 'employee', label: 'Trabalhador por conta de outrem' },
@@ -242,6 +257,7 @@ export const languageOptions: { value: '' | Language; label: string }[] = [
   { value: 'en', label: 'Inglês' },
 ]
 
+/** Look up the pt-PT display label for a stored pool criterion value, falling back to the raw key. */
 function labelFor<T extends string>(
   value: T | null | undefined,
   options: readonly { value?: string; id?: string; label: string }[],
@@ -253,6 +269,7 @@ function labelFor<T extends string>(
   return match ? match.label : value
 }
 
+// Convert structured PoolCriteria filters into human-readable pt-PT summary lines for confirmation dialogs.
 // Examples:
 // - {} -> []
 // - { concelho: 'Lisboa', occupation: 'student' } -> ['Concelho: Lisboa', 'Situação: Estudante']

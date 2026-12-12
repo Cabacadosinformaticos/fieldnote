@@ -1,7 +1,10 @@
+// SVG icons used across study overview, settings, and start/close workflows.
+
 import type { SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
+// Purely decorative icons; screen readers read the button or status text beside them.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -12,6 +15,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+/** Plus sign for new study / add actions. */
 export function PlusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -20,6 +24,7 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+/** Document icon for study protocol/consent previews. */
 export function FileTextIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -29,6 +34,7 @@ export function FileTextIcon(props: IconProps) {
   )
 }
 
+/** Square stop icon for closing an active study. */
 export function StopIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -37,6 +43,7 @@ export function StopIcon(props: IconProps) {
   )
 }
 
+/** Warning triangle for overdue studies and destructive alerts. */
 export function AlertTriangleIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -46,6 +53,7 @@ export function AlertTriangleIcon(props: IconProps) {
   )
 }
 
+/** Group icon for enrolled participant counters. */
 export function UsersIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -56,6 +64,7 @@ export function UsersIcon(props: IconProps) {
   )
 }
 
+/** Calendar-with-X icon for expired/overdue study periods. */
 export function CalendarAlertIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -66,6 +75,7 @@ export function CalendarAlertIcon(props: IconProps) {
   )
 }
 
+/** Single-person icon for investigator / researcher rows. */
 export function UserIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -75,6 +85,7 @@ export function UserIcon(props: IconProps) {
   )
 }
 
+/** Envelope icon for pending team/participant invites. */
 export function MailIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -84,6 +95,7 @@ export function MailIcon(props: IconProps) {
   )
 }
 
+/** Slash-circle icon for blocked or disabled actions. */
 export function BanIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -93,6 +105,7 @@ export function BanIcon(props: IconProps) {
   )
 }
 
+/** Left chevron for study subpage back links. */
 export function ChevronLeftIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -101,6 +114,7 @@ export function ChevronLeftIcon(props: IconProps) {
   )
 }
 
+/** Calendar icon for study date ranges. */
 export function CalendarIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -110,6 +124,7 @@ export function CalendarIcon(props: IconProps) {
   )
 }
 
+/** Down chevron for expandable study sections. */
 export function ChevronDownIcon(props: IconProps) {
   return (
     <svg width={16} height={16} {...stroke} {...props}>
@@ -118,6 +133,7 @@ export function ChevronDownIcon(props: IconProps) {
   )
 }
 
+/** Upload-arrow icon for importing/exporting study configs. */
 export function UploadIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -126,6 +142,7 @@ export function UploadIcon(props: IconProps) {
   )
 }
 
+/** Pencil icon for editing study details. */
 export function PencilIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -134,6 +151,7 @@ export function PencilIcon(props: IconProps) {
   )
 }
 
+/** Lightbulb icon for study setup tips. */
 export function LightbulbIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -142,6 +160,7 @@ export function LightbulbIcon(props: IconProps) {
   )
 }
 
+/** Info circle for read-only and schedule notes. */
 export function InfoIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>

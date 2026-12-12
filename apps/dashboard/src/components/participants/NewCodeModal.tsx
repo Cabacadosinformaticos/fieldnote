@@ -1,3 +1,5 @@
+// Route modal for creating a new reusable self-enrollment study code.
+
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ParticipantsApiError, useCreateStudyCode, useStudy } from '../../api/participants'
@@ -8,6 +10,10 @@ import { defaultCodeEndDate } from './format'
 import { AlertTriangleIcon, CloseIcon } from './icons'
 import Switch from './Switch'
 
+/**
+ * Creates a named study code with optional total/hourly caps, approval gate, and account requirement.
+ * Defaults end_date to min(today + 14, study ends_on) until the user picks a custom date.
+ */
 export default function NewCodeModal({ studyId }: { studyId: string }) {
   const navigate = useNavigate()
   const createCode = useCreateStudyCode(studyId)
@@ -27,10 +33,12 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
   const blockedMessage =
     !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
+  /** Navigate back to the study codes tab when dismissed or after creation. */
   const close = useCallback(() => {
     navigate(`/estudos/${studyId}/participantes/codigos`)
   }, [navigate, studyId])
 
+  // Dismiss on Escape; re-subscribes only if close identity changes (studyId).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close()
@@ -39,6 +47,7 @@ export default function NewCodeModal({ studyId }: { studyId: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [close])
 
+  /** Submit the new study code if the user has write permission in this study. */
   const submit = () => {
     if (!write.writable) return
     createCode.mutate(

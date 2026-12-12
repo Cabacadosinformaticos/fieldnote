@@ -1,3 +1,5 @@
+// Lightweight dropdown filter built on native <details>/<summary> for the entries toolbar.
+
 import { useRef } from 'react'
 import { CheckIcon } from '../icons'
 import { ChevronDownIcon } from './EntryIcons'
@@ -14,10 +16,15 @@ type FilterMenuProps = {
   onChange: (value: string) => void
 }
 
+/**
+ * Filter dropdown that keeps toggle behaviour native via <details> while exposing options
+ * as an accessible listbox and closing automatically once a value is picked.
+ */
 export default function FilterMenu({ label, value, options, onChange }: FilterMenuProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const selected = options.find((option) => option.value === value)
 
+  // Close the native <details> disclosure manually after firing onChange.
   function pick(next: string) {
     onChange(next)
     detailsRef.current?.removeAttribute('open')

@@ -1,3 +1,5 @@
+// Side inspector panel for a selected entry: full-res media, prompt timeline, GPS/route, and tags.
+
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { t } from '../../i18n/entries'
 import { CheckIcon } from '../icons'
@@ -49,6 +51,11 @@ type EntryDetailPanelProps = {
   onRemoveTag: (tagId: string) => void
 }
 
+/**
+ * Detailed entry inspector rendered beside the entries list.
+ * Defers sensitive/heavy fields (full media, coordinates, route) until detailLoaded is true,
+ * and proactively refreshes expiring signed media URLs before they 403.
+ */
 export default function EntryDetailPanel({
   entry,
   tags,
@@ -77,6 +84,7 @@ export default function EntryDetailPanel({
   const status = entryStatusOf(entry)
   const statusMeta = entryStatusMeta[status]
   const scale = scaleAnswer(entry)
+  // nos desenhos o PNG são os traços e a foto de fundo vem noutro ficheiro
   const drawingMedia =
     entry.entry_type === 'drawing'
       ? entry.media?.find((item) => item.mime_type === 'image/png')
@@ -85,6 +93,7 @@ export default function EntryDetailPanel({
     entry.entry_type === 'drawing'
       ? entry.media?.find((item) => item.mime_type !== 'image/png')
       : undefined
+  // Sometimes entries carry extra attachments, so match the mime prefix first before falling back to [0].
   const mediaPrefix =
     entry.entry_type === 'photo'
       ? 'image/'
@@ -109,6 +118,8 @@ export default function EntryDetailPanel({
     media?.url_expires_at ??
     null
 
+  // Schedule a silent detail refetch 60 s before the signed media URL expires;
+  // re-runs whenever detailLoaded flips or the server gives us a fresh url_expires_at.
   useEffect(() => {
     if (!detailLoaded || !mediaExpiresAt || !onRefreshDetail) {
       return
@@ -118,6 +129,7 @@ export default function EntryDetailPanel({
       return
     }
     const delay = Math.max(0, expiresMs - 60_000 - Date.now())
+    // If the server hands back an already-expired URL, don't DDOS ourselves in a 0ms loop.
     if (delay === 0 && lastRefreshedExpiryRef.current === mediaExpiresAt) {
       return
     }
@@ -128,6 +140,7 @@ export default function EntryDetailPanel({
     return () => clearTimeout(timer)
   }, [detailLoaded, mediaExpiresAt, onRefreshDetail])
 
+  // On the first load error for a given URL, ask for a fresh signed URL; only mark broken on a second failure.
   function handleMediaError(url: string) {
     if (onRefreshDetail && retriedUrlRef.current !== url) {
       retriedUrlRef.current = url
@@ -137,6 +150,7 @@ export default function EntryDetailPanel({
     setBrokenUrl(url)
   }
 
+  /** Copy GPS coordinates formatted to 6 decimal places (~11 cm precision) to clipboard. */
   async function copyCoordinates(lat: number, lon: number) {
     const text = `${lat.toFixed(6)}, ${lon.toFixed(6)}`
     setCopyCoordsFailed(false)
@@ -149,6 +163,7 @@ export default function EntryDetailPanel({
     }
   }
 
+  /** Toggle the hidden/custom play button in sync with the native <audio> element. */
   function toggleAudio() {
     const audio = audioRef.current
     if (!audio) {
@@ -161,6 +176,7 @@ export default function EntryDetailPanel({
     }
   }
 
+  /** Ask the browser for fullscreen video playback when supported. */
   async function openVideoFullscreen() {
     const video = videoRef.current
     if (!video) {
@@ -173,6 +189,7 @@ export default function EntryDetailPanel({
     }
   }
 
+  /** Add a trimmed tag when the user presses Enter in the quick-tag input. */
   function submitTag(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== 'Enter') {
       return
@@ -186,6 +203,7 @@ export default function EntryDetailPanel({
     setNewTag('')
   }
 
+  /** Pick the right media/content preview for the entry's status, type, and audit load state. */
   function renderMedia() {
     if (status === 'processing') {
       return (
@@ -406,6 +424,7 @@ export default function EntryDetailPanel({
 
   const latitude = entry.latitude
   const longitude = entry.longitude
+  // Build the prompt lifecycle summary (sent -> opened -> answered + response latency).
   const promptParts = (() => {
     if (isFree(entry)) {
       return []
@@ -424,7 +443,8 @@ export default function EntryDetailPanel({
     parts.push(
       t('detail.requestAnsweredAt', { time: zonedParts(entry.recorded_at, timeZone).time }),
     )
-    const durationStart = entry.prompt_opened_at ?? entry.prompt_shown_at ?? entry.prompt_sent_at
+      // Pick the earliest known prompt timestamp as the start of the participant's response latency.
+      const durationStart = entry.prompt_opened_at ?? entry.prompt_shown_at ?? entry.prompt_sent_at
     if (durationStart) {
       parts.push(formatPromptDuration(durationStart, entry.recorded_at))
     }

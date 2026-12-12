@@ -1,8 +1,15 @@
+// Crisp SVG QR code renderer built from the `qrcode` library's bit matrix.
+
 import { useMemo } from 'react'
 import QRCode from 'qrcode'
 
+// QR spec requires a 4-module white margin around the matrix so cameras can isolate finder patterns.
 const QUIET_ZONE = 4
 
+/**
+ * Generates an inline SVG QR code with crisp edges and accessible img semantics.
+ * Memoizes the matrix on `value` so parent re-renders don't recompute Reed-Solomon blocks.
+ */
 export default function QrCode({
   value,
   className,
@@ -34,6 +41,7 @@ export default function QrCode({
       className={className ? `participants-qr ${className}` : 'participants-qr'}
       viewBox={`0 0 ${extent} ${extent}`}
       role="img"
+      // crispEdges stops browsers from anti-aliasing adjacent black squares into fuzzy grey hairlines.
       aria-label={label ?? value}
       shapeRendering="crispEdges"
     >

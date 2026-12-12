@@ -1,3 +1,5 @@
+// Self-contained SVG route preview for GPS trails recorded alongside an entry (no external map tiles).
+
 import type { EntryOut } from '../../api/entries'
 import { t } from '../../i18n/entries'
 import '../../styles/route.css'
@@ -12,8 +14,10 @@ type ProjectedPoint = {
 const WIDTH = 360
 const HEIGHT = 210
 const PADDING = 26
+// Mean Earth radius in metres for haversine distance and scale-bar estimation.
 const EARTH_RADIUS_M = 6_371_000
 
+/** Great-circle distance in metres between two WGS84 points. */
 function haversine(left: RoutePoint, right: RoutePoint): number {
   const toRadians = (degrees: number) => (degrees * Math.PI) / 180
   const latitudeDelta = toRadians(right.lat - left.lat)
@@ -26,6 +30,7 @@ function haversine(left: RoutePoint, right: RoutePoint): number {
   return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+/** Sum segment lengths along the ordered GPS breadcrumbs. */
 function distanceOf(points: RoutePoint[]): number {
   return points.slice(1).reduce((total, point, index) => {
     const previous = points[index]
@@ -33,6 +38,7 @@ function distanceOf(points: RoutePoint[]): number {
   }, 0)
 }
 
+/** Format route length as rounded metres under 1 km, or 1-decimal km above. */
 function formatDistance(metres: number): string {
   if (metres < 1000) {
     return t('detail.route.metres', { metres: Math.round(metres) })
@@ -44,6 +50,7 @@ function formatDistance(metres: number): string {
   })
 }
 
+/** Elapsed time between the first and last recorded route point. */
 function formatDuration(points: RoutePoint[]): string {
   const first = points[0]
   const last = points[points.length - 1]
@@ -56,6 +63,7 @@ function formatDuration(points: RoutePoint[]): string {
     : t('detail.route.durationMinutes', { minutes })
 }
 
+/** Format a point timestamp in short pt-PT date/time form. */
 function formatTime(value: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     dateStyle: 'short',
@@ -63,6 +71,7 @@ function formatTime(value: string): string {
   }).format(new Date(value))
 }
 
+/** Snap a raw distance down to a clean 1/2/5 * 10^n step for the map scale bar. */
 function niceDistance(maximum: number): number {
   if (!Number.isFinite(maximum) || maximum <= 0) {
     return 1
@@ -77,10 +86,14 @@ function niceDistance(maximum: number): number {
   return power
 }
 
+/**
+ * Project lat/lon breadcrumbs onto the 360x210 SVG canvas and compute metres-per-pixel for the scale bar.
+ */
 function project(points: RoutePoint[]): {
   projected: ProjectedPoint[]
   metresPerPixel: number
 } {
+  // Flat-earth equirectangular projection is plenty accurate for a city walk, Mercator would be overkill here.
   const meanLatitude = points.reduce((sum, point) => sum + point.lat, 0) / points.length
   const longitudeFactor = Math.cos((meanLatitude * Math.PI) / 180)
   const raw = points.map((point) => ({
@@ -91,6 +104,7 @@ function project(points: RoutePoint[]): {
   const maxX = Math.max(...raw.map((point) => point.x))
   const minY = Math.min(...raw.map((point) => point.y))
   const maxY = Math.max(...raw.map((point) => point.y))
+  // Clamp minimum span to 0.01 deg so stationary routes don't blow up to infinite scale.
   const spanX = Math.max(maxX - minX, 0.01)
   const spanY = Math.max(maxY - minY, 0.01)
   const scale = Math.min(
@@ -107,6 +121,7 @@ function project(points: RoutePoint[]): {
   }
 }
 
+/** Format one breadcrumb row for the accessible point-by-point <details> list. */
 function pointLabel(point: RoutePoint): string {
   const accuracy =
     point.acc === null
@@ -120,6 +135,10 @@ function pointLabel(point: RoutePoint): string {
   })
 }
 
+/**
+ * Draws the participant's GPS trail as an SVG polyline (circle = start, square = end) with
+ * an accessible summary, scale bar, and collapsible coordinate list.
+ */
 export default function RouteMap({ points }: { points: RoutePoint[] }) {
   if (points.length === 0) {
     return null
@@ -150,6 +169,7 @@ export default function RouteMap({ points }: { points: RoutePoint[] }) {
     start: startTime,
     end: endTime,
   })
+  // Target roughly a quarter of the SVG width for the scale bar, then snap to a nice round distance.
   const scalePixels = niceDistance((WIDTH / 4) * metresPerPixel) / metresPerPixel
   const scaleLabel = formatDistance(scalePixels * metresPerPixel)
 
@@ -159,6 +179,7 @@ export default function RouteMap({ points }: { points: RoutePoint[] }) {
       <svg
         className="rt-svg"
         role="img"
+        // Expose the full route summary to screen readers while hiding the decorative scale bar below.
         aria-label={summary}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="xMidYMid meet"

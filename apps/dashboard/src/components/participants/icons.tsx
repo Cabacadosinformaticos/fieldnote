@@ -1,7 +1,10 @@
+// SVG icon set for participant tables, invite modals, adherence matrix, and code cards.
+
 import type { SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
+// Decorative stroke defaults; aria-hidden keeps icons silent inside labelled buttons/cells.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -12,6 +15,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+/** Plus sign for add/create buttons. */
 export function PlusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2.1} {...props}>
@@ -20,6 +24,7 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+/** Back arrow for participant subpage navigation. */
 export function ArrowLeftIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -28,6 +33,7 @@ export function ArrowLeftIcon(props: IconProps) {
   )
 }
 
+/** Magnifying glass for participant search input. */
 export function SearchIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -37,6 +43,7 @@ export function SearchIcon(props: IconProps) {
   )
 }
 
+/** Three-dot trigger icon for row action menus. */
 export function EllipsisIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2.2} {...props}>
@@ -47,6 +54,7 @@ export function EllipsisIcon(props: IconProps) {
   )
 }
 
+/** Clock icon for pending prompts in the adherence matrix. */
 export function ClockIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -56,6 +64,7 @@ export function ClockIcon(props: IconProps) {
   )
 }
 
+/** Warning triangle for irreversible code/discard notices. */
 export function AlertTriangleIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -65,6 +74,7 @@ export function AlertTriangleIcon(props: IconProps) {
   )
 }
 
+/** Info circle for inline help callouts. */
 export function InfoIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -74,6 +84,7 @@ export function InfoIcon(props: IconProps) {
   )
 }
 
+/** X icon for modal close buttons and expired matrix cells. */
 export function CloseIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -82,6 +93,7 @@ export function CloseIcon(props: IconProps) {
   )
 }
 
+/** Add-user icon for manual participant enrollment. */
 export function UserPlusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -92,6 +104,7 @@ export function UserPlusIcon(props: IconProps) {
   )
 }
 
+/** Group icon for participant pool / counts. */
 export function UsersIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -102,6 +115,7 @@ export function UsersIcon(props: IconProps) {
   )
 }
 
+/** Remove-user icon for participant withdrawal action. */
 export function UserMinusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -112,6 +126,7 @@ export function UserMinusIcon(props: IconProps) {
   )
 }
 
+/** Padlock icon for identity-vault / privacy notices. */
 export function LockIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -121,6 +136,7 @@ export function LockIcon(props: IconProps) {
   )
 }
 
+/** Bin icon for GDPR erasure requests. */
 export function TrashIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -129,6 +145,7 @@ export function TrashIcon(props: IconProps) {
   )
 }
 
+/** Ticket icon for issuing a personal invite code. */
 export function TicketIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -138,6 +155,7 @@ export function TicketIcon(props: IconProps) {
   )
 }
 
+/** Printer icon for invite sheets and recruitment posters. */
 export function PrinterIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -147,6 +165,7 @@ export function PrinterIcon(props: IconProps) {
   )
 }
 
+/** Overlapping sheets icon for copy-code buttons. */
 export function CopyIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -156,6 +175,7 @@ export function CopyIcon(props: IconProps) {
   )
 }
 
+/** Calendar icon for study/code expiry dates. */
 export function CalendarIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -165,6 +185,7 @@ export function CalendarIcon(props: IconProps) {
   )
 }
 
+/** Shield-with-check icon for study code / privacy notes. */
 export function ShieldCheckIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -174,6 +195,7 @@ export function ShieldCheckIcon(props: IconProps) {
   )
 }
 
+/** Down chevron for filter/select controls. */
 export function ChevronDownIcon(props: IconProps) {
   return (
     <svg width={16} height={16} {...stroke} strokeWidth={2} {...props}>
@@ -182,6 +204,7 @@ export function ChevronDownIcon(props: IconProps) {
   )
 }
 
+/** Checkmark for answered cells and copied confirmation. */
 export function CheckIcon(props: IconProps) {
   return (
     <svg width={16} height={16} {...stroke} strokeWidth={2.4} {...props}>
@@ -190,6 +213,7 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
+/** Horizontal dash for "not sent" matrix cells. */
 export function DashIcon(props: IconProps) {
   return (
     <svg width={16} height={16} {...stroke} strokeWidth={2.4} {...props}>

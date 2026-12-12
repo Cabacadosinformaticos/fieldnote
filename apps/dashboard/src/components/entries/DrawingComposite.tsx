@@ -1,3 +1,5 @@
+// Renders a participant drawing (transparent PNG strokes) optionally layered on top of a background photo.
+
 import { t } from '../../i18n/drawing'
 import '../../styles/drawing.css'
 
@@ -9,6 +11,10 @@ type DrawingCompositeProps = {
   onImageError?: (url: string) => void
 }
 
+/**
+ * Composite view for drawing entries: mounts the background photo first (if any) and overlays
+ * the PNG stroke layer on top via CSS positioning, forwarding load failures to refresh signed URLs.
+ */
 export default function DrawingComposite({
   drawingUrl,
   photoUrl,
@@ -22,6 +28,7 @@ export default function DrawingComposite({
         <img
           className="dw-photo"
           src={photoUrl}
+          // Screen-reader description differentiates photo-backed vs blank-canvas drawings.
           alt={t('photoAlt', { alias })}
           onError={() => onImageError?.(photoUrl)}
         />

@@ -1,3 +1,5 @@
+// Confirmation dialog shown before dispatching recruitment pool invitation emails.
+
 import { useEffect, useRef } from 'react'
 import '../../styles/activities.css'
 import type { PoolCriteria } from '../../api/participants'
@@ -5,6 +7,10 @@ import { errorKey, t } from '../../i18n/participants'
 import Modal from '../activities/Modal'
 import { describePoolCriteria } from './format'
 
+/**
+ * Summarizes the matching participant count and active pool criteria before triggering bulk invites,
+ * locking focus on Cancel on mount and restoring previous focus if still in the DOM on close.
+ */
 export default function SendInvitationsDialog({
   count,
   criteria,
@@ -23,6 +29,7 @@ export default function SendInvitationsDialog({
   const cancelRef = useRef<HTMLButtonElement>(null)
   const criteriaLines = describePoolCriteria(criteria)
 
+  // Mount-only ([]): focus Cancel on open and restore prior focus on unmount if still connected.
   useEffect(() => {
     const previousFocus =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -34,6 +41,7 @@ export default function SendInvitationsDialog({
     }
   }, [])
 
+  /** Prevent dismissing the dialog while the invitation batch request is in flight. */
   const safeClose = () => {
     if (!isPending) {
       onClose()

@@ -1,8 +1,11 @@
+// Per-participant prompt-slot x study-day adherence grid rendered on the participant detail page.
+
 import type { AdherenceView, MatrixState } from '../../api/participants'
 import { t } from '../../i18n/participants'
 import { formatDate, plural } from './format'
 import { CheckIcon, ClockIcon, CloseIcon, DashIcon } from './icons'
 
+// Accessible status labels for each matrix cell glyph.
 const cellLabels = {
   answered: 'detail.cellAnswered',
   expired: 'detail.cellExpired',
@@ -10,6 +13,7 @@ const cellLabels = {
   notSent: 'detail.cellNotSent',
 } as const
 
+// Icon component for each prompt cell outcome.
 const cellIcons: Record<MatrixState, typeof CheckIcon> = {
   answered: CheckIcon,
   expired: CloseIcon,
@@ -17,6 +21,7 @@ const cellIcons: Record<MatrixState, typeof CheckIcon> = {
   notSent: DashIcon,
 }
 
+// Ordered footer key mapping states to their legend strings.
 const legendItems: { state: MatrixState; labelKey: 'detail.legendAnswered' | 'detail.legendExpired' | 'detail.legendPending' | 'detail.legendNotSent' }[] = [
   { state: 'answered', labelKey: 'detail.legendAnswered' },
   { state: 'expired', labelKey: 'detail.legendExpired' },
@@ -24,6 +29,10 @@ const legendItems: { state: MatrixState; labelKey: 'detail.legendAnswered' | 'de
   { state: 'notSent', labelKey: 'detail.legendNotSent' },
 ]
 
+/**
+ * Table of daily prompt outcomes (rows = scheduled slots, columns = study days) plus a
+ * bottom row counting spontaneous free entries. Highlights today's column with aria-current="date".
+ */
 export default function AdherenceMatrix({
   view,
   today,
@@ -120,6 +129,7 @@ export default function AdherenceMatrix({
                       className={isToday ? 'is-today' : undefined}
                     >
                       <span
+                        // Expose each icon cell as an image with its translated status label.
                         role="img"
                         className={`pts-matrix-cell is-${cell}`}
                         title={t(cellLabels[cell])}

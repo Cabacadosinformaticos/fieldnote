@@ -1,3 +1,5 @@
+// Pre-flight readiness checklist shown on draft studies (creation preview and overview start gate).
+
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -12,17 +14,20 @@ import '../../styles/studies.css'
 import { CheckIcon } from '../icons'
 import { evaluateStartChecklist } from './format'
 
+/** Inclusive calendar day count between startsOn and endsOn, or null if missing/inverted. */
 function daysBetween(startsOn: string | null, endsOn: string | null): number | null {
   if (!startsOn || !endsOn || endsOn < startsOn) {
     return null
   }
   return (
     Math.round(
+      // + 1 para incluir o primeiro e o último dia no total
       (Date.parse(`${endsOn}T00:00:00Z`) - Date.parse(`${startsOn}T00:00:00Z`)) / 86_400_000,
     ) + 1
   )
 }
 
+/** Single checklist item with done/todo badge, description, and optional deep link to fix it. */
 function ChecklistRow({
   done,
   title,
@@ -86,6 +91,10 @@ export type StartChecklistProps = {
   layout?: 'vertical' | 'wide'
 }
 
+/**
+ * Evaluates whether a draft study satisfies all backend start conditions (title & valid dates,
+ * >= 1 activity, non-empty consent) and optionally renders the "Start study" action with aria-describedby.
+ */
 export default function StartChecklist({
   title,
   startsOn,
@@ -106,6 +115,7 @@ export default function StartChecklist({
   startDisabledReason,
   layout = 'vertical',
 }: StartChecklistProps) {
+  // Tie the Start button to the explanatory note below it so screen readers hear why it's disabled.
   const noteId = useId()
   const evaluation = evaluateStartChecklist({
     title,
@@ -227,6 +237,7 @@ export default function StartChecklist({
       {showStartAction ? (
         <div className="st-checklist-action">
           {startError ? (
+            // Announce API start-gate failures immediately without moving focus.
             <span className="st-field-error" role="alert">
               {studiesErrorMessage(startError)}
             </span>

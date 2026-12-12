@@ -1,9 +1,12 @@
+// Shared loading, error, and empty-state banners for the entries list and detail panel.
+
 import { entriesErrorMessage } from '../../api/entries'
 import { t } from '../../i18n/entries'
 import { AlertTriangleIcon, RefreshIcon } from './EntryIcons'
 
 export { entriesErrorMessage }
 
+/** Error banner with role="alert" and an optional retry button. */
 export function EntryErrorState({
   error,
   onRetry,
@@ -25,6 +28,7 @@ export function EntryErrorState({
   )
 }
 
+/** Spinner/refresh placeholder marked aria-busy for screen readers. */
 export function EntryLoadingState({ label = t('list.loading') }: { label?: string }) {
   return (
     <div className="en-state" aria-busy="true">
@@ -34,6 +38,7 @@ export function EntryLoadingState({ label = t('list.loading') }: { label?: strin
   )
 }
 
+/** Empty state distinguishing active filter mismatches from a study with no entries yet. */
 export function EntryEmptyState({
   filtered = false,
   onClearFilters,

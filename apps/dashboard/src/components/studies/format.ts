@@ -1,3 +1,5 @@
+// Study date formatters, supported timezone list, phase derivation, and start-readiness rules.
+
 const dayMonth = new Intl.DateTimeFormat('pt-PT', {
   day: '2-digit',
   month: '2-digit',
@@ -9,6 +11,7 @@ const dayMonthYear = new Intl.DateTimeFormat('pt-PT', {
   year: 'numeric',
 })
 
+/** Anchor date-only strings at UTC noon so local timezone offsets never push them to the previous day. */
 function toDate(isoDate: string): Date {
   return new Date(`${isoDate}T12:00:00Z`)
 }
@@ -34,6 +37,7 @@ export function formatDateRange(
   return formatDayMonthYear(startsOn ?? endsOn)
 }
 
+/** Format a study date as short weekday + DD/MM in the study's timezone. */
 export function formatWeekdayDayMonth(isoDate: string, timeZone: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     timeZone,
@@ -43,6 +47,7 @@ export function formatWeekdayDayMonth(isoDate: string, timeZone: string): string
   }).format(toDate(isoDate))
 }
 
+// Portugal has three zones and UTC is handy for synthetic test studies.
 export const STUDY_TIMEZONES = [
   'Europe/Lisbon',
   'Atlantic/Azores',

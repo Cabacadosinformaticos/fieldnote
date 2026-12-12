@@ -1,7 +1,10 @@
+// Shared navigation and brand SVG icons used by the dashboard shell and sidebar.
+
 import type { SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
+// All icons are purely visual (aria-hidden) and inherit text colour via currentColor.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -12,6 +15,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+/** Fieldnote notebook-and-pin brand mark coloured with design-system CSS variables. */
 export function LogoMark({ width = 26, height = 30 }: { width?: number; height?: number }) {
   return (
     <svg width={width} height={height} viewBox="0 0 76 92" aria-hidden="true">
@@ -45,6 +49,7 @@ export function LogoMark({ width = 26, height = 30 }: { width?: number; height?:
   )
 }
 
+/** Bento-grid icon for the study overview route. */
 export function OverviewIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -56,6 +61,7 @@ export function OverviewIcon(props: IconProps) {
   )
 }
 
+/** Calendar icon for the schedule/plan tab. */
 export function PlanIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -65,6 +71,7 @@ export function PlanIcon(props: IconProps) {
   )
 }
 
+/** Checklist icon for the activities tab. */
 export function ActivitiesIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -75,6 +82,7 @@ export function ActivitiesIcon(props: IconProps) {
   )
 }
 
+/** Two-people silhouette for the participants tab. */
 export function ParticipantsIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -85,6 +93,7 @@ export function ParticipantsIcon(props: IconProps) {
   )
 }
 
+/** Document icon for the entries feed tab. */
 export function EntriesIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -94,6 +103,7 @@ export function EntriesIcon(props: IconProps) {
   )
 }
 
+/** Bound notebook icon for study notes/diaries. */
 export function NotebookIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -103,6 +113,7 @@ export function NotebookIcon(props: IconProps) {
   )
 }
 
+/** Download tray icon for data export actions. */
 export function ExportIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -111,6 +122,7 @@ export function ExportIcon(props: IconProps) {
   )
 }
 
+/** Gear icon for study/account settings (standard 24px path, don't touch the coords unless you want a squished cog). */
 export function SettingsIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -120,6 +132,7 @@ export function SettingsIcon(props: IconProps) {
   )
 }
 
+/** Key icon for API keys or auth settings. */
 export function KeyIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -129,6 +142,7 @@ export function KeyIcon(props: IconProps) {
   )
 }
 
+/** Door-exit icon for the sign-out button. */
 export function SignOutIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -137,6 +151,7 @@ export function SignOutIcon(props: IconProps) {
   )
 }
 
+/** Double vertical chevrons for study switcher dropdowns. */
 export function UpDownIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -146,6 +161,7 @@ export function UpDownIcon(props: IconProps) {
   )
 }
 
+/** Small right chevron for breadcrumbs and drill-down rows. */
 export function ChevronRightIcon(props: IconProps) {
   return (
     <svg width={14} height={14} {...stroke} strokeWidth={2} {...props}>
@@ -154,6 +170,7 @@ export function ChevronRightIcon(props: IconProps) {
   )
 }
 
+/** Verified shield icon for privacy/consent badges. */
 export function ShieldCheckIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -163,6 +180,7 @@ export function ShieldCheckIcon(props: IconProps) {
   )
 }
 
+/** Folder icon for study/template collections. */
 export function FolderIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -171,6 +189,7 @@ export function FolderIcon(props: IconProps) {
   )
 }
 
+/** User-with-X icon for GDPR erasure actions. */
 export function ErasureIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -182,6 +201,7 @@ export function ErasureIcon(props: IconProps) {
   )
 }
 
+/** Group icon for the participant recruitment pool. */
 export function PoolIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} strokeWidth={2} {...props}>
@@ -192,6 +212,7 @@ export function PoolIcon(props: IconProps) {
   )
 }
 
+/** Thicker checkmark for active selections and completed steps. */
 export function CheckIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} strokeWidth={2.2} {...props}>
@@ -200,6 +221,7 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
+/** Eye icon for preview/reveal toggles. */
 export function EyeIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>

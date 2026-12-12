@@ -1,3 +1,6 @@
+// Maps WMO weather codes (stored by the API from Open-Meteo) to short European Portuguese labels.
+
+/** Translate a numeric WMO weather code into a human-readable pt-PT condition string. */
 export function weatherDescription(code: number): string {
   if (code === 0) return 'céu limpo'
   if (code === 1) return 'pouco nublado'

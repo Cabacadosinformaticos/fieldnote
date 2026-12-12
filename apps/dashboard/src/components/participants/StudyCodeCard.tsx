@@ -1,3 +1,5 @@
+// Card displaying a reusable study enrollment code, its QR, usage stats, limits, and lifecycle actions.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import '../../styles/activities.css'
@@ -13,6 +15,7 @@ import { formatDate, formatDateTime, studyCodeActions } from './format'
 import { CheckIcon, CopyIcon, PrinterIcon } from './icons'
 import QrCode from './QrCode'
 
+/** Map server active/state flags to badge copy, tone, and muted card state. */
 function stateLabel(code: StudyCodeOut): { key: ParticipantsKey; tone: string; off: boolean } {
   if (!code.active || code.state === 'off') {
     return { key: 'codes.off', tone: 'ne', off: true }
@@ -26,16 +29,22 @@ function stateLabel(code: StudyCodeOut): { key: ParticipantsKey; tone: string; o
   return { key: 'codes.active', tone: 'ok', off: false }
 }
 
+/** Pick singular/zero/plural i18n key for code redemption count. */
 function usesLabel(code: StudyCodeOut): ParticipantsKey {
   if (code.uses === 1) return 'codes.usesOne'
   if (code.uses === 0) return 'codes.usesNone'
   return 'codes.usesCount'
 }
 
+/** Format a singular-or-plural count sub-label (approved / declined / waiting). */
 function countPart(count: number, one: ParticipantsKey, many: ParticipantsKey): string {
   return count === 1 ? t(one) : t(many, { count })
 }
 
+/**
+ * Renders one reusable study code with copy-to-clipboard feedback, QR preview, limits summary,
+ * toggle/edit/poster actions, and a confirmation modal before regenerating the code string.
+ */
 export default function StudyCodeCard({
   studyId,
   code,
@@ -52,6 +61,7 @@ export default function StudyCodeCard({
   const copyTimerRef = useRef<number | null>(null)
   const update = useUpdateStudyCode(studyId)
   const regenerate = useRegenerateStudyCode(studyId)
+  // se o código foi desligado manualmente, sobrepõe-se ao estado vindo do servidor
   const effectiveState = !code.active ? 'off' : code.state
   const state = stateLabel(code)
   const actions = studyCodeActions(effectiveState)
@@ -62,6 +72,7 @@ export default function StudyCodeCard({
         ? regenerate.error.code
         : null
 
+  /** Clear any active "Copied" pill timeout. */
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current)
@@ -69,8 +80,10 @@ export default function StudyCodeCard({
     }
   }, [])
 
+  // Clear copy-feedback timer on unmount; clearCopyTimer is stable ([]).
   useEffect(() => clearCopyTimer, [clearCopyTimer])
 
+  /** Copy the study code to the clipboard and flash "Copied" for 2 seconds. */
   const copy = () => {
     if (!navigator.clipboard) return
     navigator.clipboard
@@ -86,6 +99,7 @@ export default function StudyCodeCard({
       .catch(() => setCopied(false))
   }
 
+  /** Flip the code's active flag if writable and permitted by its current state. */
   const toggle = () => {
     if (!writable || !actions.toggle) return
     update.mutate({

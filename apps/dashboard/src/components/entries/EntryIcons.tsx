@@ -1,8 +1,11 @@
+// SVG icons for entry types, media controls, and list/timeline toolbar toggles.
+
 import type { ComponentType, SVGProps } from 'react'
 import type { EntryType, TimelineKind } from './entryMeta'
 
 export type IconProps = SVGProps<SVGSVGElement>
 
+// Shared 24x24 outline props; aria-hidden keeps decorative icons out of the accessibility tree.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -13,6 +16,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+/** Camera icon for photo entries. */
 export function PhotoIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -22,6 +26,7 @@ export function PhotoIcon(props: IconProps) {
   )
 }
 
+/** Camcorder icon for video entries. */
 export function VideoIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -31,6 +36,7 @@ export function VideoIcon(props: IconProps) {
   )
 }
 
+/** Microphone icon for audio entries. */
 export function AudioIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -40,6 +46,7 @@ export function AudioIcon(props: IconProps) {
   )
 }
 
+/** Capital-T glyph for free-text entries. */
 export function TextIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -48,6 +55,7 @@ export function TextIcon(props: IconProps) {
   )
 }
 
+/** Pencil/pen icon for drawing entries. */
 export function DrawingIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -57,6 +65,7 @@ export function DrawingIcon(props: IconProps) {
   )
 }
 
+/** Slider-bars icon for scale entries. */
 export function ScaleIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -65,6 +74,7 @@ export function ScaleIcon(props: IconProps) {
   )
 }
 
+/** Clock icon used on scheduled prompt/request timeline markers. */
 export function RequestIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -74,6 +84,7 @@ export function RequestIcon(props: IconProps) {
   )
 }
 
+/** Magnifying glass for the entries search box. */
 export function SearchIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -83,6 +94,7 @@ export function SearchIcon(props: IconProps) {
   )
 }
 
+/** 2x2 grid icon for card layout toggle. */
 export function GridIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -94,6 +106,7 @@ export function GridIcon(props: IconProps) {
   )
 }
 
+/** Bulleted rows icon for compact list layout toggle. */
 export function RowsIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -102,6 +115,7 @@ export function RowsIcon(props: IconProps) {
   )
 }
 
+/** Horizontal bars icon for timeline layout toggle. */
 export function TimelineIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -110,6 +124,7 @@ export function TimelineIcon(props: IconProps) {
   )
 }
 
+/** Down chevron for FilterMenu dropdowns. */
 export function ChevronDownIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -118,6 +133,7 @@ export function ChevronDownIcon(props: IconProps) {
   )
 }
 
+/** Left chevron for pagination/day stepping. */
 export function ChevronLeftIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -126,6 +142,7 @@ export function ChevronLeftIcon(props: IconProps) {
   )
 }
 
+/** Right chevron for pagination/day stepping. */
 export function ChevronRightIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -134,6 +151,7 @@ export function ChevronRightIcon(props: IconProps) {
   )
 }
 
+/** Play triangle for audio/video/load overlays. */
 export function PlayIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -142,6 +160,7 @@ export function PlayIcon(props: IconProps) {
   )
 }
 
+/** Pause bars for active audio playback. */
 export function PauseIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -151,6 +170,7 @@ export function PauseIcon(props: IconProps) {
   )
 }
 
+/** Expand-corners icon for video fullscreen trigger. */
 export function FullscreenIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -159,6 +179,7 @@ export function FullscreenIcon(props: IconProps) {
   )
 }
 
+/** Label tag icon for entry tagging controls. */
 export function TagIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -168,6 +189,7 @@ export function TagIcon(props: IconProps) {
   )
 }
 
+/** Plus sign for adding tags. */
 export function PlusIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -176,6 +198,7 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+/** Circular arrows for retry/loading indicators. */
 export function RefreshIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -184,6 +207,7 @@ export function RefreshIcon(props: IconProps) {
   )
 }
 
+/** Warning triangle for failed media and tag save errors. */
 export function AlertTriangleIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -193,6 +217,7 @@ export function AlertTriangleIcon(props: IconProps) {
   )
 }
 
+/** Info circle for audit-trail footnotes. */
 export function InfoIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -202,6 +227,7 @@ export function InfoIcon(props: IconProps) {
   )
 }
 
+/** Map pin icon for GPS coordinates. */
 export function MapPinIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -211,6 +237,7 @@ export function MapPinIcon(props: IconProps) {
   )
 }
 
+/** Stacked layers icon for grouping/map controls. */
 export function LayersIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -220,6 +247,7 @@ export function LayersIcon(props: IconProps) {
   )
 }
 
+/** User silhouette for participant filters. */
 export function UserIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -229,6 +257,7 @@ export function UserIcon(props: IconProps) {
   )
 }
 
+/** Shield icon for privacy/protected-field notices. */
 export function ShieldIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -237,6 +266,7 @@ export function ShieldIcon(props: IconProps) {
   )
 }
 
+// Lookup table mapping entry kinds (excluding 'request') to their SVG component.
 const kindIcons: Record<Exclude<TimelineKind, 'request'>, ComponentType<IconProps>> = {
   photo: PhotoIcon,
   video: VideoIcon,
@@ -247,6 +277,7 @@ const kindIcons: Record<Exclude<TimelineKind, 'request'>, ComponentType<IconProp
   drawing: DrawingIcon,
 }
 
+/** Check-in-circle icon for multiple-choice entries. */
 export function ChoiceIcon(props: IconProps) {
   return (
     <svg {...stroke} {...props}>
@@ -256,6 +287,7 @@ export function ChoiceIcon(props: IconProps) {
   )
 }
 
+/** Renders the matching icon for any entry or timeline item kind. */
 export function EntryTypeIcon({
   kind,
   ...props

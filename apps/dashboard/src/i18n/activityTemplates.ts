@@ -1,3 +1,6 @@
+// European Portuguese copy dictionary and interpolator for the Activity Templates modals.
+
+// Strings for saving an activity as a reusable template and picking/deleting saved templates.
 const pt = {
   'save.title': 'Guardar como modelo',
   'save.button': 'Guardar como modelo',
@@ -47,6 +50,7 @@ const pt = {
 
 export type ActivityTemplatesKey = keyof typeof pt
 
+/** Look up an Activity Templates i18n string and replace `{name}` placeholders from `values`. */
 export function t(
   key: ActivityTemplatesKey,
   values?: Record<string, string | number>,

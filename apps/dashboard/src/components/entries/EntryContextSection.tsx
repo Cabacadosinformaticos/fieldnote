@@ -1,9 +1,12 @@
+// Contextual metadata block inside EntryDetailPanel (weather snapshot + gallery upload note).
+
 import type { EntryOut } from '../../api/entries'
 import { t } from '../../i18n/entries'
 import { weatherDescription } from './weatherCodes'
 
 const numberFormat = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 1 })
 
+/** Format the photo EXIF/capture timestamp in short pt-PT locale format. */
 function formatCapturedAt(value: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     dateStyle: 'short',
@@ -11,6 +14,10 @@ function formatCapturedAt(value: string): string {
   }).format(new Date(value))
 }
 
+/**
+ * Shows optional environmental context (Open-Meteo weather and whether media was picked from the gallery
+ * long after capture) below the entry metadata.
+ */
 export default function EntryContextSection({ entry }: { entry: EntryOut }) {
   const weather = entry.weather
   const fromGallery = entry.from_gallery
@@ -35,6 +42,7 @@ export default function EntryContextSection({ entry }: { entry: EntryOut }) {
       })
     : null
   const capturedAt = entry.captured_at ?? null
+  // Flag gallery photos captured more than 15 minutes before the participant submitted the entry.
   const delayedCapture =
     capturedAt !== null &&
     Date.parse(entry.recorded_at) - Date.parse(capturedAt) > 15 * 60 * 1000

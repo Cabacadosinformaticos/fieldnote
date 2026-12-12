@@ -1,3 +1,5 @@
+// Modal showing a freshly issued personal re-invite code (with QR + printable sheet) for an existing participant.
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { t } from '../../i18n/participants'
 import { formatDate, printInviteSheet } from './format'
@@ -5,6 +7,10 @@ import { AlertTriangleIcon, CheckIcon, CloseIcon, CopyIcon, PrinterIcon } from '
 import InvitePrintSheet from './InvitePrintSheet'
 import QrCode from './QrCode'
 
+/**
+ * Displays a single-use replacement invite code and warns before closing if the researcher hasn't
+ * copied or printed it yet, since the plaintext code cannot be read back later.
+ */
 export default function PersonalCodeModal({
   alias,
   code,
@@ -23,6 +29,7 @@ export default function PersonalCodeModal({
   const [confirmingClose, setConfirmingClose] = useState(false)
   const copyTimerRef = useRef<number | null>(null)
 
+  /** Clear any pending "Copied" reset timer. */
   const clearCopyTimer = useCallback(() => {
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current)
@@ -30,8 +37,10 @@ export default function PersonalCodeModal({
     }
   }, [])
 
+  // Cancel timeout on unmount; clearCopyTimer never changes ([]).
   useEffect(() => clearCopyTimer, [clearCopyTimer])
 
+  /** Ask for confirmation if closing before the researcher copied or printed the code. */
   const requestClose = useCallback(() => {
     if (!codeSaved) {
       setConfirmingClose(true)
@@ -40,6 +49,7 @@ export default function PersonalCodeModal({
     onClose()
   }, [codeSaved, onClose])
 
+  // Escape closes the nested confirmation prompt first, or triggers the close guard.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
@@ -53,6 +63,7 @@ export default function PersonalCodeModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [confirmingClose, requestClose])
 
+  /** Copy code to clipboard and mark it saved so closing doesn't trigger the discard prompt. */
   const copy = () => {
     if (!navigator.clipboard) return
     navigator.clipboard
@@ -69,6 +80,7 @@ export default function PersonalCodeModal({
       .catch(() => setCopied(false))
   }
 
+  /** Print the invite sheet and mark the code saved. */
   const handlePrint = () => {
     printInviteSheet(() => setCodeSaved(true))
   }
@@ -140,7 +152,13 @@ export default function PersonalCodeModal({
         </footer>
       </div>
 
-      <InvitePrintSheet alias={alias} code={code} expiresAt={expiresAt} studyTitle={studyTitle} />
+      <InvitePrintSheet
+        // Kept mounted offscreen so clicking Print has the DOM ready immediately.
+        alias={alias}
+        code={code}
+        expiresAt={expiresAt}
+        studyTitle={studyTitle}
+      />
 
       {confirmingClose ? (
         <div className="pts-modal-backdrop pts-modal-nested">

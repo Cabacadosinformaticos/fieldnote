@@ -1,7 +1,11 @@
+// Inline SVG icons for the admin console, kept separate from the main icon set.
+
 import type { SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
+// Decorative stroke defaults: every icon here is marked aria-hidden so screen readers
+// rely on the surrounding button label instead.
 const stroke = {
   viewBox: '0 0 24 24',
   fill: 'none',
@@ -12,6 +16,7 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
+/** Plus sign for admin creation buttons. */
 export function PlusIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -21,6 +26,7 @@ export function PlusIcon(props: IconProps) {
   )
 }
 
+/** Magnifying glass for admin search inputs. */
 export function SearchIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -30,6 +36,7 @@ export function SearchIcon(props: IconProps) {
   )
 }
 
+/** Envelope icon for invitation and email status indicators. */
 export function MailIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -39,6 +46,7 @@ export function MailIcon(props: IconProps) {
   )
 }
 
+/** Padlock icon for locked accounts or restricted access states. */
 export function LockIcon(props: IconProps) {
   return (
     <svg width={22} height={22} {...stroke} {...props}>
@@ -48,6 +56,7 @@ export function LockIcon(props: IconProps) {
   )
 }
 
+/** Clock icon for timestamps and expiring tokens. */
 export function ClockIcon(props: IconProps) {
   return (
     <svg width={22} height={22} {...stroke} {...props}>
@@ -57,6 +66,7 @@ export function ClockIcon(props: IconProps) {
   )
 }
 
+/** X icon for modal close buttons. */
 export function CloseIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -66,6 +76,7 @@ export function CloseIcon(props: IconProps) {
   )
 }
 
+/** Bin icon for delete / revocation actions. */
 export function TrashIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>
@@ -76,6 +87,7 @@ export function TrashIcon(props: IconProps) {
   )
 }
 
+/** Warning triangle for destructive confirmations and alerts. */
 export function AlertTriangleIcon(props: IconProps) {
   return (
     <svg width={22} height={22} {...stroke} {...props}>
@@ -86,6 +98,7 @@ export function AlertTriangleIcon(props: IconProps) {
   )
 }
 
+/** Shield with check for verified admin/audit state. */
 export function ShieldCheckIcon(props: IconProps) {
   return (
     <svg width={16} height={16} {...stroke} {...props}>
@@ -95,6 +108,7 @@ export function ShieldCheckIcon(props: IconProps) {
   )
 }
 
+/** Checkmark for completed states. */
 export function CheckIcon(props: IconProps) {
   return (
     <svg width={20} height={20} {...stroke} {...props}>
@@ -103,6 +117,7 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
+/** Left chevron for back navigation links. */
 export function ChevronLeftIcon(props: IconProps) {
   return (
     <svg width={18} height={18} {...stroke} {...props}>

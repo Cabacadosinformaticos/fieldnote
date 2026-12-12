@@ -1,3 +1,5 @@
+// Live print-poster preview component rendered on the Study Code Poster builder page.
+
 import { t } from '../../i18n/participants'
 import { LogoMark } from '../icons'
 import { formatDate } from './format'
@@ -7,6 +9,10 @@ export type PosterStyle = 'info' | 'solid' | 'circle' | 'band' | 'minimal'
 
 export type PosterContent = 'code' | 'qr' | 'both'
 
+/**
+ * Renders a styled recruitment poster sheet (5 CSS themes x code/QR/both) with study dates,
+ * estimated daily effort, enrollment instructions, and privacy summary.
+ */
 export default function PosterPreview({
   style,
   content,
@@ -37,7 +43,11 @@ export default function PosterPreview({
 
   return (
     <article className={`poster-sheet poster-style-${style} poster-content-${content}`}>
-      <div className="poster-deco" aria-hidden="true">
+      <div
+        // Decorative geometric background shapes; hidden from assistive tech.
+        className="poster-deco"
+        aria-hidden="true"
+      >
         <span className="poster-deco-one" />
         <span className="poster-deco-two" />
         <span className="poster-deco-three" />
