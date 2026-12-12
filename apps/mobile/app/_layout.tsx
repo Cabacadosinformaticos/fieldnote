@@ -1,3 +1,5 @@
+// Root Expo Router layout: loads fonts, keeps splash screen up, and wires global providers
+// and notification listeners for the whole app.
 import {
   Manrope_400Regular,
   Manrope_500Medium,
@@ -20,8 +22,10 @@ import { JoinProvider } from '@/state/join';
 import { StudyFocusProvider } from '@/state/studyFocus';
 import { colors } from '@/theme';
 
+// Keep the native splash screen visible until Manrope and JetBrains Mono finish loading.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+// Root shell wrapping navigation with gesture, join-flow, study-focus, and banner context.
 export default function RootLayout() {
   const pathname = usePathname();
   const [fontsLoaded, fontError] = useFonts({
@@ -33,6 +37,7 @@ export default function RootLayout() {
     JetBrainsMono_500Medium,
   });
 
+  // Dismiss the splash once fonts load or fail so a font error never traps the user on boot.
   useEffect(() => {
     if (fontsLoaded || fontError) {
       void SplashScreen.hideAsync().catch(() => undefined);
@@ -54,10 +59,12 @@ export default function RootLayout() {
     };
   }, []);
 
+  // Clear any transient top banner whenever the user moves to a different route.
   useEffect(() => {
     hideTopBanner();
   }, [pathname]);
 
+  // Return null until font loading settles; the splash screen covers this frame.
   if (!fontsLoaded && !fontError) {
     return null;
   }

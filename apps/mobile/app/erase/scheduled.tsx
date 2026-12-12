@@ -1,3 +1,5 @@
+// Scheduled erasure status screen: shows the countdown deadline for one study or all studies,
+// and lets the participant cancel the erasure request during the grace period.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,6 +21,7 @@ import {
 } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Formats an ISO timestamp into local HH:MM; returns empty string on invalid dates.
 function timeOf(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {
@@ -30,6 +33,7 @@ function timeOf(value: string): string {
   ).padStart(2, '0')}`;
 }
 
+// Displays pending erasure details and handles cancelling either a single study or all scheduled studies.
 export default function EraseScheduledScreen() {
   const { scope, studyId, study, due, requested } = useLocalSearchParams<{
     scope?: string;
@@ -45,6 +49,7 @@ export default function EraseScheduledScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Loads scheduled studies from local storage so we can fill missing route params or cancel all of them.
   useEffect(() => {
     let active = true;
 
@@ -60,6 +65,7 @@ export default function EraseScheduledScreen() {
 
       setRows(scheduled);
       if (isAll) {
+        // ISO strings sort chronologically, which saves parsing every date just to pick the earliest deadline.
         const earliest = scheduled
           .map((row) => dues[row.studyId])
           .filter((value): value is string => Boolean(value))
@@ -81,6 +87,7 @@ export default function EraseScheduledScreen() {
     };
   }, [dueAt, isAll, studyId]);
 
+  // Cancels a single study's scheduled erasure on the API and clears its local due date.
   const cancelOne = async (id: string): Promise<boolean> => {
     const token = await getDeviceToken(id).catch(() => null);
     if (!token) {
@@ -113,6 +120,7 @@ export default function EraseScheduledScreen() {
     }
   };
 
+  // Cancels either every scheduled study (scope="all") or the single studyId from route params.
   const cancel = async () => {
     if (busy) {
       return;
@@ -127,6 +135,7 @@ export default function EraseScheduledScreen() {
         ? [studyId]
         : [];
 
+    // Stop on the first failure so the error banner stays visible and partial state isn't hidden.
     for (const id of ids) {
       const ok = await cancelOne(id);
       if (!ok) {

@@ -1,3 +1,4 @@
+// Join-flow gate shown when a study requires a confirmed Fieldnote account before accepting.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -18,12 +19,14 @@ import {
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+// Prompts the user to create, restore, or finish confirming an account before returning to /join/invitation.
 export default function JoinAccountScreen() {
   const { lookup, reset, setReturnToInvitation } = useJoinSession();
   const [missingReason, setMissingReason] = useState<'missing' | 'unconfirmed' | null>(
     null,
   );
 
+  // Distinguish missing token vs unconfirmed recovery account so the error copy tells them what to fix.
   const checkConfirmedAccount = useCallback(async (): Promise<
     'confirmed' | 'unconfirmed' | 'missing'
   > => {
@@ -40,8 +43,10 @@ export default function JoinAccountScreen() {
     return data && !data.confirmed ? 'unconfirmed' : 'missing';
   }, []);
 
+  // Auto-advance as soon as the user comes back from creating or restoring an account.
   useFocusEffect(
     useCallback(() => {
+      // Guard against setting navigation after the screen unmounts mid-request.
       let active = true;
 
       void checkConfirmedAccount()
@@ -59,6 +64,7 @@ export default function JoinAccountScreen() {
     }, [checkConfirmedAccount, setReturnToInvitation]),
   );
 
+  // Manual "Continue" handler when the user stays on this screen after confirming on another route.
   const continueJoining = async () => {
     const state = await checkConfirmedAccount().catch(() => 'missing' as const);
     if (state !== 'confirmed') {

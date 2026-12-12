@@ -1,3 +1,4 @@
+// Settings -> Consents route: lets the participant pick which study's accepted consent to inspect.
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
@@ -30,6 +31,7 @@ export function acceptedConsentParticipations<
   return rows.filter((row) => row.status !== 'declined');
 }
 
+// Builds the study consent detail URL with an encoded studyId query param.
 function consentHref(studyId: string) {
   return moreHref(`/study/consent?studyId=${encodeURIComponent(studyId)}`);
 }
@@ -39,6 +41,7 @@ export default function ConsentsScreen() {
   const [rows, setRows] = useState<Participation[]>([]);
   const [loaded, setLoaded] = useState(false);
 
+  // Reload from local storage each focus in case a consent was declined or withdrawn elsewhere.
   const load = useCallback(async () => {
     const all = await listParticipations().catch(() => []);
     const accepted = acceptedConsentParticipations(all);
@@ -53,12 +56,14 @@ export default function ConsentsScreen() {
     setLoaded(true);
   }, []);
 
+  // Refresh whenever returning to this screen so stale study lists don't linger.
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  // Avoid flashing the empty list before the single-study redirect decides.
   if (!loaded) {
     return null;
   }

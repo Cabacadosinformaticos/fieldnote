@@ -1,3 +1,5 @@
+// Availability ("Hours") tab — file is named profile.tsx to match the tab route,
+// and lets the participant pick when each study may send prompts.
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -34,9 +36,11 @@ import {
 import { useStudyFocus } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// atenção: os blocos aqui são de 30 minutos (0..48), não quartos de hora
 const WEEKDAY_DAYS = [true, true, true, true, true, false, false];
 const ALL_DAYS = [true, true, true, true, true, true, true];
 
+// Preset quick-add buttons: 08:00-12:00, 12:00-18:00, and 18:00-22:00.
 const QUICK_ADDS: { label: JoinKey; from: number; to: number }[] = [
   { label: 'availability.quickMorning', from: 16, to: 24 },
   { label: 'availability.quickAfternoon', from: 24, to: 36 },
@@ -48,6 +52,7 @@ type SheetState = {
   initial: AvailabilityDraft;
 };
 
+// Formats a half-hour slot pair (e.g. 30..34 -> "15:00 – 17:00").
 function rangeLabel(from: number, to: number): string {
   return tj('availability.range', {
     from: formatTime(from),
@@ -55,6 +60,7 @@ function rangeLabel(from: number, to: number): string {
   });
 }
 
+// Per-study availability editor with quick presets, custom interval modal, and copy-from-study.
 export default function HoursScreen() {
   const { focusedStudyId } = useStudyFocus();
   const [participations, setParticipations] = useState<Participation[]>([]);
@@ -67,6 +73,7 @@ export default function HoursScreen() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Local monotonic key for interval cards so React doesn't reuse state when deleting one.
   const nextId = useRef(1);
 
   const selected = participations.find((item) => item.studyId === selectedId);
@@ -76,8 +83,10 @@ export default function HoursScreen() {
     : tm('hours.title');
   const requestsPerDay = selected?.maxPromptsPerDay ?? null;
 
+  // Fetches current availability and refreshes study metadata for the selected study.
   const loadAvailability = useCallback(async (studyId: string) => {
     const token = await getDeviceToken(studyId);
+    // No device token means we can't authenticate against /participation/me/availability.
     if (!token) {
       setAnyTime(false);
       setIntervals([]);
@@ -145,6 +154,7 @@ export default function HoursScreen() {
     }
   }, []);
 
+  // Loads cached participations and picks a sensible default study if none is selected yet.
   const load = useCallback(async () => {
     const rows = await listParticipations().catch(() => []);
     setParticipations(rows);
@@ -160,6 +170,7 @@ export default function HoursScreen() {
       ) ??
       rows[0];
 
+    // Keep the user's current chip selection if that study still exists after a refresh.
     setSelectedId((current) =>
       rows.some((row) => row.studyId === current)
         ? current
@@ -167,12 +178,14 @@ export default function HoursScreen() {
     );
   }, [focusedStudyId]);
 
+  // Re-read local studies whenever the tab gets focus.
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  // Separate focus effect so switching selectedId also reloads that study's intervals.
   useFocusEffect(
     useCallback(() => {
       if (selectedId) {
@@ -181,22 +194,26 @@ export default function HoursScreen() {
     }, [loadAvailability, selectedId]),
   );
 
+  // Resets the "Saved" state as soon as the user touches anything.
   const markChanged = () => {
     setSaved(false);
     setError(null);
   };
 
+  // Appends a new interval with a fresh local key.
   const addInterval = (from: number, to: number, days: boolean[]) => {
     const id = nextId.current;
     nextId.current += 1;
     setIntervals((current) => [...current, { id, from, to, days }]);
   };
 
+  // Drops an interval from the local draft (not persisted until Save is pressed).
   const removeInterval = (id: number) => {
     markChanged();
     setIntervals((current) => current.filter((interval) => interval.id !== id));
   };
 
+  // Commits either a newly created or edited interval from AvailabilitySheet into local state.
   const saveInterval = (draft: AvailabilityDraft) => {
     if (!sheet) {
       return;
@@ -217,6 +234,8 @@ export default function HoursScreen() {
     setSheet(null);
   };
 
+  // Opens the sheet pre-filled with 15:00-17:00 on weekdays as a sane starting point.
+  // (30..34 in half-hour slots; arbitrary default, beats starting at midnight.)
   const openNewInterval = () => {
     setSheet({
       id: null,
@@ -224,6 +243,7 @@ export default function HoursScreen() {
     });
   };
 
+  // Opens the sheet populated with an existing interval's slots and weekday flags.
   const openEditInterval = (interval: AvailabilityIntervalView) => {
     setSheet({
       id: interval.id,
@@ -235,6 +255,7 @@ export default function HoursScreen() {
     });
   };
 
+  // Switches which study we're editing; clears old intervals so we don't show Study A's hours under Study B.
   const chooseStudy = (studyId: string) => {
     setSelectedId(studyId);
     setSaved(false);
@@ -242,6 +263,7 @@ export default function HoursScreen() {
     setAnyTime(false);
   };
 
+  // Imports another study's saved schedule into the current draft (user still has to tap Save).
   const copyOtherStudy = async (studyId: string) => {
     setCopyOpen(false);
     const token = await getDeviceToken(studyId);
@@ -271,11 +293,13 @@ export default function HoursScreen() {
     }
   };
 
+  // Validates intervals client-side and PUTs the availability schedule to the server.
   const save = async () => {
     if (!selectedId) {
       return;
     }
 
+    // When anyTime is off, reject empty lists, inverted ranges, and intervals with zero days ticked.
     if (!anyTime) {
       if (intervals.length === 0) {
         setError(tj('availability.emptyError'));
@@ -303,6 +327,7 @@ export default function HoursScreen() {
       const { data, error: apiError } = await deviceClient(token).PUT(
         '/api/v1/participation/me/availability',
         {
+          // Clear intervals explicitly when switching to any_time so the server doesn't keep stale ones.
           body: anyTime
             ? { any_time: true, intervals: [] }
             : { any_time: false, intervals: intervals.map(toApiInterval) },

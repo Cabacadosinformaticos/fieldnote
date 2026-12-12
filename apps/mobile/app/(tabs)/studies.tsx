@@ -1,3 +1,4 @@
+// Studies tab: lists all joined studies, switches Today's focused study, and links to join/settings.
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
@@ -37,6 +38,7 @@ type OpenRequests = {
   closesAt: string | null;
 };
 
+// Builds the initial study card row from cached participation and any local erasure due date.
 function rowFromParticipation(
   participation: Participation,
   erasureDueAt: string | null,
@@ -51,6 +53,7 @@ function rowFromParticipation(
   };
 }
 
+// Aggregates open prompt counts and earliest closing time per studyId.
 function openRequestsOf(
   activities: PromptActivity[],
 ): Record<string, OpenRequests> {
@@ -73,6 +76,7 @@ function openRequestsOf(
   return result;
 }
 
+// Formats the open-request badge copy shown on an active study card.
 function openRequestLabel(requests: OpenRequests | undefined): string | null {
   if (!requests || requests.count === 0) {
     return null;
@@ -87,6 +91,7 @@ function openRequestLabel(requests: OpenRequests | undefined): string | null {
   return tm('studies.openRequests', { count: requests.count });
 }
 
+// Navigates to the screen matching the study's current state; active studies switch Today's focus.
 function openStudy(
   row: StudyRow,
   focusStudy: (studyId: string) => void,
@@ -122,6 +127,7 @@ function openStudy(
   }
 }
 
+// Renders the participant's study list with live status refresh and offline fallback.
 export default function StudiesScreen() {
   const { focusStudy, focusedStudyId } = useStudyFocus();
   const [rows, setRows] = useState<StudyRow[]>([]);
@@ -131,7 +137,9 @@ export default function StudiesScreen() {
   const [loading, setLoading] = useState(true);
   const [offline, setOffline] = useState(false);
 
+  // Paint cached cards right away, then refresh each study's status from /participation/me in parallel.
   const load = useCallback(async () => {
+    // Purge locally expired erasures before reading participations so dead studies vanish cleanly.
     await purgeExpiredErasures().catch(() => undefined);
     const cached = await listParticipations().catch(() => []);
     const dues = await erasureDues().catch(
@@ -158,6 +166,7 @@ export default function StudiesScreen() {
         const token = await getDeviceToken(participation.studyId).catch(
           () => null,
         );
+        // Without a device token we can only show whatever is cached on disk.
         if (!token) {
           return rowFromParticipation(
             participation,
@@ -227,6 +236,7 @@ export default function StudiesScreen() {
             endsOn: data.study.ends_on,
           };
         } catch {
+          // Network/offline error: keep the cached row and show the offline banner below.
           failed = true;
           return rowFromParticipation(
             participation,
@@ -241,6 +251,7 @@ export default function StudiesScreen() {
     setOffline(failed);
   }, []);
 
+  // Re-fetch on every focus so status changes from join, withdraw, or erase show up immediately.
   useFocusEffect(
     useCallback(() => {
       void load();

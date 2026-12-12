@@ -1,3 +1,5 @@
+// Account management screen: handles account creation, unconfirmed recovery resumption,
+// linking local device credentials, adding an email, and account deletion.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -56,6 +58,7 @@ const gives: { icon: IoniconName; key: Parameters<typeof ta>[0] }[] = [
   { icon: 'people-outline', key: 'account.give4' },
 ];
 
+// Maps API participation status to the translated badge label shown in the linked-studies card.
 function statusLabel(status: ParticipantStatus): string {
   switch (status) {
     case 'pending_approval':
@@ -73,6 +76,7 @@ function statusLabel(status: ParticipantStatus): string {
   }
 }
 
+// Renders one of four views depending on session state: loading, unconfirmed, confirmed, or empty/onboarding.
 export default function AccountScreen() {
   const [account, setAccount] = useState<AccountOut | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -85,6 +89,7 @@ export default function AccountScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Checks confirmed token first, then pending recovery token, and fetches account state from the API.
   const load = useCallback(async () => {
     const confirmedToken = await getAccountToken().catch(() => null);
     const pendingToken = confirmedToken
@@ -121,12 +126,14 @@ export default function AccountScreen() {
     setLoading(false);
   }, []);
 
+  // Reload on focus so returning from /account/code or /account/email updates the view.
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  // Generates a new recovery-code account and sends the user to /account/code to save & confirm it.
   const create = async () => {
     setBusy('create');
     setError(null);
@@ -145,6 +152,7 @@ export default function AccountScreen() {
     router.push(accountHref('/account/code'));
   };
 
+  // Discards an unfinished recovery-code signup (e.g. if the user lost the pending code) and mints a new one.
   const restartPending = async () => {
     if (!token) {
       await create();
@@ -153,6 +161,7 @@ export default function AccountScreen() {
 
     setBusy('restart');
     setError(null);
+    // Delete the unconfirmed server record first; ignore invalid_account_token in case it expired already.
     const { error: deleteError } = await deleteAccount(token, false);
     if (
       deleteError !== null &&
@@ -183,6 +192,7 @@ export default function AccountScreen() {
     router.push(accountHref('/account/code'));
   };
 
+  // Attaches all study device tokens and pool credentials currently on this phone to the account.
   const link = async () => {
     if (!token) {
       return;
@@ -203,6 +213,7 @@ export default function AccountScreen() {
     setNotice(ta('account.linkDone'));
   };
 
+  // Syncs local study cards after account deletion so any scheduled erasures show up in Studies/Today.
   const refreshAfterDelete = async (eraseStudyData: boolean) => {
     const rows = await listParticipations().catch(() => []);
     for (const row of rows) {
@@ -240,6 +251,7 @@ export default function AccountScreen() {
     }
   };
 
+  // Permanently deletes the account and optionally triggers erasure of all linked studies.
   const remove = async () => {
     if (!token) {
       return;
@@ -254,10 +266,12 @@ export default function AccountScreen() {
       return;
     }
 
+    // Pool credential goes away only when the user chose to wipe study data as well.
     if (eraseStudies) {
       await clearPoolCredential().catch(() => undefined);
     }
     await clearAccountToken().catch(() => undefined);
+    // Refresh study cards before leaving so any newly scheduled erasures are already on disk.
     await refreshAfterDelete(eraseStudies);
     setAccount(null);
     setToken(null);
@@ -448,6 +462,7 @@ export default function AccountScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => {
+              // Reset the study-wipe toggle every time so nobody triggers a full erasure by habit.
               setEraseStudies(false);
               setDeleting(true);
             }}

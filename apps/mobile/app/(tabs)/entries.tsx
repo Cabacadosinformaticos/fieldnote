@@ -1,3 +1,5 @@
+// Entries tab: shows locally queued, sending, failed, and sent diary entries for the focused study
+// or across all joined studies.
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -34,9 +36,11 @@ const waitingColors = {
   text: '#5C3900',
 } as const;
 
+// Groups non-failed entries by local day bucket; failed ones get their own attention section.
 function dateGroups(entries: OutboxEntry[]): { id: string; label: string; entries: OutboxEntry[] }[] {
   const groups = new Map<string, OutboxEntry[]>();
   for (const entry of entries) {
+    // separar as falhadas primeiro para ficarem logo no topo
     if (entry.state === 'failed') {
       continue;
     }
@@ -49,6 +53,7 @@ function dateGroups(entries: OutboxEntry[]): { id: string; label: string; entrie
     }
   }
 
+  // Preserves insertion order, which matches the outbox newest-first sort.
   return [...groups.values()].map((group) => ({
     id: groupIdOf(group[0].recordedAt),
     label: groupLabelOf(group[0].recordedAt),
@@ -56,12 +61,14 @@ function dateGroups(entries: OutboxEntry[]): { id: string; label: string; entrie
   }));
 }
 
+// Lists outbox entries for the focused study, with a toggle to inspect all studies at once.
 export default function EntriesScreen() {
   const { focusedStudyId } = useStudyFocus();
   const { entries, loading } = useOutboxEntries();
   const [participations, setParticipations] = useState<Participation[]>([]);
   const [showAllStudies, setShowAllStudies] = useState(false);
 
+  // Refresh local participations on tab focus; falls back to empty list if storage read fails.
   useFocusEffect(
     useCallback(() => {
       void listParticipations()
@@ -70,6 +77,7 @@ export default function EntriesScreen() {
     }, []),
   );
 
+  // Match Today's study selection: explicit focus first, otherwise first active, otherwise any.
   const active = participations.filter(
     (participation) => participation.status === 'active',
   );
@@ -93,6 +101,8 @@ export default function EntriesScreen() {
   const failed = visibleEntries.filter((entry) => entry.state === 'failed');
   const groups = dateGroups(visibleEntries);
 
+  // When "view all" is toggled, bucket by studyId first so each study gets its own failed + date sections.
+  // Yes, this runs on every render when expanded, but outbox lists on a phone are small.
   const studyGroups = showAllStudies
     ? [...entries.reduce((groups, entry) => {
         const group = groups.get(entry.studyId);

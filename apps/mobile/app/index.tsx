@@ -1,3 +1,5 @@
+// Entry route ("/"): redirects participants who already joined a study straight to tabs,
+// otherwise renders the onboarding welcome screen.
 import { Ionicons } from '@expo/vector-icons';
 import { Redirect, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -12,21 +14,25 @@ import { t } from '@/i18n/pt';
 import { listParticipations } from '@/state/participations';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
+// Decides on startup whether to jump to the main tabs or show onboarding.
 export default function IndexRoute() {
   const [hasStudies, setHasStudies] = useState<boolean | null>(null);
 
+  // Check local participations only; offline startup still needs to route into the app.
   useEffect(() => {
     listParticipations()
       .then((participations) => setHasStudies(participations.length > 0))
       .catch(() => setHasStudies(false));
   }, []);
 
+  // Wait for storage read before rendering so we don't flash Welcome for returning users.
   if (hasStudies === null) {
     return null;
   }
   return hasStudies ? <Redirect href="/(tabs)" /> : <WelcomeScreen />;
 }
 
+// First-run welcome screen with QR scan, manual invite code, study pool, and account restore.
 function WelcomeScreen() {
   return (
     <Screen contentStyle={styles.content}>
@@ -112,6 +118,7 @@ function WelcomeScreen() {
   );
 }
 
+// Little decorative QR placeholder in the preview card; the bottom-right square is dashed on purpose.
 function QrMini() {
   return (
     <View style={styles.qrMini}>

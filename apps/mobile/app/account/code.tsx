@@ -1,3 +1,5 @@
+// Recovery code confirmation screen: shows the generated recovery code, lets the user copy or
+// export it as a text file, and confirms the account on the server.
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
@@ -29,6 +31,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 const tips = ['accountCode.tip1', 'accountCode.tip2', 'accountCode.tip3'] as const;
 
+// Displays the one-time recovery code and requires explicit acknowledgement before confirming.
 export default function RecoveryCodeScreen() {
   const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [saved, setSaved] = useState(false);
@@ -36,9 +39,11 @@ export default function RecoveryCodeScreen() {
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Seed synchronously from memory if we just came from /account so there's no loading flicker.
   const [code, setCode] = useState<string | null>(() => getPendingRecoveryCodeSync());
   const [loadingCode, setLoadingCode] = useState(() => !getPendingRecoveryCodeSync());
 
+  // Fallback async read when the screen is opened cold (e.g. resuming an unconfirmed account).
   useEffect(() => {
     if (code) {
       return;
@@ -63,6 +68,7 @@ export default function RecoveryCodeScreen() {
     };
   }, [code]);
 
+  // Copies the recovery code to the system clipboard.
   const copy = async () => {
     if (!code) {
       return;
@@ -76,6 +82,7 @@ export default function RecoveryCodeScreen() {
     }
   };
 
+  // Writes the recovery code to a cache file and opens the OS share sheet so the user can save it.
   const saveAsFile = async () => {
     if (!code) {
       return;
@@ -84,9 +91,11 @@ export default function RecoveryCodeScreen() {
     setSaving(true);
     setError(null);
     try {
+      // Cache dir is enough because Sharing copies/exports it wherever the user picks.
       const file = new File(Paths.cache, 'fieldnote-codigo-recuperacao.txt');
       await file.write(`${ta('accountCode.label')}: ${code}\n`);
 
+      // Native share sheet is missing on web and some simulators.
       if (!(await Sharing.isAvailableAsync())) {
         setError(ta('account.error'));
         return;
@@ -103,6 +112,7 @@ export default function RecoveryCodeScreen() {
     }
   };
 
+  // Confirms the account on the API, links existing device/pool credentials, and promotes the token.
   const finish = async () => {
     const token =
       (await getPendingAccountToken().catch(() => null)) ??

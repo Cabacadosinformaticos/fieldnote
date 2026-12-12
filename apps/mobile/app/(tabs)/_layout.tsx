@@ -1,9 +1,11 @@
+// Bottom tab layout for the signed-in participant area: Today, Entries, Hours (profile), and Studies.
 import { Tabs } from 'expo-router/js-tabs';
 
 import { DailyTabBar } from '@/components/daily/DailyTabBar';
 import { td } from '@/i18n/td';
 import { colors } from '@/theme';
 
+// Renders the four main tabs with our custom DailyTabBar instead of the default Expo tab bar.
 export default function TabsLayout() {
   return (
     <Tabs

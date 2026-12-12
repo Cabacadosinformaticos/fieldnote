@@ -1,3 +1,4 @@
+// Post-restore summary screen showing every study and pool membership recovered on this device.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -28,6 +29,7 @@ type Row = {
   erasing: string | null;
 };
 
+// Maps backend participation + study status to the account summary label.
 function statusLabel(item: AccountParticipation): string {
   switch (item.status) {
     case 'pending_approval':
@@ -47,6 +49,7 @@ function statusLabel(item: AccountParticipation): string {
   }
 }
 
+// Normalises an API participation record into a display row for the restored list.
 function toRow(item: AccountParticipation): Row {
   return {
     id: item.study.id,
@@ -56,13 +59,16 @@ function toRow(item: AccountParticipation): Row {
   };
 }
 
+// Displays the restored studies, pool join date if linked, and a reminder about re-enabling notifications.
 export default function AccountRestoredScreen() {
   const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [rows, setRows] = useState<Row[]>([]);
   const [poolSince, setPoolSince] = useState<string | null>(null);
 
+  // Load account participations and, when linked, the pool join date from the API.
   useEffect(() => {
     const load = async () => {
+      // No token means nothing to show (e.g. direct deep link without signing in).
       const token = await getAccountToken().catch(() => null);
 
       if (!token) {
@@ -80,6 +86,7 @@ export default function AccountRestoredScreen() {
         return;
       }
 
+      // Pool join date lives on the pool endpoint under its own credential, not on /account.
       const credential = await getPoolCredential();
       if (!credential) {
         return;

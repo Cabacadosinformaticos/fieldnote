@@ -1,3 +1,5 @@
+// Study erasure confirmation screen ("/erase/[id]"): explains the 7-day grace window,
+// requires typing APAGAR, requests server erasure, and wipes local queued data.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -25,24 +27,29 @@ import {
 } from '@/state/participations';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Estimates the grace-period deadline shown in the UI (7 days from now) before the server returns the exact timestamp.
 function dueDate(): Date {
   return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 }
 
+// Formats local HH:MM for the preview deadline string.
 function dueTime(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(
     date.getMinutes(),
   ).padStart(2, '0')}`;
 }
 
+// Confirmation screen for scheduling GDPR-style study erasure.
 export default function EraseStudyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [title, setTitle] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // tem de escrever mesmo APAGAR para evitar toques sem querer
   const ready = confirmation.trim().toUpperCase() === 'APAGAR';
 
+  // Loads study title from cache first so the header renders immediately, then refreshes from the API if online.
   useEffect(() => {
     let active = true;
 
@@ -80,6 +87,7 @@ export default function EraseStudyScreen() {
     };
   }, [id]);
 
+  // Submits the erasure request, persists the updated status + due date, and clears the study's local queue.
   const confirm = async () => {
     if (!id || !ready || busy) {
       return;

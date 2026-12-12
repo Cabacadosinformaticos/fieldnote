@@ -1,3 +1,4 @@
+// Account recovery screen: lets the participant sign back in using a recovery code or email OTP.
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -28,6 +29,7 @@ import { colors, fonts, radii, spacing } from '@/theme';
 
 type SignInMethod = 'code' | 'mail' | 'google';
 
+// Masks the local part before '@' for the email OTP prompt.
 function maskEmail(address: string): string {
   const at = address.indexOf('@');
   if (at <= 0) {
@@ -36,6 +38,7 @@ function maskEmail(address: string): string {
   return `${address.charAt(0)}•••${address.slice(at)}`;
 }
 
+// Multi-method sign-in flow: recovery code, email OTP (two steps), and a disabled Google placeholder.
 export default function RestoreAccountScreen() {
   const [method, setMethod] = useState<SignInMethod>('code');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -48,11 +51,13 @@ export default function RestoreAccountScreen() {
 
   const isCode = method === 'code';
   const isMail = method === 'mail';
+  // o login com Google ainda está desligado neste build
   const isGoogle = method === 'google';
   const { secondsLeft, restart, stop } = useResendCountdown(
     isMail && step === 'code',
   );
 
+  // Switches sign-in method and clears transient email OTP state/errors.
   const choose = (next: SignInMethod) => {
     stop();
     setMethod(next);
@@ -61,6 +66,7 @@ export default function RestoreAccountScreen() {
     setError(null);
   };
 
+  // Signs in with a recovery code and links any credentials already present on this phone.
   const signIn = async () => {
     const value = recoveryCode.trim();
     if (!value) {
@@ -83,6 +89,7 @@ export default function RestoreAccountScreen() {
     router.replace(accountHref('/account/restored'));
   };
 
+  // Sends the 6-digit email verification code and advances to the OTP step.
   const sendCode = async () => {
     const address = email.trim();
     if (!address.includes('@')) {
@@ -104,6 +111,7 @@ export default function RestoreAccountScreen() {
     setStep('code');
   };
 
+  // Requests a fresh OTP after the countdown expires.
   const resendCode = async () => {
     const address = email.trim();
     if (!address.includes('@') || secondsLeft > 0 || resending || busy) {
@@ -123,6 +131,7 @@ export default function RestoreAccountScreen() {
     restart();
   };
 
+  // Verifies the email OTP and applies the restored account + participations locally.
   const verify = async () => {
     if (code.length !== 6) {
       return;
@@ -152,6 +161,7 @@ export default function RestoreAccountScreen() {
     setError(ta('restore.error'));
   };
 
+  // Dispatches the primary CTA based on the active method and email step.
   const submit = () => {
     if (isCode) {
       void signIn();
@@ -361,6 +371,7 @@ export default function RestoreAccountScreen() {
   );
 }
 
+// Tiny custom radio circle so all three option cards share the exact same styling.
 function Radio({ checked }: { checked: boolean }) {
   return (
     <View style={[styles.radio, checked && styles.radioOn]}>

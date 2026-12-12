@@ -1,3 +1,5 @@
+// Entry detail screen ("/entry/[id]"): displays a captured outbox entry, its media/answer,
+// delivery metadata, and retry/discard controls when an upload fails.
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -27,6 +29,7 @@ import { retryOutbox } from '@/queue/sender';
 import type { CaptureType, OutboxEntry } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Copy used after a media file has already been uploaded and wiped from the local cache.
 function sentMediaLabel(type: CaptureType): string | null {
   if (type === 'photo') {
     return td('entry.photoSent');
@@ -43,10 +46,12 @@ function sentMediaLabel(type: CaptureType): string | null {
   return null;
 }
 
+// Renders local preview for queued/failed media, or a locked placeholder once uploaded and purged.
 function MediaBlock({ entry }: { entry: OutboxEntry }) {
   const sent = entry.state === 'sent';
 
   if (entry.entryType === 'drawing') {
+    // Drawings can carry an optional background photo plus the transparent PNG strokes layer.
     const drawing = entry.media.find((item) => item.mimeType === 'image/png');
     const background = entry.media.find((item) => item.mimeType !== 'image/png');
     if (drawing?.localPath && !sent) {
@@ -122,6 +127,7 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
   return null;
 }
 
+// Shows a single entry from the local outbox; entries become read-only once state === 'sent'.
 export default function EntryDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
@@ -132,6 +138,7 @@ export default function EntryDetailScreen() {
   const [discarding, setDiscarding] = useState(false);
   const busy = retrying || discarding;
 
+  // Loading state while SQLite/outbox hook resolves the entry.
   if (loading) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -146,6 +153,7 @@ export default function EntryDetailScreen() {
     );
   }
 
+  // Defensive fallback if the entry was purged or deleted while navigating here.
   if (!entry) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -172,6 +180,7 @@ export default function EntryDetailScreen() {
   ];
 
   const { latitude, longitude } = entry.payload;
+  // Four decimals is ~11 m precision — enough for the participant to recognise where they answered.
   if (typeof latitude === 'number' && typeof longitude === 'number') {
     rows.push({
       label: td('entry.location'),
@@ -191,6 +200,7 @@ export default function EntryDetailScreen() {
     entry.entryType === 'video' ||
     entry.entryType === 'audio';
 
+  // Puts a failed entry back in the queue and kicks the background sender immediately.
   const retry = async () => {
     if (busy) {
       return;
@@ -198,12 +208,14 @@ export default function EntryDetailScreen() {
     setRetrying(true);
     try {
       await requeueEntry(entry.id);
+      // Best-effort kick; if the phone is offline the background sender retries on reconnect.
       void retryOutbox().catch(() => undefined);
     } finally {
       setRetrying(false);
     }
   };
 
+  // Deletes a failed entry and its local media files after confirmation in the bottom sheet.
   const discard = async () => {
     if (busy) {
       return;

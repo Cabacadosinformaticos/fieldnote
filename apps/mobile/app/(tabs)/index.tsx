@@ -1,3 +1,5 @@
+// Today tab: main daily screen showing the focused study's open prompt, free entries,
+// participation state notices, and offline sync status.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -43,6 +45,7 @@ import {
 import { useStudyFocus } from '@/state/studyFocus';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Formats when the prompt went out or is scheduled, falling back to an open-window label.
 function requestedAt(activity: PromptActivity): string {
   if (activity.sentAt) {
     return td('today.requestAsked', { time: clockOf(activity.sentAt) });
@@ -55,6 +58,7 @@ function requestedAt(activity: PromptActivity): string {
   return td('today.requestOpen');
 }
 
+// Joins the allowed capture types into a readable "X or Y" hint for the prompt card.
 function typeLabels(activity: PromptActivity): string {
   if (activity.captureTypes.length === 0) {
     return td('today.unsupportedTypes');
@@ -64,6 +68,7 @@ function typeLabels(activity: PromptActivity): string {
     .join(td('common.listOr'));
 }
 
+// Maps non-active participation statuses to the explanation key shown on Today.
 function statusMessage(status: ParticipationStatus): DailyTranslationKey {
   switch (status) {
     case 'pending_approval':
@@ -81,6 +86,7 @@ function statusMessage(status: ParticipationStatus): DailyTranslationKey {
   }
 }
 
+// Main daily landing tab after onboarding or study join.
 export default function TodayScreen() {
   const { focusedStudyId } = useStudyFocus();
   const [activities, setActivities] = useState<PromptActivity[]>([]);
@@ -90,6 +96,7 @@ export default function TodayScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [studyStatuses, setStudyStatuses] = useState<Record<string, string>>({});
 
+  // Pulls today's prompts (API + cached fallback) and syncs local notification plan when online.
   const load = useCallback(async () => {
     try {
       const result = await loadTodayPrompts({ refreshDisplay: true });
@@ -106,6 +113,7 @@ export default function TodayScreen() {
       setFreeActivities(result.freeActivities);
       setParticipations(result.participations);
       setStudyStatuses(result.studyStatuses);
+      // Only refresh local notification triggers when online so offline mode keeps the last valid plan.
       if (!result.offline) {
         void syncLocalPlan();
       }
@@ -116,6 +124,7 @@ export default function TodayScreen() {
     }
   }, []);
 
+  // Boot background queue and notification listeners once Today mounts.
   useEffect(() => {
     startQueue();
     startNotifications();
@@ -124,6 +133,7 @@ export default function TodayScreen() {
     notificationNavigationReady();
   }, []);
 
+  // Reload prompts when returning from background or when another screen updates a participation.
   useEffect(() => {
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -139,12 +149,15 @@ export default function TodayScreen() {
     };
   }, [load]);
 
+  // Also reload on tab focus so answered prompts disappear immediately after /record.
   useFocusEffect(
     useCallback(() => {
       void load();
     }, [load]),
   );
 
+  // Pull-to-refresh handler; keeps the spinner tied to the reload promise.
+  // Note: refreshing is separate from loading so pull-to-refresh doesn't blank the current cards.
   const refresh = async () => {
     setRefreshing(true);
     await load();
@@ -182,6 +195,7 @@ export default function TodayScreen() {
       )
     : freeActivities;
 
+  // Opens the recorder for a scheduled prompt; ignores activities with no supported capture type on this build.
   const openActivity = (activity: PromptActivity) => {
     if (activity.captureTypes.length === 0) {
       return;
@@ -196,6 +210,7 @@ export default function TodayScreen() {
     });
   };
 
+  // Caches the free-entry activity metadata first so /record can open it offline too.
   const openFreeEntry = (activity: FreeEntryActivity) => {
     if (activity.captureTypes.length === 0) {
       return;
@@ -210,6 +225,7 @@ export default function TodayScreen() {
       });
   };
 
+  // Routes the user to the status-specific screen when the focused study isn't currently active.
   const openParticipationState = () => {
     if (!primaryParticipation) {
       return;

@@ -1,3 +1,4 @@
+// Two-step email linking/sign-in flow: collects an email address, sends a 6-digit OTP, and verifies it.
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -27,6 +28,7 @@ import {
 import { useJoinSession } from '@/state/join';
 import { colors, fonts, radii, spacing } from '@/theme';
 
+// Masks the local part before '@' so the confirmation screen doesn't echo the full email.
 function maskEmail(address: string): string {
   const at = address.indexOf('@');
 
@@ -37,6 +39,7 @@ function maskEmail(address: string): string {
   return `${address.charAt(0)}•••${address.slice(at)}`;
 }
 
+// Handles both adding an email to an existing account and signing in with email from scratch.
 export default function AccountEmailScreen() {
   const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -48,10 +51,12 @@ export default function AccountEmailScreen() {
   const [error, setError] = useState<string | null>(null);
   const { secondsLeft, restart, stop } = useResendCountdown(step === 'code');
 
+  // If there's already an account token, pass it along so the API attaches this email to it.
   useEffect(() => {
     void getAccountToken().then(setToken).catch(() => undefined);
   }, []);
 
+  // Validates basic email shape and asks the API to send the 6-digit verification code.
   const send = async () => {
     const address = email.trim();
     if (!address.includes('@')) {
@@ -73,6 +78,7 @@ export default function AccountEmailScreen() {
     setStep('code');
   };
 
+  // Re-sends the OTP once the cooldown timer reaches zero.
   const resend = async () => {
     const address = email.trim();
     if (!address.includes('@') || secondsLeft > 0 || resending || busy) {
@@ -92,6 +98,7 @@ export default function AccountEmailScreen() {
     restart();
   };
 
+  // Verifies the 6-digit code; API returns either a full sign-in payload or updated participations.
   const verify = async () => {
     if (code.length !== 6) {
       return;
@@ -112,6 +119,7 @@ export default function AccountEmailScreen() {
       return;
     }
 
+    // No existing session on this device -> full restore path.
     if ('account_token' in data) {
       await applySignIn(data);
       await clearPendingRecovery().catch(() => undefined);
@@ -119,6 +127,7 @@ export default function AccountEmailScreen() {
       return;
     }
 
+    // Email was attached to the already-signed-in account; sync its participations and go back.
     await applyAccountParticipations(data);
     if (returnToInvitation) {
       setLookup(null);
