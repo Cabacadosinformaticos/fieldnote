@@ -1,3 +1,5 @@
+// Researcher field notes list view (/caderno).
+// Provides text search, date range filtering, media counters, and offset-based "load older" pagination.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fieldNotesErrorMessage, useFieldNotes } from '../../api/fieldNotes'
@@ -6,6 +8,7 @@ import '../../styles/fieldnotes.css'
 
 const PAGE_SIZE = 20
 
+// Formats note timestamp in European Portuguese medium date + short time.
 function formatTakenAt(value: string): string {
   return new Intl.DateTimeFormat('pt-PT', {
     dateStyle: 'medium',
@@ -13,10 +16,12 @@ function formatTakenAt(value: string): string {
   }).format(new Date(value))
 }
 
+// Quick 3-line slice; CSS line-clamp does the rest if lines are long.
 function excerpt(value: string): string {
   return value.split(/\r?\n/).slice(0, 3).join(' ').trim()
 }
 
+// Main field notes list page; resets offset to 0 whenever search or date filters change.
 export default function FieldNotesPage() {
   const [q, setQ] = useState('')
   const [dateFrom, setDateFrom] = useState('')
@@ -83,7 +88,11 @@ export default function FieldNotesPage() {
         </label>
       </section>
 
-      <p className="fn-count" aria-live="polite">
+      <p
+        className="fn-count"
+        // Announce filtered note count updates politely to screen readers.
+        aria-live="polite"
+      >
         {countText}
       </p>
 
@@ -115,6 +124,7 @@ export default function FieldNotesPage() {
                   <img
                     className="fn-card-image"
                     src={firstPhoto.thumbnail_url ?? firstPhoto.url ?? ''}
+                    // Decorative thumbnail; the adjacent Link aria-label carries the note title.
                     alt=""
                   />
                 ) : null}

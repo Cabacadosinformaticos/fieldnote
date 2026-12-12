@@ -1,12 +1,16 @@
+// Aggregate participant pool overview page (/admin/bolsa).
+// Shows municipality distribution, profile completeness, and study invitation stats without exposing identities.
 import { usePoolOverview, type PoolOverview } from '../../api/admin'
 import { LockIcon } from '../../components/admin/icons'
 import { t, type AdminKey } from '../../i18n/admin'
 import '../../styles/admin.css'
 
+// Rounded integer percentage guarded against a zero total.
 function percent(value: number, total: number) {
   return total > 0 ? Math.round((value * 100) / total) : 0
 }
 
+// Maps aggregate profile completeness counts into display order for the horizontal bar chart.
 function fieldRows(data: PoolOverview): { labelKey: AdminKey; count: number }[] {
   if (!data.fields) {
     return []
@@ -22,6 +26,7 @@ function fieldRows(data: PoolOverview): { labelKey: AdminKey; count: number }[] 
   ]
 }
 
+// Renders pool KPIs, municipality/field bar charts, and per-study invitation breakdowns.
 export default function AdminPoolPage() {
   const overview = usePoolOverview()
 
@@ -61,8 +66,10 @@ export default function AdminPoolPage() {
   const data = overview.data
   const total = data.members_total
   const townRows = data.concelhos
+  // Clamp to at least 1 so an empty pool doesn't divide by zero on bar widths.
   const maxTown = Math.max(1, ...townRows.map((town) => town.members))
   const fields = data.fields ? fieldRows(data) : null
+  // Top 3 named municipalities feed the KPI subtitle, excluding the grouped "Other" bucket.
   const topNames = townRows
     .filter((town) => !town.is_other && Boolean(town.concelho))
     .slice(0, 3)
@@ -214,6 +221,7 @@ export default function AdminPoolPage() {
 
                 <div
                   className="ad-invites-bar"
+                  // Expose the whole stacked bar as one accessible image with a full breakdown in aria-label.
                   role="img"
                   aria-label={t('pool.invitesBarAria', {
                     total: totalSent,

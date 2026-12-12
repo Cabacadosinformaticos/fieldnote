@@ -1,3 +1,5 @@
+// Create/edit page for researcher field notes (/caderno/nova and /caderno/:noteId).
+// Supports geolocation, image attachments, and in-browser audio recording via MediaRecorder.
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -21,17 +23,20 @@ type NewMediaFile = {
   state: 'ready' | 'uploading' | 'uploaded' | 'failed'
 }
 
+// Formats a Date for an HTML datetime-local input in the browser's local timezone.
 function localDateTime(value = new Date()): string {
   const local = new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
   return local.toISOString().slice(0, 16)
 }
 
+// Formats elapsed recording seconds as mm:ss.
 function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, '0')
   const remainder = (seconds % 60).toString().padStart(2, '0')
   return `${minutes}:${remainder}`
 }
 
+// Outer route loader: waits for an existing note before mounting FieldNoteEditor with a fresh key.
 export default function FieldNoteEditPage() {
   const { noteId } = useParams<{ noteId: string }>()
   const noteQuery = useFieldNote(noteId)
@@ -43,13 +48,16 @@ export default function FieldNoteEditPage() {
     return <p className="fn-alert" role="alert">{fieldNotesErrorMessage(noteQuery.error) || t('edit.notFound')}</p>
   }
 
+  // Key by noteId so navigating between /nova and /:noteId resets all editor state cleanly.
   return <FieldNoteEditor key={noteId ?? 'new'} initialNote={noteQuery.data ?? null} />
 }
 
+// Stateful form editor for creating or updating a field note and its staged media files.
 function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
   const noteId = initialNote?.id
   const navigate = useNavigate()
   const isNew = !noteId
+  // Generate the UUID client-side up front so media uploads already have a parent id.
   const [id] = useState(() => initialNote?.id ?? crypto.randomUUID())
   const saveNote = useSaveFieldNote()
   const deleteNote = useDeleteFieldNote()
@@ -76,9 +84,11 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
   const streamRef = useRef<MediaStream | null>(null)
   const chunksRef = useRef<BlobPart[]>([])
   const timerRef = useRef<number | null>(null)
+  // Mirror newMedia in a ref so unmount cleanup and async upload loops always see the latest list.
   const filesRef = useRef(newMedia)
   filesRef.current = newMedia
 
+  // Warn before closing/reloading the browser tab when there are unsaved edits; re-binds when dirty flips.
   useEffect(() => {
     const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
       if (dirty) {
@@ -90,6 +100,8 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   }, [dirty])
 
+  // limpar os object URLs ao sair para não deixar lixo em memória
+  // Empty deps: only runs on unmount to release blob URLs, active intervals, and open mic tracks.
   useEffect(
     () => () => {
       for (const item of filesRef.current) {
@@ -103,6 +115,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     [],
   )
 
+  // Entry point from <input type="file"> FileList.
   function addFiles(files: FileList | null) {
     if (!files?.length) {
       return
@@ -110,6 +123,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     addFileList(Array.from(files))
   }
 
+  // Creates local object-URL previews for newly picked or recorded files and marks the form dirty.
   function addFileList(files: File[]) {
     const added = files.map((file) => ({
       key: crypto.randomUUID(),
@@ -122,6 +136,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     setErrorMessage('')
   }
 
+  // Removes a staged file and immediately revokes its blob preview URL.
   function removeNewFile(key: string) {
     setNewMedia((current) => {
       const removed = current.find((item) => item.key === key)
@@ -133,6 +148,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     setDirty(true)
   }
 
+  // Uploads one staged file if not already uploaded, updating its per-file status badge.
   async function sendOneFile(key: string): Promise<string> {
     const item = filesRef.current.find((candidate) => candidate.key === key)
     if (!item) {
@@ -171,6 +187,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     }
   }
 
+  // Opens the microphone via MediaRecorder, collects chunks, and turns the recording into a staged File on stop.
   async function startRecording() {
     setRecordingError('')
     if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -219,12 +236,14 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     }
   }
 
+  // Stops the active MediaRecorder, triggering onstop to finalise the audio blob.
   function stopRecording() {
     if (recorderRef.current?.state === 'recording') {
       recorderRef.current.stop()
     }
   }
 
+  // Validates required fields, uploads any pending media sequentially, then saves the note.
   async function handleSave() {
     setErrorMessage('')
     if (!title.trim()) {
@@ -264,10 +283,12 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     }
   }
 
+  // Retries a failed single-file upload; error state is handled inside sendOneFile.
   function retryUpload(key: string) {
     void sendOneFile(key).catch(() => undefined)
   }
 
+  // Deletes the note after confirmation and navigates back to the notebook list.
   async function handleDelete() {
     if (!noteId) {
       return
@@ -282,6 +303,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     }
   }
 
+  // Requests a one-shot browser geolocation fix and populates latitude/longitude.
   function useLocation() {
     setErrorMessage('')
     if (!navigator.geolocation) {
@@ -298,6 +320,7 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
     )
   }
 
+  // Handles file picker selection; resets input value otherwise picking the same file again won't trigger onChange.
   function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     addFiles(event.currentTarget.files)
     event.currentTarget.value = ''
@@ -402,7 +425,11 @@ function FieldNoteEditor({ initialNote }: { initialNote: FieldNote | null }) {
           <div className="fn-files">
             {existingMedia.filter((item) => item.mime_type.startsWith('image/')).map((item) => (
               <div className="fn-file" key={item.id}>
-                {item.url ? <img src={item.thumbnail_url ?? item.url} alt="" /> : (
+                {item.url ? <img
+                    src={item.thumbnail_url ?? item.url}
+                    // Empty alt because the adjacent MIME/filename label and remove aria-label describe the attachment.
+                    alt=""
+                  /> : (
                   <span className="fn-muted">{t('edit.mediaProcessing')}</span>
                 )}
                 <span className="fn-file-name">{item.mime_type}</span>

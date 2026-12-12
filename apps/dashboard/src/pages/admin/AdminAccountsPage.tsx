@@ -1,3 +1,5 @@
+// Admin accounts directory and lifecycle page (/admin/contas and /admin/contas/nova).
+// Handles listing, filtering, creating accounts, role changes, locking/unlocking, and TOTP resets.
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -33,6 +35,7 @@ import '../../styles/admin.css'
 
 type FilterKey = 'all' | 'active' | 'deactivated' | 'locked'
 
+// Filter tabs shown in the accounts toolbar; counts are computed from the loaded list.
 const filters: { key: FilterKey; labelKey: AdminKey }[] = [
   { key: 'all', labelKey: 'acct.filter.all' },
   { key: 'active', labelKey: 'acct.filter.active' },
@@ -40,10 +43,12 @@ const filters: { key: FilterKey; labelKey: AdminKey }[] = [
   { key: 'locked', labelKey: 'acct.filter.locked' },
 ]
 
+// Maps the internal role union to its localised display label.
 function roleLabel(role: UserRole) {
   return role === 'admin' ? t('acct.role.admin') : t('acct.role.researcher')
 }
 
+// Formats study membership count; admins implicitly have access to every study.
 function studiesLabel(account: AdminAccount) {
   if (account.role === 'admin') {
     return t('acct.studiesAll')
@@ -57,12 +62,15 @@ function studiesLabel(account: AdminAccount) {
   return t('acct.studiesCount', { count: account.studies })
 }
 
+// Shows "Today" when the timestamp matches today's UTC date string, otherwise the short day.
+// yes, building a new Date().toISOString() per row is fine here
 function sessionDay(value: string) {
   return formatDay(value) === formatDay(new Date().toISOString())
     ? t('acct.lastSessionToday')
     : formatDay(value)
 }
 
+// Translates backend AdminApiError codes (duplicate email, self-guard, rate limit) into UI copy.
 function accountErrorText(error: unknown): string {
   if (!(error instanceof AdminApiError)) {
     return t('acct.error.generic', { code: 'unknown' })
@@ -87,6 +95,7 @@ function accountErrorText(error: unknown): string {
   }
 }
 
+// Main accounts management view; opens the create modal straight away when mounted at /nova.
 export default function AdminAccountsPage({ newAccountOpen = false }: { newAccountOpen?: boolean }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -100,6 +109,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
   const resetTotp = useResetAccountTotp()
 
   const [createOpen, setCreateOpen] = useState(newAccountOpen)
+  // Pick up newly created account state passed via router navigation from /admin/contas/nova.
   const [created, setCreated] = useState<CreatedAccount | null>(() => {
     const state = location.state as { createdAccount?: CreatedAccount } | null
     return state?.createdAccount ?? null
@@ -123,6 +133,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
 
   const accounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data])
 
+  // Four passes over a tiny list, way simpler than building a reducer.
   const counts = useMemo(
     () => ({
       all: accounts.length,
@@ -133,6 +144,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     [accounts],
   )
 
+  // Client-side filter by account state tab and substring match on email or name.
   const visibleAccounts = useMemo(() => {
     const term = query.trim().toLowerCase()
     return accounts.filter((account) => {
@@ -145,6 +157,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }, [accounts, filter, query])
 
+  // Closes the create dialog and returns to the list URL if opened on /nova.
   function closeCreate() {
     createAccount.reset()
     if (newAccountOpen) {
@@ -154,6 +167,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     setCreateOpen(false)
   }
 
+  // Submits new account creation and redirects back to the list with the result.
   function handleCreate(draft: AccountDraft) {
     createAccount.mutate(draft, {
       onSuccess: (account) => {
@@ -165,6 +179,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }
 
+  // Persists account name/role changes once any role-change confirmation is done.
   function commitUpdate(target: AdminAccount, draft: AccountDraft) {
     updateAccount.mutate(
       { userId: target.id, role: draft.role, name: draft.name },
@@ -179,6 +194,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     )
   }
 
+  // Intercepts role changes with an extra confirmation step to avoid accidental privilege grants.
   function handleUpdate(draft: AccountDraft) {
     if (!editing) {
       return
@@ -190,6 +206,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     commitUpdate(editing, draft)
   }
 
+  // Locks or deactivates the target account after confirmation.
   function handleConfirmDeactivate() {
     if (!confirmDeactivate) {
       return
@@ -208,6 +225,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }
 
+  // Clears an admin's TOTP secret so they must enrol again on next login.
   function handleConfirmTotpReset() {
     if (!confirmTotpReset) {
       return
@@ -226,6 +244,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }
 
+  // Re-enables a locked or deactivated account; copy differs depending on which state it came from.
   function handleUnlock(account: AdminAccount) {
     setActionError('')
     const wasLocked = account.state === 'locked'
@@ -239,6 +258,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
     })
   }
 
+  // (Re)sends the password-setup email; HTTP 200 can still carry mail_sent: false if SMTP failed.
   function handleSendLink(account: AdminAccount | CreatedAccount) {
     setActionError('')
     sendLink.mutate(account.id, {
@@ -302,6 +322,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
                 key={item.key}
                 type="button"
                 className={filter === item.key ? 'ad-filter is-active' : 'ad-filter'}
+                // Expose pressed state so screen readers announce the active filter tab.
                 aria-pressed={filter === item.key}
                 onClick={() => setFilter(item.key)}
               >
@@ -466,6 +487,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
                       <button
                         type="button"
                         className={isSelf ? 'ad-btn-sm ad-btn-muted' : 'ad-btn-sm'}
+                        // Swap aria-label on own row so disabled buttons explain why they are locked.
                         aria-label={isSelf ? t('acct.selfAria') : t('acct.editAria', { email: account.email })}
                         onClick={() => setEditing(account)}
                         disabled={isSelf || updateAccount.isPending}
@@ -587,6 +609,7 @@ export default function AdminAccountsPage({ newAccountOpen = false }: { newAccou
       ) : null}
 
       {editing ? (
+        // Key by account id so the form draft resets cleanly if the admin switches rows.
         <AccountDialog
           key={editing.id}
           mode="edit"

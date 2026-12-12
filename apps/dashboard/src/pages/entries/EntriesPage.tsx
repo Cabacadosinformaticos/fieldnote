@@ -1,3 +1,5 @@
+// Study entries explorer (/estudos/:studyId/registos).
+// Supports multi-facet filtering, cursor pagination, deep-linked detail preview, and tagging.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -54,6 +56,7 @@ type FilterState = {
 
 type DateOption = { value: string; label: string; from?: string; to?: string }
 
+// Builds daily ISO date buckets in the study timezone; cap at 60 days so a misconfigured 5-year study doesn't hang the menu.
 function buildDateOptions(study: StudyOut | undefined, timeZone: string): DateOption[] {
   const all: DateOption = { value: 'all', label: t('dates.all') }
   if (!study?.starts_on) {
@@ -86,6 +89,7 @@ const kindCountKeys: Record<EntryType, EntriesKey> = {
   drawing: 'count.drawing',
 }
 
+// Main entries list/grid view with live SSE status, filters, detail sidebar, and export forwarding.
 export default function EntriesPage() {
   const params = useParams<{ studyId: string }>()
   const studyId = params.studyId ?? ''
@@ -105,6 +109,7 @@ export default function EntriesPage() {
   const [freeOnly, setFreeOnly] = useState(false)
   const [lateOnly, setLateOnly] = useState(false)
   const [cursorStack, setCursorStack] = useState<(string | null)[]>([null])
+  // Keep initial ?registo= deep-link across the first list fetch so it isn't cleared prematurely.
   const initialRegistoRef = useRef<string | null>(searchParams.get('registo'))
   const [selectedId, setSelectedId] = useState<string | null>(() =>
     searchParams.get('registo'),
@@ -119,6 +124,7 @@ export default function EntriesPage() {
   const setEntryTags = useSetEntryTags(studyId)
   const eventStatus = useStudyEvents(studyId)
 
+  // Recompute date buckets only when study bounds or timezone change.
   const dateOptions = useMemo(
     () => buildDateOptions(studyQuery.data, timeZone),
     [studyQuery.data, timeZone],
@@ -126,6 +132,7 @@ export default function EntriesPage() {
   const selectedDate = dateOptions.find((option) => option.value === filters.dates)
   const cursor = cursorStack[cursorStack.length - 1] ?? null
 
+  // Debounce search text by 300 ms so typing doesn't spam the API; cleanup cancels stale timers on unmount/re-key.
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300)
     return () => clearTimeout(timer)
@@ -182,6 +189,7 @@ export default function EntriesPage() {
       query.trim(),
   )
 
+  // Drop the current selection once fresh, non-placeholder data arrives without that entry.
   const shouldClearSelected =
     selectedId !== null &&
     entriesQuery.isSuccess &&
@@ -190,6 +198,7 @@ export default function EntriesPage() {
     (items.length === 0 || selectedId !== initialRegistoRef.current)
   const effectiveSelectedId = shouldClearSelected ? null : selectedId
 
+  // Sync React state to the derived clearing check; depends only on shouldClearSelected to avoid loops.
   useEffect(() => {
     if (shouldClearSelected) {
       setSelectedId(null)
@@ -206,12 +215,14 @@ export default function EntriesPage() {
     null
   const selectedTags = selectedEntry?.tags ?? []
 
+  // Resets cursor paging when filters or search change so we don't query an old cursor on a new slice.
   function resetPagination() {
     // Any filter or page change drops the initial deep-link exemption so stale selections clear.
     initialRegistoRef.current = null
     setCursorStack([null])
   }
 
+  // Restores every filter and search field back to defaults.
   function clearFilters() {
     setQuery('')
     setDebouncedQuery('')
@@ -227,11 +238,13 @@ export default function EntriesPage() {
     resetPagination()
   }
 
+  // Updates one filter key and restarts cursor pagination from page 1.
   function updateFilter(key: keyof FilterState, value: string) {
     setFilters((current) => ({ ...current, [key]: value }))
     resetPagination()
   }
 
+  // Creates-then-attaches a tag in two calls; if attach fails the tag stays in the study, which is harmless.
   async function addTag(name: string) {
     if (!selectedEntry) {
       return
@@ -254,6 +267,7 @@ export default function EntriesPage() {
     }
   }
 
+  // Detaches a single tag from the currently selected entry.
   function removeTag(tagId: string) {
     if (!selectedEntry) {
       return
@@ -346,7 +360,11 @@ export default function EntriesPage() {
               {t('list.viewTimeline')}
             </Link>
           </div>
-          <span className={`en-live en-live-${eventStatus}`} aria-live="polite">
+          <span
+            className={`en-live en-live-${eventStatus}`}
+            // Live SSE connection indicator announced politely when status flips.
+            aria-live="polite"
+          >
             {eventStatus === 'live' ? t('list.live') : t('list.offline')}
           </span>
           <Link className="btn" to={exportHref}>
@@ -375,6 +393,7 @@ export default function EntriesPage() {
               <div className="en-view-toggle" role="group" aria-label={t('list.view')}>
                 <button
                   type="button"
+                  // Expose toggle state to assistive tech for grid vs row layout.
                   aria-pressed={viewMode === 'grid'}
                   aria-label={t('list.viewGrid')}
                   onClick={() => setViewMode('grid')}

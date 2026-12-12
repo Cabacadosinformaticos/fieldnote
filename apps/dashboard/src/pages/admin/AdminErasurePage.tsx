@@ -1,3 +1,5 @@
+// GDPR erasure management page (/admin/apagamentos).
+// Displays app-scheduled deletions, pending researcher-escalated requests requiring TOTP confirmation, and history.
 import { useState, type FormEvent } from 'react'
 import {
   AdminApiError,
@@ -43,10 +45,12 @@ const entryTypeKeys: { type: string; one: AdminKey; many: AdminKey }[] = [
   { type: 'choice', one: 'erasure.type.choiceOne', many: 'erasure.type.choiceMany' },
 ]
 
+// Singular/plural helper for entry and file counts.
 function countText(one: AdminKey, many: AdminKey, count: number): string {
   return count === 1 ? t(one) : t(many, { count })
 }
 
+// Builds a comma-separated breakdown of entry counts per media/response type.
 function entryBreakdown(request: PendingErasureRequest): string {
   return entryTypeKeys
     .filter((item) => (request.counts.entry_types[item.type] ?? 0) > 0)
@@ -54,6 +58,7 @@ function entryBreakdown(request: PendingErasureRequest): string {
     .join(', ')
 }
 
+// Formats who escalated the request together with their study role.
 function requesterText(request: PendingErasureRequest): string {
   const name = request.requested_by_name ?? t('erasure.pending.unknownRequester')
   if (!request.requested_by_role) {
@@ -62,6 +67,8 @@ function requesterText(request: PendingErasureRequest): string {
   return `${name}, ${t(`studies.role.${request.requested_by_role}` as AdminKey)}`
 }
 
+// Picks the string the admin must retype to unlock erasure (alias if human-readable, else 8-char UUID prefix).
+// Nobody wants to type a full UUID by hand to confirm a delete.
 // Examples:
 // erasureConfirmationTarget({ alias: 'P-05', participant_id: '12345678-0000-0000-0000-000000000000' }) -> { value: 'P-05', hasAlias: true }
 // erasureConfirmationTarget({ alias: null, participant_id: '12345678-0000-0000-0000-000000000000' }) -> { value: '12345678', hasAlias: false }
@@ -75,6 +82,7 @@ function erasureConfirmationTarget(
   return { value: request.participant_id.slice(0, 8), hasAlias: false }
 }
 
+// Summarises study lifecycle status and end date under the participant header.
 function studyMetaLine(
   status: 'draft' | 'running' | 'closed' | null | undefined,
   endsOn: string | null | undefined,
@@ -98,6 +106,7 @@ function studyMetaLine(
   return [stateLabel, endLabel].filter(Boolean).join(' · ') || '—'
 }
 
+// Renders the selected pending erasure request with deleted vs retained impact cards.
 function PendingRequestCard({
   request,
   index,
@@ -229,6 +238,7 @@ function PendingRequestCard({
   )
 }
 
+// Maps backend AdminApiError codes (missing/invalid TOTP, locked account) to UI messages.
 function erasureErrorText(error: unknown): string {
   if (!(error instanceof AdminApiError)) {
     return t('erasure.error.generic', { code: 'unknown' })
@@ -251,6 +261,7 @@ function erasureErrorText(error: unknown): string {
   }
 }
 
+// Adds 7 days in UTC; 7 days is hardcoded in the backup rotation script too, keep them in sync.
 function backupUntil(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
@@ -260,6 +271,7 @@ function backupUntil(value: string): string {
   return formatDateOnly(date.toISOString().slice(0, 10))
 }
 
+// Formats the executor of a completed erasure (automated job vs named admin).
 function historyActor(item: CompletedErasure): string {
   if (item.actor_type === 'system') {
     return t('erasure.historySystemActor')
@@ -277,6 +289,7 @@ type LastErasureResult = {
   at: string
 }
 
+// Main admin erasure console combining scheduled app erasures, manual TOTP confirmation, and history.
 export default function AdminErasurePage() {
   const erasuresQuery = useErasures()
   const eraseParticipant = useEraseParticipant()
@@ -291,6 +304,7 @@ export default function AdminErasurePage() {
   const scheduled = erasuresQuery.data?.scheduled ?? []
   const completed = erasuresQuery.data?.completed ?? []
   const pendingRequests = pendingQuery.data ?? []
+  // Fall back to the first pending request if the previously selected one disappeared.
   const selected =
     pendingRequests.find((request) => request.id === selectedId) ?? pendingRequests[0] ?? null
   const selectedIndex = selected
@@ -299,12 +313,14 @@ export default function AdminErasurePage() {
 
   const confirmationTarget = selected ? erasureConfirmationTarget(selected) : null
   const expected = confirmationTarget?.value ?? ''
+  // obrigar a escrever o alias e o TOTP antes de deixar carregar no botão
   const canErase =
     selected !== null &&
     confirmation.trim() === expected &&
     /^\d{6}$/.test(totpCode.trim()) &&
     !eraseParticipant.isPending
 
+  // Executes the irreversible participant erasure and records the result banner on success.
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!selected || !canErase) {
@@ -331,6 +347,7 @@ export default function AdminErasurePage() {
     )
   }
 
+  // Resets typed confirmation/TOTP fields and clears any prior mutation error.
   function handleCancel() {
     setConfirmation('')
     setTotpCode('')
@@ -586,6 +603,7 @@ export default function AdminErasurePage() {
                     className="ad-input ad-mono ad-input-alias"
                     value={totpCode}
                     onChange={(event) => setTotpCode(event.target.value)}
+                    // Link the input to the 6-digit hint text and opt into password-manager OTP autofill.
                     aria-describedby="ad-erasure-totp-hint"
                     autoComplete="one-time-code"
                     disabled={eraseParticipant.isPending}

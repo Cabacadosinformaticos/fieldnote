@@ -1,3 +1,5 @@
+// Immutable audit log viewer at /admin/auditoria.
+// Supports filtering by actor type, action code, Lisbon calendar dates, and text search with cursor pagination.
 import { useMemo, useState } from 'react'
 import {
   useAuditLog,
@@ -17,6 +19,7 @@ import { LockIcon, SearchIcon } from '../../components/admin/icons'
 import { t, type AdminKey } from '../../i18n/admin'
 import '../../styles/admin.css'
 
+// 22 rows looked right on a 1080p screen without pushing the pager off.
 const PAGE_SIZE = 22
 
 const actorFilters: { key: 'all' | AuditActorType; labelKey: AdminKey }[] = [
@@ -40,6 +43,7 @@ const originClientLabels: Record<NonNullable<AuditEvent['origin_client']>, Admin
   automatic_task: 'audit.origin.automatic_task',
 }
 
+// Separates IP/origin metadata from background task entries that have no client address.
 function originLines(item: AuditEvent): { address: string | null; via: string } {
   if (item.origin_client === 'scheduled_task' || item.origin_client === 'automatic_task') {
     return {
@@ -60,6 +64,7 @@ function originLines(item: AuditEvent): { address: string | null; via: string } 
   }
 }
 
+// Falls back to a short UUID prefix when the user/participant has no display name.
 function actorName(item: AuditEvent): string {
   if (item.actor_type === 'system') {
     return t('audit.actor.system')
@@ -70,6 +75,7 @@ function actorName(item: AuditEvent): string {
   return item.actor_id ? shortId(item.actor_id) : t('audit.actorUnknown')
 }
 
+// Formats large event totals with Portuguese grouping separators.
 function formatCount(value: number): string {
   return value.toLocaleString('pt-PT')
 }
@@ -146,16 +152,19 @@ const auditActions: { codes: string[]; labelKey: AdminKey }[] = [
   { codes: ['erasure_failed'], labelKey: 'audit.action.erasure_failed' },
 ]
 
+// Reverse lookup from raw backend action code to its i18n label key.
 const actionLabels = new Map(
   auditActions.flatMap((item) =>
     item.codes.map((code) => [code, item.labelKey] as const),
   ),
 )
 
+// Serialises grouped codes into a single <option> value for the action dropdown.
 function actionValue(item: { codes: string[] }): string {
   return item.codes.join(',')
 }
 
+// Actions highlighted with a danger pill in the log table.
 const failedActions = new Set(['login_failed', 'refresh_reuse_detected', 'erasure_failed'])
 
 const detailLabels: Record<string, AdminKey> = {
@@ -233,6 +242,7 @@ const entryTypeLabels: Record<string, AdminKey> = {
 
 type DetailRow = { label: string; value: string }
 
+// Fallback for nested stuff we didn't write a specific formatter for.
 function formatObjectValue(value: Record<string, unknown>): string {
   const parts = Object.entries(value)
     .filter(([, item]) => item !== null && item !== undefined && item !== '')
@@ -240,6 +250,7 @@ function formatObjectValue(value: Record<string, unknown>): string {
   return parts.length > 0 ? parts.join(', ') : JSON.stringify(value)
 }
 
+// Formats a single event.details field using key-specific translations and study title lookups.
 function detailValue(
   key: string,
   value: unknown,
@@ -318,6 +329,7 @@ function detailValue(
   return String(value)
 }
 
+// Converts the raw JSON details object into labelled rows for the expanded event drawer.
 function detailRows(event: AuditEvent, studyTitles: Map<string, string>): DetailRow[] {
   if (!event.details) {
     return []
@@ -330,6 +342,7 @@ function detailRows(event: AuditEvent, studyTitles: Map<string, string>): Detail
   })
 }
 
+// Normalises role strings inside audit payloads into localised role names.
 function roleText(role: unknown): string | null {
   if (role === 'admin') {
     return t('acct.role.admin')
@@ -343,6 +356,7 @@ function roleText(role: unknown): string | null {
   return null
 }
 
+// Extracts the trailing filename from an object key, falling back to MIME type.
 function fileLabel(details: Record<string, unknown>): string | null {
   const objectKey = typeof details.object_key === 'string' ? details.object_key : null
   if (objectKey) {
@@ -355,6 +369,7 @@ function fileLabel(details: Record<string, unknown>): string | null {
   return null
 }
 
+// Big switch, we know, but every action reads slightly differently in Portuguese.
 // Examples:
 // describeEvent({ action: 'login', details: { role: 'admin' }, ... }, map) -> 'Sessão iniciada com perfil Administrador.'
 // describeEvent({ action: 'totp_reset', details: { email: 'a@b.pt' }, ... }, map) -> 'Código TOTP reposto para a@b.pt.'
@@ -575,12 +590,14 @@ function describeEvent(event: AuditEvent, studyTitles: Map<string, string>): str
       return `${planned} pedidos planeados, ${unplanned} sem plano${seconds ? ` em ${seconds}` : ''}.`
     }
     default: {
+      // Unknown future actions still surface their raw details instead of a blank cell.
       const rows = detailRows(event, studyTitles)
       return rows.map((row) => `${row.label}: ${row.value}`).join(' · ') || t('audit.detailsEmpty')
     }
   }
 }
 
+// Resolves the target column label across typed targets, email details, and study IDs.
 function targetLabel(event: AuditEvent, studyTitles: Map<string, string>): string {
   if (event.target_kind && event.target_name) {
     switch (event.target_kind) {
@@ -613,16 +630,19 @@ function targetLabel(event: AuditEvent, studyTitles: Map<string, string>): strin
   return isUuid(event.target) ? shortId(event.target) : event.target
 }
 
+// Main audit log page with filter controls, expandable JSON rows, and cursor-stack paging.
 export default function AdminAuditPage() {
   const [actor, setActor] = useState<'all' | AuditActorType>('all')
   const [action, setAction] = useState('all')
   const [query, setQuery] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
+  // Keep visited cursors in an array so "Previous" steps back without reverse-cursor API support.
   const [cursors, setCursors] = useState<(number | null)[]>([null])
   const [pageIndex, setPageIndex] = useState(0)
   const [openId, setOpenId] = useState<number | null>(null)
 
+  // Convert date pickers to Europe/Lisbon boundaries so day filters match local operations.
   const filters = useMemo(
     () => ({
       actorType: actor === 'all' ? null : actor,
@@ -650,16 +670,19 @@ export default function AdminAuditPage() {
       : total === 1
         ? t('audit.totalsOne')
         : t('audit.totalsPlain', { count: formatCount(total) })
+  // Lookup map reused by row formatters when an event only stores a study UUID.
   const studyTitles = useMemo(
     () => new Map((studiesQuery.data ?? []).map((study) => [study.id, study.title])),
     [studiesQuery.data],
   )
 
+  // Clears the cursor stack whenever any filter changes so paging restarts from page 1.
   function resetPaging() {
     setCursors([null])
     setPageIndex(0)
   }
 
+  // Stores the next cursor at pageIndex + 1 and advances the page pointer.
   function goNext() {
     if (nextCursor === null) {
       return
@@ -836,6 +859,7 @@ export default function AdminAuditPage() {
                     <button
                       type="button"
                       className="ad-event-toggle"
+                      // Expose row expansion state for keyboard and screen-reader users.
                       aria-expanded={isOpen}
                       onClick={() => setOpenId(isOpen ? null : item.id)}
                     >

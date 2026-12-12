@@ -1,3 +1,5 @@
+// Study data export builder (/estudos/:studyId/exportar).
+// Configures scope (all vs URL-carried filters), sensitive options (location/media/identity), column preview, and download.
 import { useMemo, useState, type ComponentType } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
@@ -66,6 +68,7 @@ const mediaTypeKeys: Record<ExportMediaType, EntriesKey> = {
   drawing: 'export.media.drawing',
 }
 
+// Inline stacked-layers icon for the media archive export toggle.
 function MediaIcon(props: IconProps) {
   return (
     <svg
@@ -105,6 +108,7 @@ const optionDefinitions: OptionDefinition[] = [
   },
 ]
 
+// Long lookup table; has to stay aligned with the backend CSV column definitions.
 const columnMetaKeys: Record<string, { labelKey: EntriesKey; descKey: EntriesKey }> = {
   entry_id: { labelKey: 'export.column.entry_id.label', descKey: 'export.column.entry_id.desc' },
   participant_alias: {
@@ -215,6 +219,7 @@ const columnMetaKeys: Record<string, { labelKey: EntriesKey; descKey: EntriesKey
   },
 }
 
+// Parses entry filter parameters forwarded from EntriesPage in the query string.
 function readFilter(searchParams: URLSearchParams): EntryFilters {
   const entryType = searchParams.get('entry_type')
   return {
@@ -232,6 +237,7 @@ function readFilter(searchParams: URLSearchParams): EntryFilters {
   }
 }
 
+// True when at least one filter criterion is active in the URL query.
 function hasAnyFilter(filters: EntryFilters): boolean {
   return Boolean(
     filters.participantId ||
@@ -246,6 +252,7 @@ function hasAnyFilter(filters: EntryFilters): boolean {
   )
 }
 
+// Extracts a short sample value for the "content" preview cell.
 function previewContent(entry: EntryOut): string {
   if (entry.entry_type === 'text') {
     return entry.body ?? t('export.preview.noFile')
@@ -259,6 +266,7 @@ function previewContent(entry: EntryOut): string {
   return t('export.preview.noFile')
 }
 
+// Formats one cell of the sample export preview table locally without triggering an actual export.
 function previewCell(entry: EntryOut, column: string, timeZone: string): string {
   const scale = scaleAnswer(entry)
   switch (column) {
@@ -330,12 +338,14 @@ function previewCell(entry: EntryOut, column: string, timeZone: string): string 
       return entry.weather?.source ?? '–'
     case 'participant_name':
     case 'participant_email':
+      // Never leak real identities in the preview table even if the switch is on.
       return t('export.column.hiddenPreview')
     default:
       return '–'
   }
 }
 
+// Converts a past export's boolean flags into status pills for the history table.
 function historyOptions(record: ExportHistoryItem): { key: string; label: string; tone: string }[] {
   const options: { key: string; label: string; tone: string }[] = []
   if (record.include_location) {
@@ -362,6 +372,7 @@ function historyOptions(record: ExportHistoryItem): { key: string; label: string
   return options
 }
 
+// Labels whether a historical export produced CSV only, media only, or a combined ZIP.
 function historyFormat(record: ExportHistoryItem): string {
   if (!record.include_media) {
     return t('export.format.csv')
@@ -369,12 +380,14 @@ function historyFormat(record: ExportHistoryItem): string {
   return record.include_csv ? t('export.format.csvMedia') : t('export.format.media')
 }
 
+// Main export page: binds scope, privacy toggles, live column preview, and export history.
 export default function ExportPage() {
   const params = useParams<{ studyId: string }>()
   const studyId = params.studyId ?? ''
   const base = `/estudos/${studyId}`
   const [searchParams] = useSearchParams()
   const filterKey = searchParams.toString()
+  // Memoise on the serialised query string so object identity stays stable across renders.
   const filters = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
   const filtered = hasAnyFilter(filters)
 
@@ -407,6 +420,7 @@ export default function ExportPage() {
 
   const previewFilters: EntryFilters = scope === 'filtered' ? filters : {}
   const entriesQuery = useEntries(studyId, { ...previewFilters, limit: 4 })
+  // Backend returns up to 4 anyway, slice is just belt-and-suspenders.
   const preview = (entriesQuery.data?.items ?? []).slice(0, 4)
 
   const total =
@@ -417,6 +431,7 @@ export default function ExportPage() {
       ? formatRange(studyQuery.data.starts_on, studyQuery.data.ends_on)
       : '—'
 
+  // Resolves filter IDs into readable labels once study metadata queries finish loading.
   const filterDescription = useMemo(() => {
     const parts: string[] = []
     const participant = participantsQuery.data?.find(
@@ -511,12 +526,14 @@ export default function ExportPage() {
   const columns = columnsQuery.data?.columns ?? []
   const columnCount = csvOff ? null : columnsQuery.data ? columns.length : null
 
+  // Switches between full-study and filtered export and clears any prior download banner.
   function changeScope(next: ExportScope) {
     setScope(next)
     setSuccess(null)
     setExportError(null)
   }
 
+  // Toggles an export option; blocks identity in the handler as well as the disabled switch.
   function toggleOption(id: OptionId) {
     if (id === 'identity' && !permissions.canIncludeIdentity) {
       return
@@ -526,12 +543,14 @@ export default function ExportPage() {
     setExportError(null)
   }
 
+  // Toggles a single media bucket (photo/audio/video/drawing) inside the media export.
   function toggleMediaType(type: ExportMediaType) {
     setMediaTypes((current) => ({ ...current, [type]: !current[type] }))
     setSuccess(null)
     setExportError(null)
   }
 
+  // Requests the export archive download and refreshes the audit-backed export history table.
   async function runExport() {
     setBusy(true)
     setSuccess(null)
@@ -577,6 +596,7 @@ export default function ExportPage() {
                 className={`en-scope-card${scope === 'all' ? ' is-selected' : ''}`}
               >
                 <input
+                  // Visually hidden native radio keeps keyboard navigation intact for the custom scope card.
                   className="en-visually-hidden"
                   type="radio"
                   role="radio"
@@ -808,6 +828,7 @@ export default function ExportPage() {
                     <span>{on ? t('export.option.on') : t('export.option.off')}</span>
                     <button
                       type="button"
+                      // Expose toggle semantics with dynamic on/off label for screen readers.
                       role="switch"
                       aria-checked={on}
                       disabled={locked}

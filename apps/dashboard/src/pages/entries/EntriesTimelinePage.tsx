@@ -1,3 +1,5 @@
+// Study entries timeline (/estudos/:studyId/registos/linha-do-tempo).
+// Renders participant lanes across day, 3-hour, and week views with collision-avoiding marker placement.
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -65,6 +67,7 @@ type TimelineItem = {
 
 const DEFAULT_DAY_START = 8
 const DEFAULT_DAY_END = 22
+// Guess before ResizeObserver fires on first paint.
 const DEFAULT_TRACK_WIDTH = 720
 const STACK_DISTANCE_PX = 12
 const STACK_STEP_PX = 16
@@ -84,6 +87,7 @@ export type PositionedMarker<T> = {
   offsetY: number
 }
 
+// Derives the day axis hour bounds from all activity windows, falling back to 08:00-22:00.
 export function studyDayAxis(
   activities: readonly { window_start: string; window_end: string }[],
 ): { startHour: number; endHour: number } {
@@ -110,6 +114,7 @@ export function studyDayAxis(
   return { startHour, endHour }
 }
 
+// Positions markers along a day track and fans close clusters vertically to avoid overlap.
 // Examples:
 // - layoutMarkers([{ key: 'a', minutes: 450, kind: 'text' }], { startHour: 8, endHour: 22 })
 //   -> [{ item: ..., fraction: 0, edge: 'before', row: 0, offsetY: 0 }]
@@ -229,19 +234,23 @@ const zoomOptions: { key: Zoom; labelKey: EntriesKey }[] = [
   { key: 'hours', labelKey: 'timeline.zoom.hours' },
 ]
 
+// Zero-pads hours/minutes for HH:00 display labels.
 function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
+// Maps [0, 1] fraction into the track's inner span, keeping 16px breathing room on both edges.
 function pos(fraction: number): string {
   return `calc(16px + (100% - 32px) * ${fraction.toFixed(4)})`
 }
 
+// Returns the Monday ISO date for a given date; noon UTC so timezone math never nudges the date onto yesterday.
 function weekStartFor(isoDate: string): string {
   const weekday = new Date(`${isoDate}T12:00:00Z`).getUTCDay()
   return addDays(isoDate, -((weekday + 6) % 7))
 }
 
+// Builds a Portuguese date-range title for the 7-day week header.
 function weekTitle(first: string, last: string): string {
   const firstRest = formatLongDate(first).split(', ')[1] ?? formatLongDate(first)
   const lastRest = formatLongDate(last).split(', ')[1] ?? formatLongDate(last)
@@ -252,6 +261,7 @@ function weekTitle(first: string, last: string): string {
     : `${firstDay} de ${firstMonth} a ${lastDay} de ${lastMonth}`
 }
 
+// 1-based study day index relative to study.starts_on.
 function dayNumberFrom(study: StudyOut | undefined, isoDate: string): number {
   if (!study?.starts_on) {
     return 1
@@ -261,6 +271,7 @@ function dayNumberFrom(study: StudyOut | undefined, isoDate: string): number {
   return Math.round((day - start) / 86_400_000) + 1
 }
 
+// Total study duration in days; defaults to 14 if the study has no dates configured yet.
 function totalDaysOf(study: StudyOut | undefined): number {
   if (!study?.starts_on) {
     return 14
@@ -271,6 +282,7 @@ function totalDaysOf(study: StudyOut | undefined): number {
   return Math.max(1, Math.round((last - start) / 86_400_000) + 1)
 }
 
+// Flattens timeline API lanes (recorded entries + unanswered prompt markers) into uniform items in study timezone.
 function itemsFromTimeline(
   data: TimelineResponse | undefined,
   timeZone: string,
@@ -322,6 +334,7 @@ function itemsFromTimeline(
   return items
 }
 
+// Interactive participant timeline page with zoom switching, filters, and bottom entry inspector.
 export default function EntriesTimelinePage() {
   const params = useParams<{ studyId: string }>()
   const studyId = params.studyId ?? ''
@@ -358,6 +371,7 @@ export default function EntriesTimelinePage() {
   const latestEntryDate = latestEntry
     ? zonedParts(latestEntry.recorded_at, timeZone).date
     : null
+  // Pick a sensible landing date: closed studies open on the last recorded entry (or end date) instead of an empty today.
   const defaultAnchor = (() => {
     if (!study?.starts_on) {
       return today
@@ -410,6 +424,8 @@ export default function EntriesTimelinePage() {
     tagId: tagFilter !== 'all' ? tagFilter : undefined,
   })
 
+  // o observer só liga quando a pista do dia está mesmo montada no DOM
+  // Depends on [zoom, timelineQuery.isSuccess] because dayTrackRef only mounts once day view is rendered.
   useEffect(() => {
     const element = dayTrackRef.current
     if (!element) {
@@ -558,8 +574,10 @@ export default function EntriesTimelinePage() {
       : (nowMinutes / 60 - dayAxis.startHour) / daySpan
 
   const dayTicks = Array.from({ length: daySpan + 1 }, (_, index) => dayAxis.startHour + index)
+  // 7 half-hour ticks cover a 3-hour slice (0, 0.5, ..., 3.0).
   const hourTicks = Array.from({ length: 7 }, (_, index) => effectiveHoursStart + index * 0.5)
 
+  // Steps backward or forward by 7 days, 1 day, or 3 hours depending on the active zoom mode.
   function navigate(delta: number) {
     if (zoom === 'week') {
       setAnchorDate(addDays(anchor, delta * 7))
@@ -575,17 +593,20 @@ export default function EntriesTimelinePage() {
     )
   }
 
+  // Jumps back to today's date and clamps the 3-hour window inside the study's active hours.
   function goToday() {
     setAnchorDate(today)
     setHoursStart(Math.min(Math.max(12, dayAxis.startHour), Math.max(dayAxis.startHour, dayAxis.endHour - HOURS_SPAN)))
   }
 
+  // Filters visible items down to one participant lane on a specific ISO day.
   function marksFor(participantId: string, date: string): TimelineItem[] {
     return rangeItems.filter(
       (item) => item.participantId === participantId && item.date === date,
     )
   }
 
+  // Builds the entry-count sublabel under a participant alias (unanswered requests excluded).
   function laneSub(participantId: string, date: string): string {
     const count = marksFor(participantId, date).filter((item) => item.kind !== 'request').length
     if (count === 0) {
@@ -594,6 +615,7 @@ export default function EntriesTimelinePage() {
     return count === 1 ? t('timeline.laneEntry') : t('timeline.laneEntries', { count })
   }
 
+  // Human-readable type label for tooltips and aria-labels, flagging spontaneous free entries.
   function itemTypeLabel(item: TimelineItem): string {
     if (item.kind === 'request') {
       return t('timeline.markRequest')
@@ -601,6 +623,7 @@ export default function EntriesTimelinePage() {
     return t(entryKindMeta[item.kind].labelKey) + (item.free ? t('timeline.markFreeSuffix') : '')
   }
 
+  // Screen-reader description for a single timeline dot/marker.
   function markAria(item: TimelineItem, date: string): string {
     return t('timeline.markAria', {
       participant: item.alias,
@@ -610,6 +633,7 @@ export default function EntriesTimelinePage() {
     })
   }
 
+  // Inline coordinates and colour for day/hours markers (hollow white for unanswered prompts).
   function markStyle(
     item: TimelineItem,
     fraction: number,
@@ -624,6 +648,7 @@ export default function EntriesTimelinePage() {
     }
   }
 
+  // Combines shape (square = free entry, hollow = request) and selection modifier classes.
   function markClass(item: TimelineItem, extra = ''): string {
     return [
       'en-mark',
@@ -695,6 +720,7 @@ export default function EntriesTimelinePage() {
     ...tags.map((tag) => ({ value: tag.id, label: tag.name })),
   ]
 
+  // Renders the full-day horizontal chart with collision-spread markers per participant lane.
   function renderDayView() {
     return (
       <div className="en-timechart">
@@ -784,6 +810,7 @@ export default function EntriesTimelinePage() {
     )
   }
 
+  // Renders the zoomed 3-hour window with half-hour grid lines and inline text callouts.
   function renderHoursView() {
     return (
       <div className="en-timechart">
@@ -845,6 +872,7 @@ export default function EntriesTimelinePage() {
                     (item.minutes / 60 - effectiveHoursStart) /
                     Math.max(1, hoursEnd - effectiveHoursStart)
                   const left = pos(fraction)
+                  // 0.68 was eyeballed so right-side labels don't clip off the card.
                   const labelOnLeft = fraction > 0.68
                   const labelTitle =
                     item.kind === 'request'
@@ -892,6 +920,7 @@ export default function EntriesTimelinePage() {
     )
   }
 
+  // Renders the 7-day overview matrix (non-interactive summary dots per participant/day).
   function renderWeekView() {
     return (
       <div className="en-week">
@@ -949,6 +978,7 @@ export default function EntriesTimelinePage() {
                         <span
                           key={item.key}
                           className={`en-week-dot${item.kind === 'request' ? ' is-request' : ''}`}
+                          // Week dots are non-interactive spans, so expose them as labelled images for screen readers.
                           role="img"
                           aria-label={markAria(item, date)}
                           style={{

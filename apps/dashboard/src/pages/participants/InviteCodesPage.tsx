@@ -1,3 +1,5 @@
+// Study invite codes and waiting-room approvals page (/estudos/:studyId/participantes/codigos).
+// Lets researchers create/edit poster codes and approve or decline participants waiting to join.
 import { useMemo, useState } from 'react'
 import '../../styles/participants.css'
 import '../../styles/activities.css'
@@ -34,6 +36,7 @@ type ConfirmDecision = {
   entry: ApprovalOut
 }
 
+// Main invite codes and waiting-room management view with live SSE refresh.
 export default function InviteCodesPage() {
   const { studyId = '' } = useParams<{ studyId: string }>()
   const approvals = useApprovals(studyId)
@@ -43,6 +46,7 @@ export default function InviteCodesPage() {
   const write = useStudyWritable(studyId, 'member')
   const [editing, setEditing] = useState<StudyCodeOut | null>(null)
   const [confirming, setConfirming] = useState<ConfirmDecision | null>(null)
+  // Subscribe to SSE study events so new waiting-room entries appear without manual reload.
   useStudyLiveRefresh(studyId, [participantsKeys.root])
 
   const waiting = useMemo(() => approvals.data ?? [], [approvals.data])
@@ -50,6 +54,7 @@ export default function InviteCodesPage() {
   const blockedMessage =
     !write.isLoading && !write.writable ? studyWriteReasonMessage(write.reason) : ''
 
+  // One shared slot for whichever mutation failed last.
   const actionError =
     approve.error instanceof ParticipantsApiError
       ? approve.error.code
@@ -77,6 +82,7 @@ export default function InviteCodesPage() {
   const singleWaitingCode = waitingCodes.length === 1 ? waitingCodes[0] : null
   const pendingDecision = approve.isPending || decline.isPending
 
+  // Confirms the queued approve or decline action and closes the modal once settled.
   function submitDecision() {
     if (!confirming || !write.writable) return
     const targetId = confirming.entry.participant_id
@@ -103,6 +109,7 @@ export default function InviteCodesPage() {
           <button
             type="button"
             className="btn btn-p"
+            // Keep disabled button visible with an explanation when the study is read-only.
             disabled
             title={blockedMessage || undefined}
           >
@@ -352,6 +359,7 @@ export default function InviteCodesPage() {
           }
           closeLabel={t('action.close')}
           onClose={() => {
+            // Keep the modal open while approve/decline is in flight so the user sees errors or completion.
             if (!pendingDecision) setConfirming(null)
           }}
           footer={

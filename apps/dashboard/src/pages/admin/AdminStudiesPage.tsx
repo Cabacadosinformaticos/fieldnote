@@ -1,3 +1,5 @@
+// Platform-wide studies directory (/admin/estudos).
+// Summarises study states, teams, participant totals, and adherence without exposing participant identities.
 import { Link } from 'react-router-dom'
 import { useStudies, type AdminStudy, type ScheduleStyle } from '../../api/admin'
 import { formatDateOnly } from '../../components/admin/format'
@@ -38,6 +40,7 @@ const roleLabel: Record<StudyRole, AdminKey> = {
 
 const DAY_MS = 86_400_000
 
+// Formats a study's start/end date range or returns a "no dates" fallback.
 function datesLabel(study: AdminStudy): string {
   if (!study.starts_on && !study.ends_on) {
     return t('studies.noDates')
@@ -45,6 +48,7 @@ function datesLabel(study: AdminStudy): string {
   return `${formatDateOnly(study.starts_on)} a ${formatDateOnly(study.ends_on)}`
 }
 
+// Parses YYYY-MM-DD as UTC midnight; Date.UTC avoids DST shifting a date by one hour and breaking floor().
 function dateValue(value: string | null): number | null {
   if (!value) {
     return null
@@ -56,11 +60,13 @@ function dateValue(value: string | null): number | null {
   return Date.UTC(year, month - 1, day)
 }
 
+// Today's local calendar date projected onto UTC midnight so day diffs match dateValue().
 function localToday(): number {
   const now = new Date()
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
 }
 
+// Computes relative day progress ("Day X of Y") for running studies or elapsed days for closed ones.
 function dateNote(study: AdminStudy): string {
   const start = dateValue(study.starts_on)
   const end = dateValue(study.ends_on)
@@ -82,6 +88,7 @@ function dateNote(study: AdminStudy): string {
   return t(stateMeta[study.status].noteKey)
 }
 
+// Joins a list in European Portuguese style ("A, B e C").
 function joinPt(parts: string[]): string {
   if (parts.length <= 1) {
     return parts.join('')
@@ -89,10 +96,12 @@ function joinPt(parts: string[]): string {
   return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`
 }
 
+// Selects singular or plural i18n key for integer KPI counts.
 function countLabel(count: number, one: AdminKey, other: AdminKey): string {
   return t(count === 1 ? one : other, { count })
 }
 
+// Builds the KPI sub-caption showing whether a metric comes from one study or several.
 function byStudy(studies: AdminStudy[], value: (study: AdminStudy) => number): string {
   const withValues = studies.filter((study) => value(study) > 0)
   if (withValues.length === 0) {
@@ -107,14 +116,17 @@ function byStudy(studies: AdminStudy[], value: (study: AdminStudy) => number): s
   return t('studies.kpi.byStudyMany', { count: withValues.length })
 }
 
+// Prefers the researcher's display name and falls back to email.
 function memberName(member: AdminStudy['team'][number]): string {
   return member.name?.trim() || member.email
 }
 
+// Formats integer metrics with pt-PT thousands separators.
 function formatMetric(value: number): string {
   return value.toLocaleString('pt-PT')
 }
 
+// Formats study adherence percentage, or "-" when no prompts have been answered/scheduled yet.
 function formatAdherence(study: AdminStudy): string {
   if (study.adherence_percentage === null) {
     return '-'
@@ -124,6 +136,7 @@ function formatAdherence(study: AdminStudy): string {
   })} %`
 }
 
+// Returns the caption indicating whether adherence covers today or the final study total.
 function adherenceNote(study: AdminStudy): string {
   if (study.adherence_period === 'today') {
     return t('studies.adherence.today')
@@ -134,6 +147,7 @@ function adherenceNote(study: AdminStudy): string {
   return t('studies.adherence.none')
 }
 
+// Admin overview of all studies on the platform, deduplicating investigators across teams.
 export default function AdminStudiesPage() {
   const studiesQuery = useStudies()
   const studies = studiesQuery.data ?? []
@@ -141,6 +155,7 @@ export default function AdminStudiesPage() {
   const running = studies.filter((study) => study.status === 'running').length
   const draft = studies.filter((study) => study.status === 'draft').length
   const closed = studies.filter((study) => study.status === 'closed').length
+  // Deduplicate researchers who belong to more than one study before counting.
   const investigators = new Map(
     studies.flatMap((study) => study.team.map((member) => [member.user_id, memberName(member)])),
   )
@@ -288,6 +303,7 @@ export default function AdminStudiesPage() {
                       <Link
                         className="ad-btn-sm"
                         to={`/estudos/${study.id}/visao-geral`}
+                        // Include the study title so screen readers can tell row links apart.
                         aria-label={t('studies.openAria', { title: study.title })}
                       >
                         {t('studies.open')}
