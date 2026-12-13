@@ -48,7 +48,14 @@ for service in $(node_services "$TARGET_NODE"); do
   fi
 done
 
-log "$SCENARIO: target $TARGET_NODE (${DISCONNECTED[*]})"
+# The storage node is also on edge (Traefik serves /media from it), and Garage
+# finds its peers by name, which resolves on either network. Left on edge, the
+# isolated node keeps talking to the pair and nothing is partitioned, so it
+# leaves edge too. The API replica stays on edge: the gateways still reach it.
+EDGE_NETWORK="${CLUSTER_NETWORK%cluster}edge"
+EDGE_CUT="garage${TARGET_NODE#node}"
+
+log "$SCENARIO: target $TARGET_NODE (${DISCONNECTED[*]}; $EDGE_CUT also off edge)"
 
 if [ "${#DISCONNECTED[@]}" -eq 0 ]; then
   log "precondition failed: no container of $TARGET_NODE is on $CLUSTER_NETWORK"
@@ -79,6 +86,7 @@ restore() {
     for service in "${DISCONNECTED[@]}"; do
       docker network connect "$CLUSTER_NETWORK" "$service" >/dev/null 2>&1 || true
     done
+    docker network connect "$EDGE_NETWORK" "$EDGE_CUT" >/dev/null 2>&1 || true
     PARTITIONED=0
   fi
 }
@@ -88,6 +96,7 @@ partition_ms="$(now_ms)"
 for service in "${DISCONNECTED[@]}"; do
   docker network disconnect -f "$CLUSTER_NETWORK" "$service" >/dev/null
 done
+docker network disconnect -f "$EDGE_NETWORK" "$EDGE_CUT" >/dev/null
 PARTITIONED=1
 
 # The connected pair must keep both database roles and 2 of 3 members.

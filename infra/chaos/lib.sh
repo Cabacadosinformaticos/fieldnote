@@ -155,6 +155,9 @@ if [ "$TARGET_MODE" = nodes ]; then
         done
         service=$1
         shift
+        # compose exec keeps stdin open, docker exec does not without -i: a password read
+        # from stdin would arrive empty and the command fail quietly.
+        case " $* " in *" --password-stdin "*) options+=(-i) ;; esac
         docker exec "${options[@]}" "$service" "$@"
         ;;
       stop|start|restart)
@@ -191,6 +194,9 @@ if [ "$TARGET_MODE" = nodes ]; then
   }
   tunnel 1 8090
   tunnel 2 8092
+  # Mailpit (node 1, loopback 8026): the load generator reads the researcher's account link there.
+  tunnel 1 8026
+  export FIELDNOTE_LOADGEN_MAILPIT_URL="${FIELDNOTE_LOADGEN_MAILPIT_URL:-http://127.0.0.1:18026}"
   # Clean up background SSH tunnel processes on exit.
   stop_tunnels() { [ "${#TUNNEL_PIDS[@]}" -eq 0 ] || kill "${TUNNEL_PIDS[@]}" 2>/dev/null || true; }
   # Give the tunnels a moment to bind local ports before the precondition checks fire.

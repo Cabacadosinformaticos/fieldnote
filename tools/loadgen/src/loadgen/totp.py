@@ -35,4 +35,4 @@ def generate_code(secret: str, at: datetime | None = None) -> str:
     return str(value % 10**DIGITS).zfill(DIGITS)
 
 
-__all__ = ["generate_code"]
+__all__ = ["PERIOD_SECONDS", "generate_code"]
