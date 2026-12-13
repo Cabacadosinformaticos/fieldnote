@@ -212,7 +212,7 @@ def process_media(
     if info.kind == "photo":
         return process_photo(
             input_path,
-            workdir / "processed.jpg",
+            workdir / ("processed.png" if info.mime_type == "image/png" else "processed.jpg"),
             workdir / "thumbnail.jpg",
             timeout=timeout,
         )
@@ -233,7 +233,12 @@ def process_photo(
     *,
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> ProcessedMedia:
-    """Re-encode a photo as JPEG without metadata and write a 480 px thumbnail."""
+    """Re-encode a photo without metadata and write a 480 px JPEG thumbnail.
+
+    Photos become JPEG. PNG stays PNG with its alpha channel, because drawings are transparent
+    strokes that the dashboard lays over the background photo; a JPEG would turn the transparent
+    area black.
+    """
     input_path = Path(input_path)
     output_path = Path(output_path)
     thumbnail_path = Path(thumbnail_path)
@@ -245,6 +250,12 @@ def process_photo(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
 
+    keep_alpha = info.mime_type == "image/png"
+    codec_args = (
+        ["-c:v", "png", "-pix_fmt", "rgba", "-f", "image2"]
+        if keep_alpha
+        else ["-c:v", "mjpeg", "-q:v", "2", "-pix_fmt", "yuvj420p"]
+    )
     _encode(
         [
             FFMPEG,
@@ -265,22 +276,17 @@ def process_photo(
             "-1",
             "-map_chapters",
             "-1",
-            "-c:v",
-            "mjpeg",
-            "-q:v",
-            "2",
-            "-pix_fmt",
-            "yuvj420p",
+            *codec_args,
             str(output_path),
         ],
         output_path,
         timeout,
     )
-    _extract_photo_thumbnail(input_path, thumbnail_path, timeout)
+    _extract_photo_thumbnail(input_path, thumbnail_path, timeout, flatten=keep_alpha)
 
     return ProcessedMedia(
         kind="photo",
-        mime_type="image/jpeg",
+        mime_type="image/png" if keep_alpha else "image/jpeg",
         path=output_path,
         thumbnail_path=thumbnail_path,
         thumbnail_mime_type="image/jpeg",
@@ -301,7 +307,9 @@ def generate_thumbnail(
         return None
     thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
     if info.kind == "photo":
-        _extract_photo_thumbnail(input_path, thumbnail_path, timeout)
+        _extract_photo_thumbnail(
+            input_path, thumbnail_path, timeout, flatten=info.mime_type == "image/png"
+        )
     else:
         _extract_video_thumbnail(input_path, thumbnail_path, timeout)
     return thumbnail_path
@@ -482,8 +490,20 @@ def _audio_mime(format_name: str) -> str:
     return "application/octet-stream"
 
 
-def _extract_photo_thumbnail(input_path: Path, thumbnail_path: Path, timeout: int) -> None:
-    """Scale a photo down to at most 480px on its longest side as a stripped JPEG."""
+def _extract_photo_thumbnail(
+    input_path: Path, thumbnail_path: Path, timeout: int, *, flatten: bool = False
+) -> None:
+    """Scale a photo down to at most 480px on its longest side as a stripped JPEG.
+
+    With ``flatten`` the image is first laid on white, so transparent drawings keep dark strokes
+    readable instead of turning black on black.
+    """
+    video_filter = (
+        f"split[bg][fg];[bg]drawbox=c=white:t=fill[white];[white][fg]overlay=format=auto,"
+        f"{THUMBNAIL_SCALE}"
+        if flatten
+        else THUMBNAIL_SCALE
+    )
     _encode(
         [
             FFMPEG,
@@ -501,7 +521,7 @@ def _extract_photo_thumbnail(input_path: Path, thumbnail_path: Path, timeout: in
             "-frames:v",
             "1",
             "-vf",
-            THUMBNAIL_SCALE,
+            video_filter,
             "-map_metadata",
             "-1",
             "-c:v",

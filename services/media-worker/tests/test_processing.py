@@ -219,3 +219,61 @@ def test_probe_rejects_disallowed_demuxer_containers(
 
     with pytest.raises(MediaProcessingError, match="unsupported container"):
         probe_media(fake_file)
+
+
+def test_transparent_png_keeps_alpha_and_gets_a_white_thumbnail(tmp_path: Path) -> None:
+    """A drawing (transparent PNG) stays PNG with alpha; its thumbnail is flattened on white."""
+    import subprocess
+
+    from media_worker.processing import FFMPEG
+
+    drawing = tmp_path / "drawing.png"
+    # Fully transparent 200x100 canvas with one opaque black box, like a stroke on a drawing.
+    subprocess.run(
+        [
+            FFMPEG,
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black@0.0:s=200x100,format=rgba",
+            "-vf",
+            "drawbox=x=90:y=40:w=20:h=20:c=black@1.0:t=fill",
+            "-frames:v",
+            "1",
+            str(drawing),
+        ],
+        check=True,
+    )
+
+    result = process_media(drawing, tmp_path / "work")
+
+    assert result.mime_type == "image/png"
+    stream = first_stream(probe(result.path), "video")
+    assert stream["codec_name"] == "png"
+    assert stream["pix_fmt"] == "rgba"
+    assert result.thumbnail_path is not None
+    # Corner pixel of the thumbnail must be white (flattened), not black.
+    corner = subprocess.run(
+        [
+            FFMPEG,
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-i",
+            str(result.thumbnail_path),
+            "-vf",
+            "crop=2:2:0:0",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    assert all(channel > 240 for channel in corner)
