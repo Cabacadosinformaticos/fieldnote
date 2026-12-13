@@ -1,0 +1,22 @@
+FS9 restore drill, VM-per-node cluster, 2026-12-09 18:37-18:45 UTC (run by hand, not fs9-restore-backup.sh)
+
+Goal: show that an archive written by the cluster can be restored on the off-host recovery
+machine, which is the only place that holds the private key.
+
+1. Cluster (fieldnote-n1, container backup1):
+   python -m backup stats -> entries=905 media_objects=258 bucket_objects=496 pending_participants=0
+   python -m backup run   -> archive=fieldnote-20261209T183750Z-045ac6fc.fnb entries=905 media_objects=258 bucket_objects=496
+2. CT 320 fieldnote-offsite: run-offsite.sh pulled the archive over the read-only Garage key.
+3. CT 320: decrypted and extracted with /root/.fieldnote/backup_private.pem
+   (backup.archive.extracted_archive): 0.25 s, 496 objects in the archive,
+   database.dump sha256 prefix 393e15add2170f30, 442894 bytes.
+4. Throwaway PostgreSQL 17.8 (container fn-testpg on VM 260, empty database fs9drill):
+   pg_restore --no-owner --no-privileges in 186 ms.
+   Restored counts: entry=905 media_object=258 study=14 participant=80 alembic=0014_wave3_features
+   Cluster primary at the same time: entry=905 media_object=258 alembic=0014_wave3_features
+5. Not covered: the objects were checked in the archive (496 = bucket_objects) but not uploaded
+   to a throwaway Garage; the full stack restore with objects is the single-VM FS9 run.
+6. Cleanup: plaintext dump shredded on CT 320, the Proxmox host, the laptop and VM 260;
+   database fs9drill dropped.
+
+Verdict: PASS (database and object manifest match the source counts).
