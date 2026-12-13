@@ -8,7 +8,7 @@ Every image in this folder, with its caption. The diagrams are also in
 |---|---|
 | [img_01_system-architecture.png](img_01_system-architecture.png) | Figure 1. Component architecture and data flows between clients, gateways, services and data clusters. |
 | [img_02_components.png](img_02_components.png) | Figure 2. Components of the built system and the logical node each one runs on. |
-| [img_03_deployment.png](img_03_deployment.png) | Figure 3. Deployment on one virtual machine split into three logical nodes, with replication between nodes. |
+| [img_03_deployment.png](img_03_deployment.png) | Figure 3. Deployment on three virtual machines, one per node, with replication between nodes. |
 | [img_04_data-model.png](img_04_data-model.png) | Figure 4. Data model in PostgreSQL. Dashed lines are logical references without a foreign key. |
 | [img_05_entry-submission.png](img_05_entry-submission.png) | Figure 5. Sequence for recording and sending an entry with media, including the offline queue and the outbox. |
 | [img_06_database-failover.png](img_06_database-failover.png) | Figure 6. Sequence for the automatic failover of the PostgreSQL primary. |
