@@ -115,7 +115,7 @@ not cached.
 A network partition is simulated by disconnecting every container of one node from `cluster`.
 The isolated node can no longer reach the other two, its API replica fails its health check and
 Traefik stops sending it requests. Only a split of one node against two is tested; packet loss and latency are not simulated. The partition test
-(scenario 7) passed on the single-VM cluster and has not been repeated with one VM per node.
+(scenario 7) passed on the single-VM cluster four times and once with one VM per node (node 3 isolated, 14.7 s to rejoin; the first attempt failed because the script left the storage node on the `edge` network, which was fixed).
 A `backups` route of Traefik to Garage has an `ipAllowList` of `172.18.0.0/16` (the Docker `docker_gwbridge`), so
 only traffic that came in through the published loopback port is allowed; a request through the Tailscale gateways gets 403.
 
