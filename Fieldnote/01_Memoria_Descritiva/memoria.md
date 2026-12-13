@@ -1,7 +1,8 @@
 # Descriptive report: Fieldnote
 
-Version 2, 11 November 2026 (second delivery). The platform is built and runs as a working prototype;
-this version describes it as built. The phone fault test (FS8) was run on the Android emulator; a run on a physical phone is planned for the final delivery.
+Version 3, 9 December 2026 (final delivery). The platform is built and runs; this version describes
+it as built. The phone fault test (FS8) was run on the Android emulator. Tests on a physical phone,
+including push with the app closed, are planned for 14 December 2026.
 
 ## Identification
 
@@ -33,15 +34,15 @@ this version describes it as built. The phone fault test (FS8) was run on the An
 
 Fieldnote is a distributed platform for mobile ethnography and diary studies. Participants use their phones to record experiences where and when they happen, over days or weeks, following activities set by a researcher. An entry recorded in the moment cannot be collected again, so losing one means losing the data point. This is why the system is distributed and fault tolerant.
 
-The platform is built and runs. Researchers use a web dashboard to create studies and activities, invite participants with personal codes, poster codes or a volunteer pool, follow entries and adherence in real time, tag entries and export the data. Participants use an Android app to join a study by QR code or typed code, accept the consent, receive prompts and record text, photo, video, audio, scale or choice entries with date, time and, when the study asks for it, location. The app keeps entries in a local queue while offline and resends them without duplicates. Administrators manage researcher accounts, the audit log and data erasure.
+The platform is built and runs. Researchers use a web dashboard to create studies and activities, invite participants with personal codes, poster codes or a volunteer pool, follow entries and adherence in real time, tag entries and export the data. Participants use an Android app, in Portuguese, to join a study by QR code or typed code, accept the consent, receive prompts and record text, photo, video, audio, scale, choice or drawing entries with date, time and, when the study asks for it, location, route and weather, or pick a picture from the gallery. Researchers can also send an activity at once to chosen participants, reuse activities as templates, keep a field notebook outside any study and see a study overview, and a study closes by itself after its end date. The app keeps entries in a local queue while offline and resends them without duplicates. Administrators manage researcher accounts, the audit log and data erasure.
 
-The backend runs as three logical nodes on one virtual machine, reached through two Tailscale gateways with HTTPS. Each node holds an API replica and one member of each data cluster: PostgreSQL with Patroni, RabbitMQ with quorum queues and Garage object storage with three copies of every file. We tested eleven failure scenarios with scripts, and all pass. Nine ran on the server, each four times (36 of 36 passed): the database leader is replaced in 27.2 s on average, a gateway failure loses none of 480 entries sent from ten simulated phones, the loss of a storage node loses none of 119 photo entries, and a standby scheduler takes over in 13.5 s. The restore of the encrypted backup passes on the development stack, and the phone in airplane mode passes on the Android emulator. The whole stack starts with Docker Compose and is monitored with Prometheus and Grafana.
+The backend runs as three nodes, one on each of three virtual machines of one Proxmox host, reached through two Tailscale gateways with HTTPS. Each node holds an API replica and one member of each data cluster: PostgreSQL with Patroni, RabbitMQ with quorum queues and Garage object storage with three copies of every file. We tested twelve failure scenarios with scripts, the twelfth being the power-off of a whole virtual machine. Scenarios 1 to 7, 10 and 11 ran on the server on the single-VM cluster, each four times (36 of 36 passed): the database leader is replaced in 27.2 s on average, a gateway failure loses none of 480 entries sent from ten simulated phones, the loss of a storage node loses none of 119 photo entries, and a standby scheduler takes over in 13.5 s. On 9 December 2026 scenarios 1, 2, 3 and 12 passed once each on the three-VM topology; powering off the virtual machine that held the database leader gave a new leader in 36.0 s, and the other virtual machine in 42.8 s, in single runs. The restore of the encrypted backup passes on the development stack, and the phone in airplane mode passes on the Android emulator. The whole stack starts with Docker Compose and is monitored with Prometheus and Grafana.
 
-The artificial intelligence component is a constraint satisfaction scheduler implemented from scratch, with backtracking, forward checking, MRV, LCV and AC-3, which decides when to prompt each participant. On generated studies of up to 100 participants it breaks no constraint, while fixed-hour prompting overloads slots and breaks minimum gaps. On 300 small studies it matched an exhaustive search every time. AC-3 reports the clashes of minimum gaps and leaves to the search the choice of which prompt to drop. The scheduler also weighs load by entry type and shares capacity across studies.
+The artificial intelligence component is a constraint satisfaction scheduler implemented from scratch, with backtracking, forward checking, MRV, LCV and AC-3, which decides when to prompt each participant. On generated studies of up to 100 participants it breaks no constraint, while fixed-hour prompting overloads slots and breaks minimum gaps. On 300 small studies it matched an exhaustive search every time. AC-3 reports the clashes of minimum gaps and leaves to the search the choice of which prompt to drop, and an upper bound computed from those clashes is used by branch and bound. The score has a receptivity term that favours the part of the day in which the participant has answered most often. The scheduler also weighs load by entry type and shares capacity across studies.
 
-Security measures include Argon2id passwords, account lockout, time-limited signed media URLs, removal of location metadata from media, an audit log, encrypted backups and erasure of participant data.
+Security measures include Argon2id passwords, account lockout, time-limited signed media URLs, removal of location metadata from media, an audit log that the database keeps append-only, one database role for each service, backups encrypted with a public key and pulled to a second server that holds the private key, and erasure of participant data.
 
-The main limits are that the three nodes share one machine, the app was built for Android only, and rate limiting is not implemented.
+The main limits are that the three virtual machines share one physical host, the app was built for Android only, and rate limiting at the gateways is not implemented.
 
 ## Context
 
@@ -103,6 +104,7 @@ repository:
 | Git and GitHub | Version control and issues |
 | GitHub Projects | Backlog, task owners and dates, milestones, board |
 | Docker and Docker Compose | Running the whole stack on the server or on a laptop |
+| Proxmox | The three virtual machines of the cluster |
 | Visual Studio Code | Development |
 | Figma | Mockups of the app and the portal (68 screens) |
 | Mermaid, PlantUML and Graphviz | Diagrams: concept map, use cases, architecture, deployment, data model, sequences |
@@ -125,7 +127,9 @@ repository:
 | Media processing | ffmpeg, an open-source tool that converts audio and video; used to make thumbnails and to convert phone videos to one format that plays everywhere |
 | Access and routing | Tailscale (two gateway containers with HTTPS), Traefik |
 | Push notifications | Expo Push |
-| Backup | Encrypted archives (AES-256-GCM) of the database and the media bucket |
+| Weather | Open-Meteo, called from the phone for entries that have a location |
+| Drawing, gallery and route | react-native-svg, react-native-view-shot, expo-image-picker, expo-location |
+| Backup | Archives of the database and the media bucket, encrypted with a public key (RSA-OAEP for the key, AES-256-GCM for the data), pulled to a second machine |
 
 The design was reviewed by the lecturers during the first delivery: the Artificial Intelligence lecturer approved the
 scheduler on 1 October 2026, the Distributed Systems lecturer approved the architecture and the
@@ -145,18 +149,19 @@ Security lecturers.
 
 ### Description of the solution
 
-Fieldnote is a working prototype. It runs on the team's own server as one virtual machine with
-three logical nodes, and the same project starts on a laptop with Docker Compose.
+Fieldnote runs on the team's own server as three virtual machines, one for each node, and the
+same project starts on one host or on a laptop with Docker Compose.
 
 | Part | What it does |
 |---|---|
 | `services/api` | FastAPI REST API: studies, activities, participants, entries, signed upload URLs, server-sent events for the live dashboard, export, audit log, erasure; an outbox relay publishes events to RabbitMQ without losing any between the database and the broker |
 | `services/scheduler` | Constraint satisfaction planner and push notifications; two replicas, one holds a lease and the other takes over if it fails |
 | `services/media-worker` | ffmpeg thumbnails, video conversion to one format and removal of location metadata from media |
-| `services/backup` | Daily encrypted archive (AES-256-GCM) of the database and the media bucket, with restore |
+| `services/backup` | Daily archive of the database and the media bucket, encrypted with a public key so that the cluster cannot decrypt it, with restore |
 | `apps/dashboard` | React dashboard for researchers and administrators, served by the API replicas |
 | `apps/mobile` | Expo app with a local SQLite queue; it knows both gateways and retries on the second when the first fails |
-| `infra/deploy` | Compose projects for development and for the cluster: Patroni and etcd, RabbitMQ quorum queues, Garage with three zones, three API replicas, two Tailscale gateways, Prometheus and Grafana |
+| `infra/deploy` | Compose projects for development, for the single-host cluster and for the three virtual machines (with `cluster.sh`): Patroni and etcd, RabbitMQ quorum queues, Garage with three zones, three API replicas, two Tailscale gateways, Prometheus and Grafana |
+| `infra/backup-offsite` | Scripts for the second machine that pulls and verifies the encrypted backups and holds the private key |
 | `infra/chaos`, `tools/loadgen`, `tools/demo-data` | Failure scripts, a load generator that reports lost or duplicated entries, and a seeded demonstration study |
 
 The design is documented in `04_Documentacao_Tecnica` and the 68 mockups of the app and the portal
@@ -168,15 +173,20 @@ are in `05_Artefactos/mockups`.
   codes (with optional approval) or the volunteer pool, follow adherence and entries live, tag
   and filter entries, and export CSV tables with the media, all of it or by type.
 - Participants join by QR code or typed code, accept the consent, declare availability, receive
-  prompts and record text, photo, video, audio, scale or choice entries with time and location.
-  They can join several studies, create an optional account, leave a study and erase their data.
+  prompts and record text, photo, video, audio, scale, choice or drawing entries with time and,
+  when asked, location, route and weather, or pick a picture from the gallery. Local notifications
+  back up the push. They can join several studies, create an optional account, leave a study and
+  erase their data.
+- Researchers can also send an activity now to chosen participants, save activities as templates,
+  keep a field notebook outside any study, see a study overview and have a study close by itself
+  after its end date.
 - Administrators manage researcher accounts, read the audit log, see the volunteer pool in
-  aggregate and handle erasure requests, confirmed with a one-time code.
+  aggregate and handle erasure requests, confirmed with a one-time code. An administrator can reset the one-time-code enrolment of another account.
 - Entries carry a UUID created on the phone, so a resend after a failure never duplicates one.
 
-Fault tolerance was measured with the failure scripts on the server. All eleven scenarios pass.
-Each of the nine cluster scenarios was run four times on the server and passed every time
-(36 of 36); the first run was on 9 November 2026. The values below are the mean of the four runs:
+Fault tolerance was measured with the failure scripts on the server. All twelve scenarios pass.
+Each of the nine cluster scenarios 1 to 7, 10 and 11 was run four times on the single-VM cluster and passed every time
+(36 of 36); the first run was on 9 November 2026. The values below are the mean of the four runs, except the last two rows:
 
 | Scenario | Measured result |
 |---|---|
@@ -191,8 +201,9 @@ Each of the nine cluster scenarios was run four times on the server and passed e
 | Kill the active scheduler | The standby takes over in 13.5 s, no duplicate plan |
 | Restore the encrypted backup | Passes on the development stack |
 | Phone in airplane mode | Passes on the Android emulator: 3 entries recorded offline reached the server about 2 s after the network came back, each once |
+| Power off a whole virtual machine | Single runs on 9 December 2026 on the three-VM topology, on the VM of node 1 and of node 2: the surviving nodes keep serving and a new database leader is elected in 36.0 s and 42.8 s |
 
-The airplane mode scenario has not been run on a physical phone yet; that run is planned for the final delivery.
+The airplane mode scenario has not been run on a physical phone yet; real-phone tests are planned for 14 December 2026. The scenarios were run once on the three-VM topology, so the figures of the last row are not a mean.
 
 ### Relevant contributions
 
@@ -244,16 +255,22 @@ The airplane mode scenario has not been run on a physical phone yet; that run is
 
 ### Limitations
 
-- The three nodes are logical and share one virtual machine. Losing that machine, its power or
-  its network link is outside the fault model, and starting the stack elsewhere is manual.
+- The three nodes are three virtual machines of one physical Proxmox host. Losing that host, its
+  power or its network link is outside the fault model, and starting the stack elsewhere is manual.
+  The overlay network between the virtual machines is not encrypted.
 - Network failures are simulated by cutting one node off from the other two. Packet loss,
   latency and other partitions are not tested.
 - The phone fault test (FS8) ran on the Android emulator only. The camera and microphone were tested only on the
-  emulator, and push notifications need the Firebase key in the Expo project.
+  emulator, and push with the app closed has not been tested on a physical phone.
+- The weather is looked up by the phone at Open-Meteo, with the position rounded to about 1 km.
+- There were no tests with real participants, for ethics reasons: the tests use generated data.
 - The app is built and tested for Android only.
 - Access is limited to devices on the project's Tailscale network.
-- Rate limiting at the gateways is not configured (the API only throttles sign-in), and objects left in storage by uploads that never
-  completed are not cleaned up.
+- Rate limiting at the gateways is not configured (the API limits invite lookups per IP address and
+  throttles sign-in), and there are no Prometheus alert rules. The containers do not drop Linux
+  capabilities, and `nosniff` is not set at Traefik.
+- The backups are kept 6 days on the cluster and 7 days on the second server. The longer retention
+  never exceeds the 7 days before an erasure started in the app completes.
 - Entries still in the app queue are lost if the app is uninstalled before they are sent.
 - Most scheduler searches end at their node budget, so the plan is the best found, not a proven
   optimum. Its effect on participants' response rates is not measured, because that needs a real
@@ -261,15 +278,13 @@ The airplane mode scenario has not been run on a physical phone yet; that run is
 
 ### Future work
 
-- Run FS8 on a physical phone, and give each logical node its own virtual machine for the final delivery.
-- Add rate limiting and the cleanup of orphan uploads.
-- Stream the export instead of building it whole.
-- A lower bound for branch and bound from the AC-3 clashes.
-- Predict the chance that a participant answers at a given time from their history, and use it in
-  the scheduler.
+- Run FS8 and push with the app closed on a physical phone.
+- Add rate limiting at the gateways and Prometheus alert rules.
+- Predict the chance that a participant answers at a time that fits their situation, using live
+  phone context. The scheduler already uses the share of answers by part of the day.
 - Include the media processing queue in the load model, and adjust planned prompts to live phone
   context within their slot.
-- Transcription of audio entries, a map of the entries of a study, and activities triggered by
+- Transcription of audio entries, a map of all the entries of a study, and activities triggered by
   arriving at a place.
 - Automatic anonymisation of faces in exported photos.
 - Opening the platform to participants outside the project's private network.

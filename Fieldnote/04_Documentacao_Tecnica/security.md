@@ -1,6 +1,6 @@
 # Security
 
-Status: implemented, 11 November 2026, with the gaps listed in [implementation status](#implementation-status).
+Status: implemented, 9 December 2026, with the gaps listed in [implementation status](#implementation-status).
 The measures were written on 29 September 2026 and extended on 2 and 3 October 2026 (volunteer pool, erasure from the app,
 several studies on one phone, study codes, exclusion of pending erasures from the backups, optional participant account,
 device check against joining twice) and on 8 November 2026 (origin of audit rows). The threat model
@@ -76,7 +76,7 @@ and threat. The residual risk of each row is in the sections below.
 | Dashboard to API | R: a researcher denies having exported data | Every export is written to the audit log with the content chosen |
 | Dashboard to API | I: an export that identifies people | Exports leave out identity, location and media by default |
 | API to PostgreSQL | I: reading the identity table | Read limited to the study owner and administrators, and audited |
-| Media worker to object storage | E: a malicious file exploits ffmpeg | Non-root container. Own credentials without access to identities, and dropped capabilities, are not implemented: the services share one database user and the containers keep the default Docker capabilities |
+| Media worker to object storage | E: a malicious file exploits ffmpeg | Non-root container. Own database role without access to identities or entry content; ffmpeg runs with a protocol whitelist and a demuxer whitelist. Dropped capabilities are not implemented: the containers keep the default Docker capabilities |
 | Media worker | I: GPS in photos | Metadata stripped when the activity does not ask for location; original not downloadable until processed |
 | Clients to gateways | D: excess of requests | Per-account login lockout and per-IP and per-account limits on account sign-in codes in the API, three API replicas. Rate limits at Traefik are not configured |
 | Clients to gateways | I: eavesdropping | WireGuard through Tailscale, with HTTPS (ts.net certificate) on top |
@@ -86,9 +86,13 @@ and threat. The residual risk of each row is in the sections below.
 | Participant app to API | S, E: account takeover | An account needs a method the person holds. The email is the weakest link: whoever controls the mailbox controls the account, which is why the recovery code is the default. A restore replaces the device tokens, so the old phone stops working and the person can see the change. See participant account |
 | Participant app to API | S: a forged Google sign-in | Design: the ID token is accepted only after the signature is checked against the public keys of Google, with issuer, audience, expiry and nonce. Not implemented, the method is off. See participant account |
 | API to PostgreSQL | I: linking participations through an account or a device hash | The account link is a table that no researcher query reads, the device hash is salted for each study, and the Android ID is stored nowhere. The platform can still link participations of one account: declared limitation |
-| Participant app to API | I: guessing invite codes through the invitation card | The card shows study information only, never participant data. A per-IP attempt limit on the lookup is not implemented; guessing relies on the size of the code space |
+| Participant app to API | I: guessing invite codes through the invitation card | The card shows study information only, never participant data. The API allows 20 failed lookups or accepts per client address in 10 minutes, stored in `invite_attempt` as a hash of the address and shared by the replicas (`429 too_many_attempts`); guessing also relies on the size of the code space |
 | Participant app to API | R, E: an erasure or a withdrawal started by someone who holds the unlocked phone | The request, the cancellation and the erasure are in the audit log; the state is visible in the app and the participant can cancel for 7 days. Residual risk below |
-| Participant app to API | D: mass sign-ups through a public study code | A limit per code per hour, the optional entry limit, the end date and the switch-off. A per-IP limit is not implemented. With approval, a waiting entry holds no data and receives no request. See study codes |
+| Participant app to API | D: mass sign-ups through a public study code | A limit per code per hour, the optional entry limit, the end date and the switch-off. The same per-IP limit on failed lookups applies. With approval, a waiting entry holds no data and receives no request. See study codes |
+| Participant app to API | I: the route and location of a participant | The route is stored in `entry.route` (at most 2,000 points), exported only with the location option, and opening it is audited |
+| Participant app to Open-Meteo | I: a third party sees the position | Open-Meteo receives a position rounded to about 1 km and the phone's IP address; the server sends nothing to it |
+| Researcher to API | I: field notes read by another user | A field note is private to its owner; media use the same signed URLs as entries |
+| Participant app to media worker | I: GPS in a gallery picture | The media worker removes EXIF GPS unless the activity asks for location; the app reads only the capture date from the EXIF |
 | Participant app to API | I, E: a study code photographed or shared beyond the poster | The code grants only an invitation card and an entry that is pending or active in one study. Approval, the limits and regeneration keep control. See study codes |
 | Participant app to API | D: spam through a study code | A waiting entry has no entries and no media. It may hold answers to the study's questions (NFR-72), which no researcher sees before approval, and the team sees only its order and time. See study codes |
 | Dashboard to API | I: singling out pool members through small groups | A count below 5 is not shown, an invitation to a group below 5 is refused, no researcher route returns a pool profile |
@@ -112,7 +116,7 @@ Traffic between nodes stays on the `cluster` Docker network, which is not publis
 `edge` network joins the gateways to the API replicas and the Garage S3 endpoints; the database, etcd
 and RabbitMQ are not on it.
 
-Rate limiting at Traefik is not configured. The API throttles logins per account (database lockout) and account sign-in codes per IP and per account; those counters are in the memory of each API replica, so with three replicas the effective limit is up to three times the configured one. This limits abuse by one address or account, not a distributed attack.
+Rate limiting at Traefik is not configured. The API throttles logins per account (database lockout) and account sign-in codes per IP and per account; the account sign-in counters are in the memory of each API replica, so with three replicas the effective limit is up to three times the configured one, while the login lockout is in the database and TOTP failures share its counter. The limit on failed invite lookups is in the database (see study codes). This limits abuse by one address or account, not a distributed attack. A TOTP code cannot be replayed within its time step (`last_totp_step`) in login, in TOTP confirmation and in the administrator's erasure confirmation, and an administrator can reset another user's TOTP (`POST /admin/accounts/{id}/reset-totp`, audited).
 
 Tailnet access rules that separate test devices from administration machines are considered, not
 implemented. Gateway addresses are `fieldnote-gw1.<tailnet>.ts.net` and `fieldnote-gw2.<tailnet>.ts.net`; the names go to public certificate transparency logs, which the owner of the tailnet accepted.
@@ -223,7 +227,7 @@ administrators, and it is in no export.
 Why 8 characters are enough. The code is not a secret, so its length decides only how hard it is to guess
 the code of a study that nobody has seen. With 8 characters from 32 symbols there are about 10^12 codes
 and a platform holds a few dozen valid ones, so a guess hits with a probability of about 10^-11. The
-per-IP attempt limit counts the lookup, so guessing at scale is impractical, and a guessed code still
+per-IP attempt limit (20 failures in 10 minutes) counts the lookup, so guessing at scale is impractical, and a guessed code still
 leads only to an entry that the team can decline.
 
 ### Threats
@@ -236,7 +240,7 @@ leads only to an entry that the team can decline.
 | Guessing a study code | An attacker tries codes at random to enter a study nobody told them about | About 10^12 codes, few valid, the per-IP limit counts every lookup, and a guessed code gives only a pending entry | Negligible compared with the other rows |
 | Leak of the database or a backup | Active study codes become known | The attacker can enter the studies that use them, with the limits and approval above, and reads no data | Same as a photographed poster. A database leak has far larger consequences for entries and identities |
 | Poster that outlives the study | People enter long after the recruitment | The end date is required, and the code refuses entries after it | The poster stays on the wall, and the app refuses it with the generic error |
-| Repudiation | A researcher denies having approved or switched off a code, or an entry is disputed | Creation, change, switch-off, regeneration, each entry, each approval and each decline are in the audit log | The log is append only for the services, not for a database administrator |
+| Repudiation | A researcher denies having approved or switched off a code, or an entry is disputed | Creation, change, switch-off, regeneration, each entry, each approval and each decline are in the audit log | The log is append only in the database for every role; a database owner or superuser can still disable the trigger |
 
 ### Approval keeps control
 
@@ -389,7 +393,7 @@ is written to the audit log.
 Exports are where pseudonymisation is easiest to undo: de Montjoye et al. (2013) found that four
 spatio-temporal points identify 95% of individuals in mobility data. An export leaves out identity,
 location and media files by default. Including any of them is an explicit choice by the researcher and
-is recorded in the audit log.
+is recorded in the audit log. Text cells of a CSV export that start with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with `'` against formula injection. Exports stream as a ZIP with no full-size temporary file and media stored uncompressed, and the browser downloads through a signed ticket valid for 60 seconds.
 
 Pool profiles are not in `participant_identity` and are never copied into a study; see the volunteer pool section.
 
@@ -411,7 +415,7 @@ A download does not pass through the API, so the audit log records the issue of 
 for which object and when, so a download stays attributable to a person.
 
 The media worker checks the real type of each file from its first bytes, not from its extension, and
-rejects anything that is not an image, audio or video. The dashboard shows images and plays audio and video inline. Exports use `Content-Disposition: attachment`. The `X-Content-Type-Options: nosniff` header on served files is not set by the code, so the content type check by the media worker is the only barrier against a disguised HTML or SVG file.
+rejects anything that is not an image, audio or video. The dashboard shows images and plays audio and video inline. Exports use `Content-Disposition: attachment`. The API sets `X-Content-Type-Options: nosniff` on every response. Files under `/media` come straight from Garage through Traefik and do not get the header from the API, and Traefik does not set it, so the content type check by the media worker remains the barrier against a disguised HTML or SVG file there.
 
 Photos from phones carry GPS coordinates in EXIF, and videos carry them in metadata atoms such as
 those of MP4. ffmpeg copies metadata by default. When the activity does not ask for location, the
@@ -431,7 +435,7 @@ keeps where it came from: the portal, the participant app or a system task. For 
 keeps the IP address (the one Traefik appended to `X-Forwarded-For`) and the browser as well, in `origin_client`, `origin_ip` and `origin_browser`, to investigate a misused account. For participants it
 keeps neither: an address next to the pseudonym could identify the person, and the log is not erased
 with the participant's data (decided on 8 November 2026, implemented in migration `0007`). The log is
-append only in the code. The code only inserts into it, but the services share one database user and no migration restricts the table to `INSERT`, so append-only is a property of the code and not of the database. A separate role with `INSERT` only is not implemented. Neither a compromised service nor a database administrator is stopped from changing the log.
+append only in the database. Migration `0012` adds triggers that refuse UPDATE, DELETE and TRUNCATE for every role unless a superuser session sets `fieldnote.audit_maintenance = 'on'`, and `roles.sql` gives the service roles INSERT only on the table. A compromised service cannot change the log. A database owner or superuser can still disable the trigger, so the residual risk is a database administrator.
 
 A hash chain, where each row stores the hash of the previous one, is considered but would not close
 that gap alone, because whoever can write to the table can recompute the chain. It would help only if
@@ -492,13 +496,13 @@ from the app settings. After a confirmation in which the participant types a con
   copies. It runs in the API role, because the scheduler has no access to identities or files.
 - From the request, the daily backups no longer hold the data: the `pg_dump` leaves out the
   participant's rows and the rows that depend on them, and the copy of the object storage bucket skips
-  their objects. Backups are kept 7 days, so the last backup that holds the data was made on the day
-  of the request or before and has expired by the due time. On the erasure date no copy of the data
+  their objects. Backups are kept at most 7 days (6 by default), so the last backup that holds the data was made on the day
+  of the request or before and has expired by the due time. The off-host copies are kept 7 days (`FN_OFFSITE_KEEP_DAYS=7`). On the erasure date no copy of the data
   remains, in the live system or in a backup, so the erasure is complete everywhere after 7 days. The retention must therefore never be longer than the 7-day wait.
 - The screen says that exports the team already made cannot be recalled.
 
 The administrator screens list these erasures read only. The administrator cannot cancel or bring
-them forward.
+them forward. `POST /participation/me/erasure` without the confirmation word returns `422 confirmation_required`, and a `declined` participant gets `409 erasure_not_applicable`. An erasure deletes every stored object and reports failures through the `erasure_file_deletion` retry; removing a participant revokes their codes and sessions. The list `GET /admin/erasures` pages with an opaque keyset cursor over scheduled and completed erasures (an invalid cursor gives `400 invalid_cursor`).
 
 This path does not wait for a decision of the research team, which the administrator path does. The
 exception of Article 17 for research can still be invoked for requests that reach the team, but the
@@ -507,7 +511,7 @@ the ethics protocol of each study have to say this. It is a decision of 2 Octobe
 ethics review of a real study should confirm.
 
 Backups are the other copy to consider. The daily `pg_dump` and the copy of the object storage bucket
-are kept for 7 days. For an erasure that reaches the team (the administrator path) the data is erased at
+are kept at most 7 days (6 by default on the cluster, 7 off-host). For an erasure that reaches the team (the administrator path) the data is erased at
 once in the live system and the backups made before it clear within 7 days, so the data leaves the last
 backup at most 7 days later, and the consent text says so.
 
@@ -521,11 +525,11 @@ treats a missing row as already erased. A participant who cancels before any res
 backups from the next daily backup.
 The audit log is not filtered, because it holds only pseudonymous ids.
 
-Backups contain the identity table and photos that may still have GPS, so the backup service encrypts them with AES-256-GCM in chunks, with a 32-byte key read from a file mounted read-only (`/run/secrets/backup.key`) that is not in the repository, the images or the environment. The key is symmetric, so whoever can read it on the host can decrypt the archives; keeping a copy of the key off the host is the owner's duty. The archive is written to a `backups` bucket in Garage, kept 7 days at most, and the service does not copy it to another machine. A restore of the latest backup on a clean stack is scenario 9 of the [fault model](fault-model.md), which passed on the development stack.
+Backups contain the identity table and photos that may still have GPS, so the backup service encrypts them. Each archive (format `FNBACKUP2`) uses a fresh AES-256-GCM data key, with 1 MiB chunks and an authenticated header and chunk index, wrapped with RSA-OAEP (SHA-256) for a public key. The cluster holds only the public key (`secrets/backup_public.pem`, mounted read-only, not in the repository or the images). The private key was generated on the recovery machine CT 320 and never left it, and a restore needs it given explicitly (`--private-key`), so a compromise of the cluster cannot decrypt old archives. Archives older than the retention (`FIELDNOTE_RETENTION_DAYS`, default 6, maximum 7) are pruned. The second server pulls the archives every 6 hours through an SSH tunnel with a read-only Garage key and keeps them 7 days. A restore of the latest backup on a clean stack is scenario 9 of the [fault model](fault-model.md), which passed on the development stack, and the offsite restore drill covers the recovery machine.
 
 ## Encryption at rest
 
-Encryption at rest of the live data is not implemented: the volumes of the virtual machine are not encrypted and `participant_identity` is stored in plain columns. What is encrypted in the application is the email address of a participant account (AES-256-GCM) and the backups. The analysis with the Security course has to cover where the keys live and what happens to recovery if one is lost. Three options are on the table.
+Encryption at rest of the live data is not implemented: the volumes of the virtual machine are not encrypted and `participant_identity` is stored in plain columns. What is encrypted in the application is the email address of a participant account (AES-256-GCM) and the backups, which are asymmetric. The analysis with the Security course has to cover where the keys live and what happens to recovery if one is lost. Three options are on the table.
 
 | Option | Protects against | Does not protect against | Cost |
 |---|---|---|---|
@@ -540,23 +544,20 @@ table only, which is small and the most sensitive.
 ## Secrets and the public repository
 
 The repository is public. On the server, the secrets (token signing keys, the email encryption key, the passwords for the
-database, RabbitMQ, Garage and Grafana) are generated on the virtual machine and live in `.env` and `api.env` files next to the
-Compose file; they are never copied off it. Without those files the services start with development defaults, so a deployment
-without them is insecure, and the server runs with `FIELDNOTE_ENVIRONMENT=production`. Only the backup key is a Docker Compose
-secret, a file mounted read-only into the backup container. The repository holds no values. GitHub secret scanning with push
+database, RabbitMQ, Garage and Grafana) are generated by `cluster.sh init` into `.env` and `api.env` files next to the
+Compose files. The cluster compose files have no secret defaults (`${NAME:?...}`). With `FIELDNOTE_ENVIRONMENT=production` the API refuses to start without `FIELDNOTE_JWT_SECRET` or with `FIELDNOTE_COOKIE_SECURE` false, and the media worker and the backup job refuse development database and S3 credentials, naming the variable; in development they log a warning. The scheduler has no such check. The Compose secret is the backup public key, a file mounted read-only into the backup container. The repository holds no values. GitHub secret scanning with push
 protection is enabled, which is free for public repositories and blocks known secret formats before they reach the repository.
 Running a secret-detection tool before each commit is considered as an extra layer.
 
 ## Service privileges and container hardening
 
-The services share one database user, one RabbitMQ user and one Garage key, so the limits in the table are the limits of the
-code, not of the credentials. Separate credentials per service are not implemented.
+The services connect to PostgreSQL with separate roles (`fieldnote_api`, `fieldnote_scheduler`, `fieldnote_media_worker`, `fieldnote_backup`; see the [architecture](architecture.md)), so the database limits in the table are enforced by the database. RabbitMQ and Garage use one user and one key each for all services, so their limits are the limits of the code.
 
-| Service | Can (by design) | Cannot (by code) |
+| Service | Can (by design) | Cannot (by database role, or by code where noted) |
 |---|---|---|
-| API | Read and write studies, entries and prompts; read identities with audit | Edit or delete the audit log (no code path does it) |
-| Media worker | Read and write files; update media status | Read identities, accounts or text entries (it has no code for them) |
-| Scheduler | Read studies, activities and availability; write prompts | Access files or identities (it has no code for them) |
+| API | Read and write studies, entries and prompts; read identities with audit | Update or delete rows of the audit log (no privilege and a trigger) |
+| Media worker | Read and write files; update media status | Read identities, accounts or entry content (no privilege on them) |
+| Scheduler | Read studies, activities and availability; write prompts | Access identities or entries (no privilege on them); it has no code for files |
 
 The images of the API, scheduler, media worker and backup run as a non-root user (`USER fieldnote`). The compose file does not
 drop capabilities, does not make file systems read-only and does not mark containers unprivileged explicitly (they are not
@@ -566,7 +567,7 @@ privileged). Images are pinned to a version tag, not to a digest. Dependabot, `p
 
 All database queries are parameterised; user text is never concatenated into SQL. Participant text is
 shown in the dashboard as text and never as HTML, React escapes it by default, raw HTML insertion is not
-used, and the dashboard is served without a Content-Security-Policy header, which is not implemented yet. Access tokens travel in the
+used, and the dashboard files are served with a Content-Security-Policy (`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`), `Referrer-Policy: no-referrer` and `nosniff`. `'unsafe-inline'` for styles is a known weakening. The route preview is an inline SVG with no external map tiles. Access tokens travel in the
 `Authorization` header, which a third-party site cannot set, so cross-site requests cannot use them, and
 the refresh cookie is `HttpOnly`, `Secure` in production and `SameSite=Strict`, with path `/api/v1/auth`.
 
@@ -577,7 +578,7 @@ study in which the person can take part.
 ## Consent and ethics review
 
 The platform records informed consent. Participants accept it in the app before the first activity, and
-the accepted version is stored (`consent`). The consent text will state that for an erasure that reaches the team, daily backups keep the erased
+the accepted version and the exact wording are stored (`consent`); a stale version is refused with `409 consent_version_changed`, and the app can show the accepted text and date. The app has its own privacy policy (version 1.0, December 2026) and a read-only screen with the accepted consent of each study. The policy and the consent text also say that the route is recorded every 30 s while the record screen is open and never in the background, that the weather is looked up at Open-Meteo with the position rounded to about 1 km and no identifier, that drawings and gallery pictures can be sent (EXIF removed on the server when the activity does not ask for location) and that field notes belong to the researcher. The consent text will state that for an erasure that reaches the team, daily backups keep the erased
 data for up to 7 days. It will also say what participants should avoid photographing or recording:
 people who have not agreed to take part, documents and house numbers. The instruction the researcher
 writes in each activity repeats this guidance. The consent text will also say that the platform keeps, for each study, a code derived from an identifier of the phone to stop the same phone joining twice, and that, for a person with an account, the platform can link the participations of that account while researchers cannot. The consent text will also say that the participant can leave the study or erase their data in the app, that the erasure happens 7 days after the request
@@ -648,14 +649,12 @@ investigator, co-investigator and member, checked on every request; hashed devic
 study codes with approval and limits; the optional participant account with a recovery code and an email code (address
 encrypted); the device check against joining twice; the volunteer pool with the minimum group of 5; the audit log with the origin
 of each row (address and browser only for team accounts); erasure requested in the app with the 7-day wait, erasure requests
-passed on by the team, and a job that settles the due erasures; encrypted daily backups that leave out pending erasures;
-HTTPS on both gateways with Tailscale certificates and no port open to the Internet; secrets in env files on the server.
+passed on by the team, and a job that settles the due erasures; encrypted daily backups that leave out pending erasures, and a copy on another machine;
+HTTPS on both gateways with Tailscale certificates and no port open to the Internet; secrets in env files generated by `cluster.sh init`; a limit of 20 failed invite lookups per client address in 10 minutes; separate PostgreSQL roles per service; triggers that make the audit log append only; `Content-Security-Policy`, `Referrer-Policy` and `nosniff` on API responses; asymmetric backups with the private key off the cluster and a pull to a second server.
 
-Not implemented: rate limiting at the gateways; a per-IP attempt limit on the invite code and study code lookups, and a shared
-store for the API's counters (they are per replica); Google sign-in; an `INSERT`-only database role for the audit log and separate
-credentials per service; `cap_drop`, read-only file systems and image digests; the Content-Security-Policy and `nosniff`
-headers; removing the query string from the `/media` log; encryption of the volumes and of `participant_identity`; a copy of the
-backups on another machine by the service itself; Dependabot and dependency audits; the data protection summary. TOTP for
+Not implemented: rate limiting at the gateways (Traefik); a shared
+store for the account sign-in counters (they are per replica); Google sign-in; `cap_drop`, read-only file systems and image digests;
+`nosniff` at Traefik for `/media`; Prometheus alert rules; removing the query string from the `/media` access log; encryption of the volumes and of `participant_identity`; encryption of the overlay network between the VMs; separate RabbitMQ and Garage credentials per service; Dependabot and dependency audits (no workflow or dependabot file exists); the data protection summary. TOTP for
 researchers is not part of the design, and the security design still waits for validation by the Information Security lecturers.
 
 ## Related documents

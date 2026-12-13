@@ -1,8 +1,8 @@
 # Use cases
 
-Status: proposed, 2 October 2026; stale statements reconciled on 3 October 2026; amended on 18 October 2026 after the interviews of October 2026 (source code INT in the requirements). Nothing described here is implemented. The use cases follow the
+Status: implemented for the final delivery, 9 December 2026. The use cases were proposed on 2 October 2026, reconciled on 3 October 2026, amended on 18 October 2026 after the interviews of October 2026 (source code INT in the requirements) and amended on 9 December 2026 to match the code. Where a step still depends on something not yet tested on a physical phone, the step says so. The use cases follow the
 diagram [use-cases.svg](../diagrams/use-cases.svg) (Figure 2) and keep its names; the
-diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and UC9b) are given in this document. UC23 and UC24 describe the study codes for posters (decision D6). UC25 to UC27 describe the optional participant account (decision D7), and the check against joining a study twice is part of UC1, UC1b and UC1c. The study questions (FR-109) are a step of UC1, the response scale is defined in UC9, and the timeline and the adherence matrix of a participant belong to UC11; the diagram is unchanged. Requirement IDs refer to [requirements](requirements.md).
+diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and UC9b) are given in this document. UC23 and UC24 describe the study codes for posters (decision D6). UC25 to UC27 describe the optional participant account (decision D7), and the check against joining a study twice is part of UC1, UC1b and UC1c. The study questions (FR-109) are a step of UC1, the response scale is defined in UC9, and the timeline and the adherence matrix of a participant belong to UC11. UC28 to UC33 were added on 9 December 2026: sending an activity now (UC28), the field notebook (UC29), activity templates (UC30), recording a route (UC31), drawing an entry (UC32) and the study overview (UC33). The diagram has not been redrawn for them and shows UC1 to UC27 only. Requirement IDs refer to [requirements](requirements.md).
 
 ## Actors
 
@@ -28,6 +28,11 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | UC25 and UC26 use the mail server | The email method sends a 6-digit code. The Google method uses the Google sign-in system when the deployment turns it on |
 | UC26 and UC27 | UC26 brings the participations of an account back on a new phone. UC27 deletes the account, with an option that starts the erasure of UC20 for every linked participation |
 | UC5b extends UC5 | Location is attached only when the activity asks for it (extension point: step 3 of UC5). The date and time are not part of UC5b, because UC5 always stores them |
+| UC28 extends UC9 | The "Enviar agora" action is in the activity editor. The scheduler places the requests (UC9b rules), and the participant receives them as in UC4 |
+| UC30 and UC9 | An activity is saved as a template in UC30 and a new activity is created from a template in UC9 |
+| UC31 extends UC5 and UC5b | The route is recorded during the recording, for an activity that asks for it. The position is foreground only |
+| UC32 is a way of UC5 | A drawing is one of the entry types of UC5 |
+| UC33 and UC11 | The overview is the first page of a study. UC11 follows the adherence and the entries in more detail |
 | UC9b and the scheduler | The scheduler is the primary actor of UC9b. The nightly run is started by the scheduler, not by UC9, so UC9 does not include UC9b. The rules saved in UC9 are only read by the next nightly plan |
 | UC4 and UC9b use the push notification service | Notifications are delivered through it |
 | UC19 uses the push notification service | The pool invitation notification is delivered through it |
@@ -42,7 +47,7 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | UC2 | Accept informed consent | Participant |
 | UC3 | Declare daily availability | Participant |
 | UC4 | Receive an activity | Participant |
-| UC5 | Record an entry (text, photo, video, audio, scale, choice) | Participant |
+| UC5 | Record an entry (text, photo, video, audio, scale, choice, drawing) | Participant |
 | UC5b | Attach location | Participant |
 | UC6 | Send entries recorded offline | Participant |
 | UC7 | Review own entries | Participant |
@@ -67,6 +72,12 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | UC25 | Create a participant account (optional) | Participant |
 | UC26 | Restore the participations on a new phone | Participant |
 | UC27 | Delete the account | Participant |
+| UC28 | Send an activity now | Researcher |
+| UC29 | Keep a field note | Researcher |
+| UC30 | Reuse an activity as a template | Researcher |
+| UC31 | Record a route | Participant |
+| UC32 | Draw an entry | Participant |
+| UC33 | Review the study overview | Researcher |
 
 ## Participant use cases
 
@@ -78,11 +89,11 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | Goal | Become a participant of one study on this phone |
 | Preconditions | Either the researcher has created the participant and given the participant a personal invite code that is unused and issued less than 7 days ago, or the participant has a study code (UC23) that is on, before its end date and, when it has an entry limit, below it. The app is installed and has a connection |
 | Trigger | The participant opens the app, chooses to join and chooses to type the code. UC1b scans the code instead, and UC1c starts from a pool invitation |
-| Related requirements | FR-01, FR-02, FR-03, FR-04, FR-72, FR-90, FR-92, FR-93, FR-95, FR-104, FR-105, FR-106, FR-109, NFR-39, NFR-46, NFR-57, NFR-71, NFR-72, NFR-81 |
+| Related requirements | FR-01, FR-02, FR-03, FR-72, FR-90, FR-92, FR-93, FR-95, FR-104, FR-105, FR-106, FR-109, NFR-39, NFR-46, NFR-57, NFR-71, NFR-72, NFR-81 |
 
 Main success scenario:
 
-1. The participant chooses a language (`pt` or `en`) and types the invite code: 12 characters for a personal code, 8 for a study code.
+1. The participant types the invite code: 12 characters for a personal code, 8 for a study code. The app is in Portuguese only and offers no choice of language (decision D8).
 2. The app sends the code to the API, with the Android ID of the installation (FR-105) and, when the phone is signed in to an account, the account token.
 3. For a personal code, the API checks the hash of the code, that it is unused and not expired, and that the per-IP attempt limit is not exceeded. It does not consume the code. A study code is reusable and stored readable, so it is checked differently (extension 3c; FR-88, NFR-71). The API also checks, with the device hash of the study and with the account, whether this person already has a participation in the study (extension 3f), and discards the Android ID.
 4. The API returns what the invitation card needs: the study title, the team, the dates, the requests per day, the expected effort, what is recorded and whether location is requested.
@@ -95,8 +106,9 @@ Main success scenario:
 
 Extensions:
 
-- 3a. The code is wrong, used or expired: the API answers with the same generic error and the app invites the participant to ask the researcher for a new code.
-- 3b. The attempt limit is reached: the API refuses further attempts from that address for a period.
+- 3a. The code is wrong, used or expired: the app shows a card that says so (3h) and invites the participant to ask the researcher for a new code.
+- 3b. The attempt limit is reached: the API answers `429` and refuses further attempts from that address for a period.
+- 3h. The app shows the outcome of the lookup on its own card: an expired code, a code already used, a code of a closed study, too many attempts (`429`), waiting for approval, declined, and already a participant of the study (3f). Each card says what the person can do next.
 - 5a. The participant declines: no token is issued, the code stays valid until it expires and the app returns to the welcome screen.
 - 5b. The participant decides later: no token is issued, the code stays valid until it expires and the app keeps the invitation so that the participant can return to it.
 - 8a. The participant declines the consent: the joining is not completed and no prompt is planned for the participant.
@@ -179,21 +191,23 @@ Postconditions: The study has a new participant row under a new alias. The invit
 | Goal | Give informed consent before the first activity |
 | Preconditions | The participant has accepted the invitation card of a study, by code, QR code or pool invitation, and has not yet accepted the current consent version |
 | Trigger | UC1, UC1b or UC1c reaches the consent step |
-| Related requirements | FR-03, FR-04, FR-80, NFR-44 |
+| Related requirements | FR-03, FR-126, FR-80, NFR-44 |
 
 Main success scenario:
 
-1. The app shows the consent text in the participant's language (`participant.locale`).
+1. The app shows the consent text in Portuguese.
 2. The text states the purpose of the study, what is collected, that the participant can leave the study or erase their data in the app, that an erasure started in the app leaves no copy in the backups on the erasure date and that an erasure that reaches the team clears the backups within 7 days, and what not to record (people who have not agreed to take part, documents, house numbers).
 3. The participant accepts.
-4. The API stores the accepted version and the time in `consent`.
+4. The API stores the accepted version label, the wording accepted and the time in `consent`.
 
 Extensions:
 
 - 3a. The participant declines: no `consent` row is stored and no prompts are sent.
 - 4a. The API is unreachable: the acceptance stays on the phone and is sent when the connection returns; prompts are not delivered before the row exists.
+- 4b. The consent text of the study changed since the person read it: the API answers `409 consent_version_changed` and the app asks the participant to read the text again.
+- 5a. Later, from the study screen, the participant opens the accepted text and the date of acceptance, also with no connection.
 
-Postconditions: `consent` holds the version and the time for the participant.
+Postconditions: `consent` holds the version, the wording and the time for the participant.
 
 ### UC3 Declare daily availability
 
@@ -248,6 +262,9 @@ Extensions:
 - 4a. The phone has no connection: the app reports the times when the connection returns.
 - 4b. The notification belongs to a study other than the current one: the app switches to that study and opens the activity (UC21).
 - 4c. The participant opens the app without a notification: the Today screen shows one main card for the open request, with the instruction, the accepted entry types, the expected effort ("about N min") and the closing time as plain text, and one main action. Free entries are a secondary action below the card, and the sync status is an icon with the number of entries waiting (UC5, 1b; UC6, 5a).
+- 3c. The notification is the answer to a join request (approved or declined, FR-127) or a pool invitation: it is not an activity prompt, carries no study name and opens the matching screen.
+- 1b. The prompt was requested by the researcher with "send now" (UC28): it arrives like any other prompt, at the slot the scheduler found.
+- 3d. The phone is offline when the prompt is due: the Today screen shows the prompts that are due from the plan kept on the phone (FR-08).
 - 4d. No request is open: the Today screen shows no card for a request. When the study allows free entries, the free entry is the main action (UC5, 1b).
 
 Postconditions: The prompt is marked as sent and its shown and opened times are stored.
@@ -257,10 +274,10 @@ Postconditions: The prompt is marked as sent and its shown and opened times are 
 | Field | Content |
 |---|---|
 | Primary actor | Participant |
-| Goal | Record an observation as text, photo, video, audio, a scale value or a choice |
+| Goal | Record an observation as text, photo, video, audio, a scale value, a choice or a drawing |
 | Preconditions | The participant has joined the study. An activity is open, either from a prompt or as a free entry where the activity allows it |
 | Trigger | The participant starts a recording from the activity screen |
-| Related requirements | FR-09 to FR-14, FR-17, FR-21, FR-56, FR-58, FR-59, FR-60, FR-61, FR-107, FR-108, FR-110, NFR-40 |
+| Related requirements | FR-09 to FR-14, FR-17, FR-21, FR-122 to FR-124, FR-56, FR-58, FR-59, FR-60, FR-61, FR-107, FR-108, FR-110, NFR-40 |
 
 Main success scenario:
 
@@ -278,11 +295,16 @@ Extensions:
 - 4a. The upload fails or the URL has expired: the app requests a new URL and uploads again.
 - 5a. There is no connection, or the request fails: the entry stays in the queue and UC6 applies.
 - 6a. The commit does not return successfully: the API does not confirm, the app resends the entry with the same UUID later.
-- 8a. Media processing fails 5 times: the object is marked `failed`, the original is kept and the researcher can retry from the dashboard.
-- 1a. The activity allows free entries and the daily cap is reached: the app refuses a further free entry for that day.
+- 8a. Media processing keeps failing after the retries at 5, 30 and 120 s (NFR-90): the object is marked `failed`, the original is kept and the researcher can retry from the dashboard.
+- 1a. The activity allows free entries and the daily cap is reached: the app refuses a further free entry for that day. The app lists only the activities that allow free entries and shows how many remain today (FR-13).
 - 3a. The phone clock is wrong: both `recorded_at` and `received_at` are shown in the dashboard so that the difference is visible.
 - 1b. The participant starts a free entry from the Today screen, where it is a secondary action beside an open request and the main action when no request is open (FR-108, UC4 4d). The daily cap of 1a applies.
 - 2b. The entry type is scale: the app shows the response scale defined for the activity (FR-107). Numbers, faces and text labels appear as a vertical list of large options, all visible at once, and the slider as a scale from 0 to 100. Faces differ by shape and use one hue. The app keeps the value chosen together with a copy of the scale as shown (type, number of points and labels).
+- 2c. The entry type is drawing (FR-124, UC32): the participant chooses a white sheet or a photo as the background and draws with the finger. The app saves the drawing as a PNG.
+- 2d. The entry type is photo or video and the activity accepts the gallery (FR-123): the participant picks a file from the gallery. The app keeps the original capture date and marks the entry as from the gallery.
+- 2e. The entry type is choice: the participant picks one option, or several when the activity allows it, from the options defined in the dashboard.
+- 3c. The activity requests a route: a banner says that the route is recorded every 30 s while the screen is open (UC31).
+- 3d. The entry has a location: the app looks up the weather at the position rounded to about 1 km (FR-122). If the lookup fails, the entry is saved without weather and the participant sees no error.
 - 3b. The app has saved the entry on the phone: it shows a short confirmation animation with no points, scores, badges or streaks, whether or not the entry has been sent (FR-110). When the system's reduced-motion setting is on, the confirmation is static.
 
 Postconditions: A confirmed entry is stored on two database nodes, its files are in object storage with 3 copies, and it cannot be edited through the API.
@@ -295,7 +317,7 @@ Postconditions: A confirmed entry is stored on two database nodes, its files are
 | Goal | Keep where an entry was recorded, when the study asks for it |
 | Preconditions | UC5 is in progress and the activity requests location |
 | Trigger | UC5 reaches step 3 for an activity with the location flag |
-| Related requirements | FR-12, FR-61 |
+| Related requirements | FR-12, FR-61, FR-121, FR-122 |
 
 Main success scenario:
 
@@ -306,6 +328,8 @@ Extensions:
 
 - 0a. The activity does not request location: UC5b does not run, the app collects none, and the media worker strips GPS and other metadata from photos, videos and audio.
 - 1a. The participant denies the location permission: the entry is stored without coordinates and the dashboard shows that location is missing.
+- 1b. The activity also asks for a route (`track_route`): the route is attached as UC31 describes.
+- 1c. The entry has a location: the weather at that position (temperature, precipitation, wind and WMO code) is attached to the entry. An entry with no location has no weather.
 
 Postconditions: The entry has coordinates only when the activity requested them and the participant allowed them.
 
@@ -405,7 +429,7 @@ Postconditions: A `pool_member` row exists with no name, email address or phone 
 Main success scenario:
 
 1. The app states what happens now (including that from today the data no longer goes into the backups), what happens after 7 days (no copy remains, because the backups made before the request have expired) and that exports the team already made cannot be recalled.
-2. The participant types the confirmation word (APAGAR in the Portuguese interface) and confirms.
+2. The participant types the confirmation word (APAGAR) and confirms.
 3. The API sets the participation to `erasure_scheduled`, stores the time of the request and the due time (7 days later) and writes the request to the audit log with the actor type participant.
 4. At once the scheduler plans no more prompts for the participant, the data is hidden from the research team and left out of exports, and the next daily dump and bucket copy leave out the participant's rows and files. The app deletes the queued entries of that study from the phone and shows that the data will be erased on the due date, with a button to cancel the erasure and nothing else active.
 5. After 7 days the system runs the permanent erasure, with the mechanism of UC17: identity, entries, the answers to the study questions, the device hash, the link to an account and every copy of the files on the three database nodes and the three object storage copies. It removes the device token and writes the erasure to the audit log with the actor type system.
@@ -416,6 +440,8 @@ Extensions:
 - 5a. The participant cancels before the due time: the participation returns to the state it had, the data is visible again and goes back into the backups from the next daily backup, requests resume from the next nightly plan and the cancellation is written to the audit log with the actor type participant.
 - 5c. A restore from backup took place during the 7 days: the backups hold no row or file of the participant, so the restored system has no participation for this person. The app finds that its device token is no longer known and says so. The data cannot come back from backup. If the participant then wants to cancel the erasure, the cancellation cannot restore anything, and the person can only join the study again with a new code as a new participant. The system job finds nothing to erase on the due date and only writes the audit row. This is the cost of decision D5, and it is acceptable because the participant asked for the erasure.
 - 5b. A database node is down at the due time: the erasure is applied to that node when it rejoins and the system retries.
+- 2b. The confirmation word is missing or wrong: the API answers `422 confirmation_required` and nothing changes.
+- 2c. The participant declined the invitation: there is nothing to erase and the API answers `409 erasure_not_applicable`.
 - 2a. There is no connection: the app cannot start the erasure, says so and deletes nothing from the phone (proposed here).
 - 1a. The participant chose "Erase all my data": the app does the same for every study on the phone, each with its own request and due date, leaves the volunteer pool (UC18, 6a), removes the local credentials and queue, and returns to the welcome screen. When the phone is signed in to an account, the app first asks whether to delete the account as well (UC27).
 - 3a. The participant asked for the erasure of a study that is closed: the steps are the same.
@@ -555,6 +581,56 @@ Extensions:
 
 Postconditions: No account row, sign-in data or link remains. The participations remain, or are scheduled for erasure when the option was ticked.
 
+### UC31 Record a route
+
+| Field | Content |
+|---|---|
+| Primary actor | Participant |
+| Goal | Keep the path walked while an entry is recorded, when the study asks for it |
+| Preconditions | The activity has the route option (`track_route`) and location is requested. The participant has the activity open (UC5) |
+| Trigger | The participant opens the record screen of such an activity |
+| Related requirements | FR-121, FR-12, NFR-85 |
+
+Main success scenario:
+
+1. The app asks for the location permission, for foreground use only, and shows a banner that tells the participant that the route is recorded every 30 s while the screen is open.
+2. The app records the position every 30 s while the record screen is open.
+3. The participant saves the entry. The app sends the route with the entry, at most 2,000 points.
+4. The API stores the route with the entry. The dashboard draws it on a map for the researchers of the study, and each opening of the route is written to the audit log.
+
+Extensions:
+
+- 1a. The participant refuses the location permission: the entry is saved with no route and the dashboard shows that the route is missing.
+- 3a. The route has more than 2,000 points: the app thins it to 2,000 before sending.
+- 3b. The API receives points outside the time window of the entry: it refuses them.
+- 2a. The participant leaves the screen or the app goes to the background: recording stops. The app does not track in the background.
+
+Postconditions: The entry holds a route only when the activity asked for it and the participant allowed it.
+
+### UC32 Draw an entry
+
+| Field | Content |
+|---|---|
+| Primary actor | Participant |
+| Goal | Record an observation as a drawing |
+| Preconditions | The activity accepts the drawing type (UC5) |
+| Trigger | The participant picks the drawing type on the activity screen |
+| Related requirements | FR-124, FR-09 |
+
+Main success scenario:
+
+1. The participant chooses a white sheet, or a photo from the camera or the gallery, as the background.
+2. The participant draws with the finger, choosing a colour and a line width, with undo and clear.
+3. The participant saves. The app exports the drawing as a PNG and queues the entry as in UC5, step 3.
+4. The dashboard shows the drawing over its background, and the export holds it in `media/drawing/`.
+
+Extensions:
+
+- 3a. The phone is offline: the entry waits in the queue (UC6).
+- 1a. The participant cancels before saving: nothing is queued.
+
+Postconditions: A confirmed drawing is stored as an entry of type drawing with a PNG file.
+
 ## Researcher use cases
 
 ### UC8 Create and configure a study
@@ -565,13 +641,13 @@ Postconditions: No account row, sign-in data or link remains. The participations
 | Goal | Set up a study that the scheduler can plan |
 | Preconditions | The researcher has an account and is signed in |
 | Trigger | The researcher chooses to create a study |
-| Related requirements | FR-22, FR-23, FR-26, FR-30, FR-39, FR-69, FR-76, FR-112, NFR-34, NFR-35 |
+| Related requirements | FR-22, FR-23, FR-26, FR-30, FR-39, FR-69, FR-76, FR-112, FR-125, NFR-34, NFR-35 |
 
 Main success scenario:
 
 1. The researcher enters the title, a description, the start and end dates and the time zone of the study. The study starts as `draft`.
 2. The researcher chooses the schedule style: `fixed`, `balanced` or `varied`.
-3. The researcher sets `max_prompts_per_day` and `max_prompts_per_slot`. The dashboard suggests a slot cap from the number of participants and their availability.
+3. The researcher sets `max_prompts_per_day` and `max_prompts_per_slot`. The form says that a suggested slot cap is calculated from the number of participants and their availability; the dashboard does not yet compute that value (FR-26, partly implemented).
 4. The researcher optionally adds collaborators and chooses how to recruit: with personal invite codes, which are always available (UC10), with a study code for a poster (UC23), and optionally from the volunteer pool, whose criteria are set after the study exists (UC19).
 5. The researcher optionally defines questions for the participants (FR-112): single choice, multiple choice, yes or no, or short text. Every participant who joins is shown them after the consent and may leave them unanswered.
 6. The API creates the study with the researcher as owner and writes the change to the audit log.
@@ -581,6 +657,9 @@ Extensions:
 
 - 3a. The slot cap is lower than needed for the number of participants: the dashboard warns that prompts may be left `unplanned` with the reason `slot_cap`.
 - 4a. A collaborator has no account: an administrator creates one first (UC14).
+- 7a. The study cannot start: the API answers `409 study_not_ready` until the study has at least one activity, a non-blank consent text, a start date not after the end date and an end date not before today in the study's time zone. The start date and the time zone stay editable while the study is `draft`.
+- 7b. The end date has passed: the study closes by itself and the audit log records `study_closed` with the reason `ends_on_passed` (FR-125). Until it closes, the dashboard shows the study as waiting to close.
+- 5b. The researcher edits the consent text of a study that already has participants: the dashboard warns that it creates a new consent version that participants have to read again (UC2, 4b).
 - 1a. The session has expired: the dashboard uses the refresh token and, if it was reused or revoked, asks for a new sign in.
 - 5a. The researcher changes the questions while the study is running: the change is written to the audit log, applies to the participants who answer after it and never edits an answer already given. The dashboard warns, when a short text question is added, that the answers are free text and can contain personal data.
 
@@ -594,7 +673,7 @@ Postconditions: A study exists with its time zone, style and limits, and the res
 | Goal | Define what participants are asked to record and when |
 | Preconditions | A study exists and the researcher is a member |
 | Trigger | The researcher adds or changes an activity |
-| Related requirements | FR-24, FR-25, FR-27, FR-50, FR-111 |
+| Related requirements | FR-24, FR-25, FR-27, FR-50, FR-111, FR-118, FR-120, FR-121 |
 
 Main success scenario:
 
@@ -608,6 +687,10 @@ Main success scenario:
 Extensions:
 
 - 3a. The minimum gap does not fit in the window: the dashboard warns, and the search leaves some of the prompts `unplanned` with the reason `min_gap_infeasible`.
+- 2b. The researcher selects the choice type: the researcher writes the options in an editor that shows a preview of what the participant will see (FR-24).
+- 2c. The researcher turns on the route option (`track_route`): the app records a route for this activity (UC31).
+- 4a. The researcher saves the activity as a template (UC30) or creates the activity from a template.
+- 6a. The researcher uses "Enviar agora" in the activity list or editor to send the activity at once to chosen participants (UC28).
 - 5a. The expected effort of a day is high: the dashboard shows it so that the researcher can reduce it. It sets no limit.
 - 2a. The researcher selects the scale type: the researcher defines the response scale (FR-111). The type is numbers (2 to 11 points, including 0 to 10), faces (3 or 5 points), text labels (3, 5 or 7 points) or a slider from 0 to 100. The researcher sets the number of points (not for the slider), the labels of the two ends and, for an odd number of points, an optional middle label. No scale is preset. The dashboard shows what the participant will see and says that the answers are ordinal, to be compared with medians and percentages and not with means.
 
@@ -737,13 +820,14 @@ Main success scenario:
 
 1. The researcher opens the export dialog. No option is selected.
 2. The researcher starts the export.
-3. The system produces a CSV with, for each entry, the participant alias, activity, prompt, entry type, content, `recorded_at` and `received_at`. For a scale entry it also records the scale type, the number of points, the labels as shown and the value chosen (FR-115).
+3. The system produces a CSV with, for each entry, the participant alias, activity, prompt, entry type, content, `recorded_at` and `received_at`, whether it is from the gallery and its capture date, and the tags. For a scale entry it also records the scale type, the number of points, the labels as shown and the value chosen (FR-115). The full list of columns is in FR-64.
 4. When the study defines questions, the export also holds a second CSV with one row for each answer (FR-116). No file contains identity, location or media files.
 5. The system writes the export to the audit log with the content chosen.
 
 Extensions:
 
-- 1a. The researcher chooses to include location, media files or identity: each option is explicit, adds only its own content and is recorded in the audit log.
+- 1a. The researcher chooses to include location, media files or identity: each option is explicit, adds only its own content and is recorded in the audit log. The location option adds the coordinates, the weather and a file `routes.csv`. The media option adds the folders `photo`, `audio`, `video` and `drawing`. The identity option adds the name and email address.
+- 3c. The system streams the ZIP, the download uses a ticket valid for 60 s, and cells that start like a spreadsheet formula are escaped. Media that cannot be exported are listed in `media/indisponiveis.csv`.
 - 3a. A media file is not yet processed: the original is not exported and the export lists the file as unavailable.
 - 3b. The export documentation states that scale answers are ordinal, and the export computes no mean or other statistic (FR-115).
 - 1b. The researcher is not a member of the study: the API refuses the request.
@@ -835,6 +919,103 @@ Extensions:
 
 Postconditions: Each decided entry is `active` with an alias or `declined`, and the decision is audited. A waiting entry received no request.
 
+### UC28 Send an activity now
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Ask one or more participants to answer an activity now, outside the nightly plan |
+| Preconditions | The study is running and the researcher is a member. The activity exists. The chosen participants are active |
+| Trigger | The researcher chooses "Enviar agora" on an activity |
+| Related requirements | FR-118, FR-54, NFR-52 |
+
+Main success scenario:
+
+1. The researcher opens the dialog from the activities page or the activity editor and picks the active participants.
+2. The API stores one request for each participant.
+3. The scheduler places each request in the first 15-minute slot from now that respects the availability of the participant, the activity window, the minimum gap, the daily cap, the slot cap and the weighted capacity.
+4. The scheduler sends the prompt at that slot. The participant receives it as in UC4.
+5. The request list shows each request with its state.
+
+Extensions:
+
+- 1a. The study is not running: the API refuses the request.
+- 1b. A chosen participant is not active: the API refuses that participant.
+- 2a. A request for the same participant and activity is already pending: the API refuses the duplicate.
+- 3a. No slot respects the rules: the request is recorded as `unplanned` and the request list shows the reason.
+
+Postconditions: Each accepted request has a prompt at a valid slot or an `unplanned` record with its reason.
+
+### UC29 Keep a field note
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Keep notes made during fieldwork, outside any study |
+| Preconditions | The researcher is signed in. The notebook is for researchers only |
+| Trigger | The researcher opens the notebook (`/caderno`) |
+| Related requirements | FR-119 |
+
+Main success scenario:
+
+1. The researcher creates a note with a title and a text. The note gets the time and, optionally, a position.
+2. The researcher adds up to 10 photos or audio files.
+3. The researcher saves. Only the owner can read the note.
+4. The researcher finds notes later by text and by date, edits them or deletes them.
+
+Extensions:
+
+- 2a. More than 10 files: the dashboard refuses the extra files.
+- 4a. Another researcher or an administrator asks for the note: the API refuses, because the note belongs to its owner.
+
+Postconditions: The note belongs to its owner and is linked to no study.
+
+### UC30 Reuse an activity as a template
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Reuse an activity in another study |
+| Preconditions | The researcher can edit the study that holds the activity and the study that receives the copy |
+| Trigger | The researcher chooses "save as template" on an activity, or the template picker when creating one |
+| Related requirements | FR-120, FR-24 |
+
+Main success scenario:
+
+1. The researcher saves an activity as a template with a name.
+2. In another study the researcher opens the template picker in the activities page and chooses the template.
+3. The system creates a new activity in that study from the template, which the researcher can edit.
+
+Extensions:
+
+- 1a. The name is already used by another template of the researcher, ignoring case: the API refuses it.
+- 1b. The researcher has 50 templates: the API refuses a new one.
+
+Postconditions: The template belongs to the researcher. Changing the new activity does not change the template.
+
+### UC33 Review the study overview
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | See how the study is going without opening each page |
+| Preconditions | The researcher is a member of the study |
+| Trigger | The researcher opens the study (`visao-geral`) |
+| Related requirements | FR-129, FR-32, UC11 |
+
+Main success scenario:
+
+1. The dashboard asks the API for the server-side aggregates of the study: counts for each day, the alerts and the role of the caller.
+2. The dashboard shows the counts, the alerts and the actions that the role allows.
+3. The researcher follows a link to the participants, the entries or the plan.
+
+Extensions:
+
+- 1a. The study has many days and activities: the number of requests stays the same, because the API aggregates the data.
+- 2a. The study has ended and is waiting to close: the dashboard shows that it is waiting to close (UC8, 7b).
+
+Postconditions: None. The page only reads data.
+
 ## Administrator use cases
 
 ### UC14 Manage researcher accounts
@@ -852,13 +1033,14 @@ Main success scenario:
 1. The administrator creates a researcher account with a name and an email address.
 2. The system sends a single-use link, valid for 30 minutes, for the researcher to set a password.
 3. The researcher sets a password, which the system stores as an Argon2id hash.
-4. The administrator can edit or deactivate the account later.
+4. The administrator can edit, lock, unlock or deactivate the account later, send it a new link, or reset its TOTP enrolment (FR-128). A reset is written to the audit log.
 
 Extensions:
 
 - 2a. The link expires: the administrator or the researcher requests a new one.
 - 4a. The administrator deactivates an account: its refresh tokens are revoked on every replica. The access token can keep working for up to 15 minutes.
 - 1a. Repeated failed logins lock the account temporarily and add a delay.
+- 5a. The administrator filters the audit log by day (the Lisbon day) in UC16.
 
 Postconditions: The account exists, is changed or is deactivated, and the change is recorded in the audit log.
 
@@ -922,7 +1104,7 @@ Postconditions: None. The log is append only, and the administrator cannot chang
 
 Main success scenario:
 
-1. The administrator selects the participant and confirms the erasure.
+1. The administrator selects the participant and confirms the erasure with a TOTP code. A TOTP step cannot be used twice (FR-44).
 2. The system removes the participant's identity, entries and answers to the study questions from the three database nodes.
 3. The system removes every copy of the participant's files from the three copies in object storage.
 4. The system writes the erasure to the audit log with the pseudonymous participant id.
@@ -930,7 +1112,7 @@ Main success scenario:
 
 Extensions:
 
-- 0a. The participant asked in the app (UC20) instead of asking the team: the request is not handled here. The erasure screen lists it read only, with its dates, and the system erases the data automatically after 7 days (FR-85). The data is already out of the backups, so no backup holds it on that date. The administrator cannot cancel or bring forward it.
+- 0a. The participant asked in the app (UC20) instead of asking the team: the request is not handled here. The erasure screen lists it read only, with its dates, and the system erases the data automatically after 7 days (FR-85). The list includes the requests whose file deletion is being retried, is paged with an opaque cursor and shows the completed erasures in time order. The data is already out of the backups, so no backup holds it on that date. The administrator cannot cancel or bring forward it.
 - 1a. The research team decides not to grant the request: no erasure takes place and the decision is recorded outside the platform. The platform provides the mechanism, not the policy.
 - 2a. A database node is down during the erasure: the erasure is applied to the node when it rejoins, and the administrator checks the result.
 - 5a. The participant has entries still in the phone's offline queue: they stay out of reach of the platform until they are sent, a declared limitation.

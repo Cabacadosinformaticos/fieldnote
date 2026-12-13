@@ -1,9 +1,8 @@
 # Personas and scenarios
 
-Status: proposed, 2 October 2026; scenario 2 amended on 18 October 2026. The personas and scenarios are fictional. They are built from the
+Status: implemented for the final delivery, 9 December 2026. Scenario 2 was amended on 18 October 2026, and scenarios 7 and 8 were added on 9 December 2026. The personas and scenarios are fictional. They are built from the
 research files (`06_Dados_Investigacao/00` to `06_Dados_Investigacao/08`) and the design documents, they describe no real
-person, and they are not data from users. The platform is not implemented, so the scenarios describe
-how the designed system shall behave. Requirement IDs refer to [requirements](requirements.md) and
+person, and they are not data from users. The scenarios describe how the implemented system behaves. No scenario was run with real participants, for ethics reasons; the demonstrations use generated data. Requirement IDs refer to [requirements](requirements.md) and
 use case IDs to [use cases](use-cases.md).
 
 ## Personas
@@ -17,7 +16,7 @@ use case IDs to [use cases](use-cases.md).
 | Goals | Ask for a few short photo, text or audio entries a day at varied times of the day. See at once who is answering and who is not. Take the data to her qualitative analysis software without exposing participants |
 | Concerns | Her ethics committee asks where photos and voices are stored and who can see them. A day lost by a participant is a day she cannot collect again |
 | Technical level | Comfortable with web tools. Does not administer servers and should not need to |
-| What she needs from Fieldnote | Study and activity set-up with schedule style (FR-22, FR-24, FR-25), real-time follow (FR-31, FR-32), tags (FR-37), export with safe defaults (FR-64, FR-65), data kept on the institution's own infrastructure (NFR-59) |
+| What she needs from Fieldnote | Study and activity set-up with schedule style (FR-22, FR-24, FR-25), real-time follow (FR-31, FR-32), tags (FR-37), export with safe defaults (FR-64, FR-65), data kept on the institution's own infrastructure (NFR-59). Later additions: sending an activity now to a participant who did not answer (FR-118, FR-125 for studies that close by themselves), keeping her own field notes during fieldwork (FR-119), reusing activity templates between studies (FR-120) and seeing the walking routes of entries (FR-121) |
 
 ### Tomás, participant
 
@@ -28,7 +27,7 @@ use case IDs to [use cases](use-cases.md).
 | Goals | Answer quickly when the activity arrives, without creating an account. Know that what he recorded was sent |
 | Concerns | Photos of the square may include other people and his own home. He wants to know what happens to his data and how to have it removed |
 | Technical level | Uses his phone daily. Does not want to manage passwords for a study |
-| What he needs from Fieldnote | Joining with a code, a QR code or an invitation (FR-01, FR-72), consent and interface in Portuguese (FR-03, FR-04), offline recording and resend (FR-15, FR-16), a count of entries waiting (FR-18), leaving a study and erasing his data in the app (FR-79, FR-80), notifications without personal data (NFR-52) |
+| What he needs from Fieldnote | Joining with a code, a QR code or an invitation (FR-01, FR-72), consent and interface in Portuguese (FR-03, decision D8), offline recording and resend (FR-15, FR-16), a count of entries waiting (FR-18), leaving a study and erasing his data in the app (FR-79, FR-80), notifications without personal data (NFR-52) |
 
 ### Carla, platform administrator
 
@@ -39,7 +38,7 @@ use case IDs to [use cases](use-cases.md).
 | Goals | Give the right people access and remove it when they leave. Show an ethics committee who read or exported what. Recover when a machine fails |
 | Concerns | A single compromised administrator account would expose every study. Erasure has to reach every copy |
 | Technical level | Comfortable with Docker and command lines |
-| What she needs from Fieldnote | Account management (FR-41), audit log (FR-43, FR-68), erasure (FR-44, NFR-44) and a read-only list of the erasures that participants schedule in the app (FR-85), TOTP (NFR-37), backups and restore (NFR-13, NFR-14), monitoring (NFR-15) |
+| What she needs from Fieldnote | Account management (FR-41), audit log (FR-43, FR-68), erasure (FR-44, NFR-44) and a read-only list of the erasures that participants schedule in the app (FR-85), TOTP (NFR-37), backups and restore (NFR-13, NFR-14), monitoring (NFR-15). Later additions: resetting the TOTP enrolment of another account (FR-128), a paged list of the erasures with the completed ones in time order (FR-85), and backups that are pulled off the host and can be restored in a drill (NFR-88) |
 
 ### Duarte, co-researcher
 
@@ -59,23 +58,23 @@ use case IDs to [use cases](use-cases.md).
 Actors: Inês. Use cases: UC8, UC9, UC9b, UC10. Requirements: FR-22 to FR-28, FR-45 to FR-52.
 
 1. Inês signs in to the dashboard and creates the study "Everyday life in the square", with the time zone of Lisbon, 14 participants planned and the schedule style `varied`, because she wants entries from different parts of the day.
-2. She sets `max_prompts_per_day` to 3. The dashboard suggests a `max_prompts_per_slot` from the number of participants and their availability, and she accepts it.
+2. She sets `max_prompts_per_day` to 3. The form explains that a `max_prompts_per_slot` is suggested from the number of participants and their availability. The dashboard does not compute the value yet (FR-26), so she sets the slot cap herself.
 3. She adds Duarte as a collaborator.
 4. She defines an activity "A moment in the square". It accepts photo or text, has an expected effort of 3 minutes, requests location, allows free entries up to 2 a day, and carries an instruction that asks participants not to photograph people who have not agreed or house numbers.
 5. She sets the window from 08:00 to 22:00, 2 prompts a day and a minimum gap of 120 minutes. The dashboard shows the expected effort per participant and per day.
-6. She saves. The scheduler plans the next day that night, with 15-minute slots, and stops after 10 s per study at the latest.
+6. She saves. The scheduler plans the next day that night, with 15-minute slots, and stops after 10 s or 1,000,000 search nodes per study at the latest.
 7. She adds each participant with an alias and gets one invite code for each. She sends the codes outside the platform. The dashboard also shows each code as a QR code (FR-71).
 
 Result: The study is ready. The next morning the dashboard shows the planned prompts and any left `unplanned`, with their reasons.
 
 ### Scenario 2: Tomás joins with an invite code and accepts consent in Portuguese
 
-Actors: Tomás. Use cases: UC1, UC2, UC3. Requirements: FR-01 to FR-05, FR-72, FR-109, NFR-57.
+Actors: Tomás. Use cases: UC1, UC2, UC3. Requirements: FR-01 to FR-03, FR-05, FR-72, FR-109, NFR-57.
 
-1. Tomás installs the app on his Android phone and chooses Portuguese.
+1. Tomás installs the app on his Android phone. The app is in Portuguese and offers no other language.
 2. He types the 12-character code. The API accepts it without using it up, and the app shows the invitation card: study, team, dates, requests per day, effort and what is recorded. He chooses to take part. The API then issues a device token and invalidates the code, and the app keeps the token in the phone's secure storage.
 3. The app shows the consent text in Portuguese. It explains what is collected, that backups keep erased data for up to 7 days, and what not to record.
-4. He accepts. The API stores the accepted version and the time.
+4. He accepts. The API stores the accepted version, the wording and the time, so he can read the accepted text again later.
 5. The study asks three optional questions, for example how he usually gets to the square. He answers two and leaves one empty. The answers are linked to his alias.
 6. He declares when requests may arrive. He adds one interval, from 09:00 to 20:00 on every weekday. He could add more intervals with other weekdays, or choose "any time".
 7. He is asked for no email address and no password.
@@ -145,7 +144,35 @@ Actors: Tomás, Inês, Carla. Use cases: UC5, UC6, UC11, UC4. Requirements: NFR-
 6. Inês's dashboard loses its event connection. After a random delay of 1 to 5 s it reconnects and reloads the entries received since the last one it showed, without duplicates.
 7. Carla sees the alert in Grafana. Later she starts the containers of node 2, which rejoins its clusters and resynchronises.
 
-Result: The service keeps running on 2 of 3 members in every cluster. No entry that the API had confirmed is lost, and the entry in flight reaches the server once. This is failure scenario 2 and, for the database primary, scenario 3 of the fault model.
+Result: The service keeps running on 2 of 3 members in every cluster. No entry that the API had confirmed is lost, and the entry in flight reaches the server once. This is failure scenario 2 and, for the database primary, scenario 3 of the fault model. On the final deployment each node is a virtual machine, and powering one off is failure scenario 12.
+
+### Scenario 7: Tomás records a walk
+
+Actors: Tomás, Inês. Use cases: UC4, UC5, UC5b, UC31, UC32, UC11. Requirements: FR-12, FR-121 to FR-124.
+
+1. Inês has an activity "A walk through the square" that requests location and a route, and accepts photo and drawing.
+2. Tomás opens the activity. A banner says that the route is recorded every 30 s while the screen is open. The app asks for the location permission for use in the foreground.
+3. He walks across the square with the screen open. The app records a point every 30 s.
+4. He picks a photo that he took in the morning from the gallery. The app keeps the original capture date and marks the entry as from the gallery.
+5. He draws the path of the crowd on a white sheet, with two colours, and undoes one line.
+6. He saves. Because the entry has a location, the app looks up the weather at the position rounded to about 1 km. The lookup works, so temperature, precipitation and wind go with the entry. If it had failed, the entry would be saved with no weather.
+7. The entry, the route (under 2,000 points) and the drawing as a PNG go to the queue and are sent as in scenario 3.
+8. Inês opens the entry in the dashboard. She sees the route on a map, the weather and the drawing. The platform writes to the audit log that she opened the route.
+
+Result: One entry with a route, a weather record, a gallery photo and a drawing. The export with the location option holds the route in `routes.csv` and the weather in the entry columns, and the media option holds the drawing in `media/drawing/`.
+
+### Scenario 8: Inês sends an activity now
+
+Actors: Inês, Tomás, scheduler. Use cases: UC28, UC4, UC9b. Requirements: FR-118, FR-54, NFR-52.
+
+1. In the second week Tomás has not answered for two days. Inês opens the activity "A moment in the square" and chooses "Enviar agora".
+2. She picks Tomás and another participant who is active and confirms.
+3. The scheduler places each request in the first 15-minute slot from now that respects the hours of the participant, the window of the activity, the minimum gap, the daily cap and the slot cap.
+4. For Tomás the first slot is in 20 minutes. He receives the notification as any other prompt, with no study name.
+5. The second participant already has a pending request for this activity. The API refuses the duplicate and the request list says so.
+6. Later Inês sends the activity to a third participant who has reached the daily cap. The scheduler records the request as `unplanned` with the reason, which the request list shows.
+
+Result: Tomás answers within the hour. Each request has a slot or a recorded reason.
 
 ## Related documents
 

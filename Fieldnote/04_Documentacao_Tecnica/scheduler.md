@@ -1,6 +1,6 @@
 # Scheduler: activity planning as a constraint satisfaction problem
 
-Status: proposed, 29 September 2026; approved as the artificial intelligence component of the project by
+Status: implemented, 9 December 2026; first proposed on 29 September 2026 and approved as the artificial intelligence component of the project by
 the Artificial Intelligence lecturer, Samuel Gomes, on 1 October 2026. It comes from the constraint
 satisfaction topic of that course.
 
@@ -43,6 +43,7 @@ taken from its entry types:
 | `video` | 5 |
 | `photo`, `audio` | 2 |
 | `text`, `scale`, `choice` | 1 |
+| `drawing` | 2 |
 
 An activity with several entry types weighs as its heaviest one, because the participant may choose
 any of them. The constraint is that, in every slot, the sum of the weights of the planned prompts
@@ -65,9 +66,7 @@ would plan them together instead of in sequence. Both are future work.
 
 ### Soft preference score
 
-This score is proposed and will be finalised in implementation.
-
-The day is split into four parts: 08:00-11:00, 11:00-14:00, 14:00-18:00 and 18:00-22:00. Two terms
+The day is split into four parts: 08:00-11:00, 11:00-14:00, 14:00-18:00 and 18:00-22:00. Three terms
 are computed for a plan, using yesterday's plan and the last 3 days of each participant:
 
 - Variety term V: +1 for each prompt at least 60 minutes away from the equivalent prompt of
@@ -79,6 +78,13 @@ are computed for a plan, using yesterday's plan and the last 3 days of each part
 The study style selects the weights: varied uses V, fixed uses F, and balanced uses
 0.5 V + 0.5 F. The score of a plan is the sum of its terms. One part is added per prompt and
 another per participant.
+
+- Receptivity term R: for each participant and part of the day, the Laplace-smoothed answer rate over the last 14 days,
+  `(answered + 1) / (sent + 2)`, which is 0.5 with no history. It is added for each planned prompt with weight 0.5 for the
+  varied and balanced styles and 0.25 for fixed (`STYLE_RECEPTIVITY_WEIGHTS` in `scheduler/model.py`). R is active only
+  when at least one participant has response history, so without history the score equals the V and F score above.
+
+The score of a plan is therefore wV V + wF F + wR R, with the weights of the study style.
 
 ### Partial plans
 
@@ -130,7 +136,7 @@ lexicographic order. The bound is a pair: the planned prompts so far plus the un
 that still have a real slot in their domain, and the score so far plus the maximum that each
 remaining prompt and each participant can still add. A branch is cut only when this pair cannot
 beat the best plan's pair, that is, when its planned bound is lower, or equal with a score bound
-that is not higher. Whether to include it is decided in implementation.
+that is not higher. It is included (`SearchOptions.branch_and_bound`, on by default).
 
 ### AC-3 and ⊥
 
@@ -146,11 +152,10 @@ and b against c would plan only c (1 prompt), while the optimum drops c and plan
 
 AC-3 therefore only reports the clashing prompts. A prompt that does not fit even alone (no slot left
 against the prompts already sent, or no slot at all) goes to ⊥ before the search, and those cases
-are caught before AC-3 runs. So AC-3 prunes nothing, and the search decides which of two clashing
-prompts is left unplanned. With ⊥ in every domain every arc is trivially consistent, so this is a
-negative result: AC-3 is implemented and kept for the ablation, and it does not reduce the search.
-A possible use is a lower bound for branch and bound: the clash pairs found by AC-3 give a matching
-that bounds from below the number of unplanned prompts. This is not implemented.
+are caught before AC-3 runs. So AC-3 removes no value, and the search decides which of two clashing
+prompts is left unplanned. With ⊥ in every domain every arc is trivially consistent, so pruning is a
+negative result. The contribution of AC-3 is a conflict bound: the clash pairs it finds give a matching
+that tightens the branch and bound on the planned prompts and the score (`SearchOptions.conflict_bound`, on in the service; `_conflict_bound_can_beat` in `solver.py`, tested in `tests/test_conflict_bound.py`). The ablation measures it as the variant "+ AC-3 conflict bound" (section 8 of `results.md`).
 
 ### What the end of the search proves
 
@@ -188,13 +193,23 @@ whole domain is emptied by the prompts already sent. When two prompts of a parti
 search decides which one is left out. When a study is created, the dashboard suggests a slot cap from the number of participants and their availability,
 so the slot cap case is rare.
 
+## Immediate requests (send now)
+
+A researcher can ask for an activity to be sent now to the active participants of a running study (`POST` and `GET /studies/{id}/prompt-requests`, answered with 202; table `prompt_request`, see the [data model](data-model.md)). The API validates the request (`422 study_not_running`, `activity_not_in_study`, `participant_not_in_study`, `participant_not_active`) and rejects a duplicate pending request.
+
+The scheduler leader picks up pending requests (`scheduler/immediate.py`). With a greedy search (exact for one variable) it finds the first 15-minute slot from now, including the current one, that satisfies the availability, the activity window, the minimum gap against the day's prompts, the participant's daily cap, the study slot cap and the weighted platform capacity. It creates a prompt with occurrence of 1000 or more (`IMMEDIATE_OCCURRENCE_BASE`), so the prompt never collides with the keys of the nightly plan, and sets the request to `planned`, or to `unplanned` with a reason. A participant who joins during the day is planned the same day. A participant without a push token still gets the prompt, which the app fetches when it opens. Expo tokens reported as `DeviceNotRegistered` are cleared with a compare-and-clear (`db.clear_push_token`).
+
+### Service limits
+
+The service gives each study a budget of 1,000,000 nodes and a wall-clock guard of 10 s (`settings.py`; the library default is 20,000 nodes). The lease has a TTL of 15 s renewed every 5 s, and the database connect timeout is 5 s. Each run records its `score` and `cut_reason` in `plan_run`.
+
 ## Running the scheduler with two replicas
 
 Only one scheduler replica plans and sends at a time. The leader holds a lease row in the database
 and renews it every 5 s; a lease not renewed for 15 s can be taken by the standby. Before sending a
 notification, the leader marks the prompt as sent in the same statement that checks it still holds
 the lease. If any database call fails, the leader stops sending until it has renewed the lease.
-The worst case is one notification sent twice during a takeover, which the fault model accepts.
+The worst case is one notification sent twice during a takeover, which the fault model accepts. The scheduler connects to the database as the role `fieldnote_scheduler`, with access only to the scheduling tables (see the [architecture](architecture.md)), and the immediate-request path uses the same lease check.
 
 ## Evaluation
 
@@ -233,7 +248,7 @@ constraints are respected.
 
 ### Ablation study
 
-The same instances are solved by six variants of the algorithm, each adding one technique to the
+The same instances are solved by seven variants of the algorithm, each adding one technique to the
 previous one:
 
 1. Plain backtracking.
@@ -242,12 +257,13 @@ previous one:
 4. Plus LCV.
 5. Plus AC-3.
 6. Plus branch and bound.
+7. Plus the AC-3 conflict bound.
 
 For each variant the study records nodes expanded, backtracks, planned prompts, score and whether
 each run finished, with the same node budget for all variants. The older single-instance
 comparison of the first five variants is `uv run python -m scheduler.evaluate`. AC-3 does not see
-the slot cap, and since the change described above it prunes nothing, so "plus AC-3" gives the same
-numbers as "plus LCV". The results report that as measured.
+the slot cap and prunes no value, so "plus AC-3" gives the same
+numbers as "plus LCV"; the difference appears in the variant with the conflict bound. The results report that as measured. Section 9 of `results.md` compares planning with and without the receptivity term R over 7 simulated days.
 
 ## Scope limits
 
@@ -258,10 +274,10 @@ numbers as "plus LCV". The results report that as measured.
 - Prompts are planned from declared availability, not from live phone context, which the
   literature shows can improve response and accuracy. Using context is future work.
 - Delivery depends on push notifications, which are best effort. When a push does not arrive, the
-  app fetches the pending prompts from the API when it opens. Scheduled local notifications as a
-  fallback are not implemented (see the architecture).
-- The scheduler plans; it does not learn from past answers. Predicting the chance of an answer
-  from each participant's history is listed as future work.
+  app fetches the pending prompts from the API when it opens, and it also schedules local
+  notifications from the 24-hour plan (see the architecture).
+- The scheduler uses a smoothed answer rate per participant and part of the day (term R), but it does not model
+  live context. Using context stays future work.
 - Planning is per study and per day, which keeps each problem small enough for backtracking. The
   weighted capacity couples the studies only through the load already planned, in sequence.
 - In most generated runs at 50 and 100 participants the node budget cuts the search, so the plans

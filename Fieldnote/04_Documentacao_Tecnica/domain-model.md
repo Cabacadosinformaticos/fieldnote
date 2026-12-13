@@ -1,8 +1,7 @@
 # Domain model
 
-Status: proposed, 2 October 2026; stale statements reconciled on 3 October 2026; amended on 18 October 2026 after the interviews of October 2026 (study questions, availability intervals and the response scale). Nothing described here is implemented. The classes are a
-conceptual view of the domain; the tables are in the [data model](data-model.md) and will change
-during implementation.
+Status: implemented, 9 December 2026. First written on 2 October 2026 and amended on 18 October 2026 after the interviews of October 2026 (study questions, availability intervals and the response scale), then brought up to date with the code on 9 December 2026 (route, weather, drawings, field notes, activity templates, consent versions, immediate requests). The classes are a
+conceptual view of the domain; the tables are in the [data model](data-model.md).
 
 ![UML class diagram of the Fieldnote domain](diagrams/domain-classes.svg)
 
@@ -17,18 +16,18 @@ a schedule style (`fixed`, `balanced` or `varied`) and a status (`draft`, `runni
 It is composed of one or more `Activity` objects, because an activity has no meaning outside its
 study. An activity says what participants are asked to record: the entry types it accepts (one or
 more), the window, the number of prompts per day, the minimum gap, the expected effort in minutes,
-whether location is requested and whether free entries are allowed. An activity that accepts the scale type also holds a `ResponseScale`: the type (numbers, faces, text labels or slider), the number of points, the labels of the two ends and an optional middle label. A study can also have optional `StudyQuestion` objects (single choice, multiple choice, yes or no, short text) that every participant is shown after the consent. The study operations a
+whether location is requested, whether the route is recorded (`trackRoute`) and whether free entries are allowed. An activity that accepts the scale type also holds a `ResponseScale`: the type (numbers, faces, text labels or slider), the number of points, the labels of the two ends and an optional middle label. A study has a `consentVersion`, which increases when the consent text is edited, and each `Consent` keeps a snapshot of the text it accepted. A researcher owns reusable `ActivityTemplate` objects (a name and an activity payload) that can be saved from an activity and used to create one. A study can also have optional `StudyQuestion` objects (single choice, multiple choice, yes or no, short text) that every participant is shown after the consent. The study operations a
 researcher triggers are `addActivity()`, `invite()`, `start()`, `close()` and `export()`. `planDay()` is
 run every night by the scheduler, not by the researcher, and asks the `Scheduler` for a `Plan`; it plans
 prompts only for running studies.
 
 **Administration.** `UserAccount` is an administrator or a researcher (`Role`). A researcher reaches
-a study through `StudyMember`, which carries the member role (`owner` or `collaborator`).
+a study through `StudyMember`, which carries the member role (`principal_investigator`, `co_investigator` or `member`); the API always keeps at least one principal investigator. A `FieldNote` is owned by a researcher, not by a study, and has up to 10 `MediaObject`s.
 Participants are not user accounts; an optional participant `Account` is described under participation. `AuditLogEntry` records who did what; its actor is a user, a
 participant or the system (`ActorType`).
 
 **Participation.** A `Participant` belongs to exactly one study and is known by an alias and a
-locale. Three classes depend on the participant and are composed in it: `Consent` (the version
+locale. It records `leftAt` when the participant leaves. Approving or declining a join request sends the participant a neutral push notice (`participant.decided`). Three classes depend on the participant and are composed in it: `Consent` (the version
 accepted and when), `Availability` (the intervals, each with its weekdays, in which requests may arrive, or "any time") and the optional
 `ParticipantIdentity` (name and email, zero or one). `Participant.erase()` removes the identity, the entries and the answers of that participant. A `StudyAnswer` is the answer of a participant to a `StudyQuestion`. It is linked to the participant and to nothing else, and can be missing, because the participant may leave a question unanswered. A participant has a `ParticipantStatus` (`active`, `pending_approval`, `declined`, `withdrawn`, `removed` or
 `erasureScheduled`). `approve()` and `decline()` decide a participant who entered by a study code with
@@ -41,7 +40,7 @@ answered by the end of its activity window becomes `expired`; a late entry from 
 still accepted and keeps its link to the prompt. The
 `Scheduler` is a service, not stored data: it produces a `Plan`, the set of planned and unplanned
 prompts of one study for one day, together with whether the search finished or was cut by the time
-limit.
+limit, the score of the plan and the reason it was cut. A `PromptRequest` ("send now") is a second way a `Prompt` is created: a researcher asks for an activity to go to a participant now, and the scheduler plans it outside the nightly `Plan`.
 
 **Recruitment.** An `InviteCode` is a way into a `Study`, of kind `personal` or `study`. A personal code
 opens one pre-created participant and is used once. A study code is reusable: it has a name, a number
@@ -58,7 +57,7 @@ new `Participant`; the invitation does not refer to that participant and the pro
 count.
 
 **Data collection.** `Entry` is what the participant recorded, tied to its participant and
-activity, and to a prompt when it answers one. `MediaObject` is a file in object storage with a
+activity, and to a prompt when it answers one. An entry may carry a `route` (a list of timestamped points) and a `weather` snapshot, and a photo or video entry may be `fromGallery` with its `capturedAt`. `MediaObject` is a file in object storage with a
 `MediaStatus`. A `Tag` belongs to a study and labels entries; the association between entries and
 tags is many to many.
 
@@ -68,8 +67,8 @@ An activity can accept several entry types, so the participant chooses the type 
 What changes between types is the content, not the lifecycle: every entry has the same identifier,
 the same two clocks (`recordedAt` from the phone, `receivedAt` from the server), the same hash and
 the same optional location, and every entry is confirmed the same way. For that reason `Entry` is
-abstract and holds what is common, and four specialisations hold the content: `TextEntry` (a
-body), `ScaleEntry` (a value and a copy of the scale as shown), `ChoiceEntry` (the option chosen) and `MediaEntry`. A `MediaEntry`
+abstract and holds what is common, and five specialisations hold the content: `TextEntry` (a
+body), `ScaleEntry` (a value and a copy of the scale as shown), `ChoiceEntry` (the option chosen), `DrawingEntry` (a PNG with an optional background photo) and `MediaEntry`. A `MediaEntry`
 covers photo, video and audio with a `kind` attribute instead of three subclasses, because they
 differ only in the file and its processing, and the files are `MediaObject` instances. The
 `EntryType` enumeration is the shared vocabulary: `Activity.entryTypes` lists the allowed values and
@@ -92,20 +91,23 @@ entry identifier is created on the phone, so a resend after a failure refers to 
 | `InviteCode` | `invite_code` | One table for both kinds. `code_hash` is filled for a personal code and `code_value` for a study code. `uses` and `max_uses` hold the counter and the entry limit |
 | `PoolMember`, `PoolInvitation` | `pool_member`, `pool_invitation` | The credential hash and push token are columns of `pool_member`. `pool_invitation.pool_member_id` is set to null when the member leaves |
 | `Prompt` | `prompt` | `status` and `unplanned_reason` are text columns, shown as enumerations |
-| `Entry` and its subclasses | `entry` | One table. `entry_type` holds the type, `body` the text, `value` the scale value, `scale_shown` a copy of the scale as shown and `choice` the option chosen |
+| `Entry` and its subclasses | `entry` | One table. `entry_type` holds the type, `body` the text, `value` the scale value, `scale_shown` a copy of the scale as shown and `choice` the option chosen. `route`, `weather`, `from_gallery` and `captured_at` hold the route, the weather snapshot and the gallery fields |
+| `FieldNote` | `field_note`, `field_note_media` | A researcher's note with up to 10 media objects; `field_note_media` is the ordered link table |
+| `ActivityTemplate` | `activity_template` | The activity payload is a JSON object |
+| `PromptRequest` | `prompt_request` | `status` is `pending`, `planned` or `unplanned`; `prompt_id` is set when the scheduler created the prompt |
 | `StudyQuestion`, `StudyAnswer` | `study_question`, `study_answer` | `StudyAnswer` keeps the question text and kind as shown, so it stays readable if the question changes while the study runs |
 | `MediaObject`, `Tag` | `media_object`, `tag`, `entry_tag` | `entry_tag` is the join table of the many-to-many association |
 | `AuditLogEntry` | `audit_log` | Logical references only, no foreign keys |
-| `Plan`, `Scheduler` | `plan_run` | `Plan` is a result stored as prompts; `plan_run` records for each run whether it finished or was cut, the nodes expanded, the prompts planned and unplanned and the solve time. The `Scheduler` is a service and has no table |
+| `Plan`, `Scheduler` | `plan_run` | `Plan` is a result stored as prompts; `plan_run` records for each run whether it finished or was cut, the nodes expanded, the prompts planned and unplanned, the solve time, the `score` and the `cut_reason`. The `Scheduler` is a service and has no table |
 
 The class model is conceptual and the data model is physical, so they differ on purpose.
 
 - Infrastructure is not domain. `outbox_event` (the transactional outbox), `leader_lease` (which
-  scheduler replica is active) and `refresh_token` exist to make the system fault tolerant and
+  scheduler replica is active), `refresh_token` and `invite_attempt` (the per-address limit on failed invite lookups) exist to make the system fault tolerant and
   secure; a researcher would not name them when describing a study. They stay in the data model only.
 - Associations become keys and join tables. For example `Participant` and `Entry` are linked by
   `entry.participant_id`, and `Entry` and `Tag` by `entry_tag`.
-- Inheritance is flattened. The four entry classes map to one `entry` table, because they share
+- Inheritance is flattened. The entry classes (text, media, scale, choice and drawing) map to one `entry` table, because they share
   most columns and queries filter entries across types.
 
 The data model carries what the class model needs: `entry.entry_type` and `entry.choice` hold the type and the

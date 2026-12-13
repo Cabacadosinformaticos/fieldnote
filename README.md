@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status: prototype" src="https://img.shields.io/badge/status-prototype-yellow">
+  <img alt="Status: final delivery" src="https://img.shields.io/badge/status-final%20delivery-green">
   <img alt="License: all rights reserved" src="https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/Python%203.12-3776AB?logo=python&logoColor=white">
@@ -25,7 +25,9 @@
 
 Researchers create studies, define activities and follow participants in real time. Participants
 use a mobile app to receive activities and record their experiences where and when they happen,
-as text, photo, video or audio, with time and location attached.
+as text, photo, video, audio, drawing, scale or choice entries, with the time and, when the study
+asks for it, the location, the route and the weather attached. The interface of the app and the
+dashboard is in Portuguese only.
 
 L-EI multidisciplinary project, 2026-2027: 5th semester of the BSc in Computer Engineering at
 IADE, Universidade Europeia. Based on proposal 11 of the project briefing ("Plataforma
@@ -33,17 +35,22 @@ Distribuída para Mobile Ethnography e Diary Studies").
 
 ## Status
 
-Working prototype for the second delivery. The API, the scheduler, the media worker, the
-researcher dashboard and the participant app run against the development stack and against the
-three-node cluster, which is deployed on a server and reached through two Tailscale gateways with
-HTTPS. All eleven failure scenarios of the fault model pass: nine on the server, each run four times
-(36 of 36), the restore of the encrypted backup on the development stack, and the phone in
-airplane mode on the Android emulator (a run on a physical phone is planned for the final
-delivery). The scheduler is evaluated with a reproducible suite
-(`services/scheduler/evaluation/results.md`). Push notifications through Expo still need the
-Firebase key in the Expo project, and the camera and microphone are tested only on the emulator.
-The app is built for Android only. Rate limiting and the cleanup of abandoned uploads are not
-implemented. The work plan, with owners and dates for every task, is in the
+Final delivery, 9 December 2026. The API, the scheduler, the media worker, the researcher
+dashboard and the participant app run against the development stack and against the cluster,
+which is deployed as three virtual machines, one for each node, on one Proxmox host and reached
+through two Tailscale gateways with HTTPS. All twelve failure scenarios of the fault model have
+been run; scenarios 1, 2, 3 and 12 (power off a whole virtual machine) were run again on the
+final three-VM topology. The backups are encrypted with a public key on the cluster and pulled
+to a second server, which holds the private key and has a documented restore drill. The cleanup of
+abandoned uploads is implemented. The scheduler is evaluated with a reproducible suite
+(`services/scheduler/evaluation/results.md`).
+
+Not done: rate limiting at the gateways (the API limits invite lookups per IP address and
+sign-ins per account and per IP address), Prometheus alert rules, dropping Linux capabilities in
+the containers, `nosniff` at Traefik, and tests with real participants (for ethics reasons, the
+tests use generated data). Push notifications with the app closed and the camera and microphone
+have not been tested on a physical phone; real-phone tests are planned for 14 December 2026. The
+app is built for Android only. The work plan, with owners and dates for every task, is in the
 [Fieldnote - Master Plan](https://github.com/users/Cabacadosinformaticos/projects/7) project.
 
 | Delivery | Presentation | Submission | Scope |
@@ -67,11 +74,15 @@ and the app keeps entries in a local queue while it has no network.
 | Join a study by QR code, typed code or volunteer pool invitation | Create and configure studies | Manage researcher accounts |
 | Accept the informed consent | Define activities and schedule rules | Oversee all studies |
 | Declare daily availability | Invite participants with personal codes | Consult the audit log |
-| Receive activities | Recruit with reusable poster codes, with optional approval | Handle data erasure requests |
-| Record text, photo, video, audio, scale or choice entries with time and location | Recruit from the volunteer pool by criteria (counts only) | See the volunteer pool in aggregate |
-| Record offline and send later | Follow adherence and entries in real time | |
+| Receive activities, with local notifications when the push does not arrive | Recruit with reusable poster codes, with optional approval | Handle data erasure requests |
+| Record text, photo, video, audio, scale, choice or drawing entries with time and, when asked, location, route and weather, or pick a picture from the gallery | Recruit from the volunteer pool by criteria (counts only) | See the volunteer pool in aggregate |
+| Record offline and send later | Follow adherence and entries in real time, with the study overview | Reset the TOTP enrolment of a user |
 | Take part in several studies on one phone | Tag and filter entries | |
-| Create an optional account to recover studies on a new phone | Export data as CSV with a media archive | |
+| Read the accepted consent again, and the privacy policy of the app | Send an activity now to chosen participants | |
+| | Reuse activities as templates | |
+| | Keep a field notebook outside any study | |
+| | Close studies automatically after their end date | |
+| Create an optional account to recover studies on a new phone | Export data as CSV with a media archive, routes and weather | |
 | Leave a study or erase own data from the app | | |
 
 ## Run it locally
@@ -84,7 +95,9 @@ Windows host use `127.0.0.1`, not `localhost`. The development stack publishes p
 
 ```bash
 cp infra/deploy/.env.example infra/deploy/.env
-mkdir -p infra/deploy/secrets && head -c 32 /dev/urandom > infra/deploy/secrets/backup.key
+mkdir -p infra/deploy/secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out backup_private.pem   # keep this file off the cluster
+openssl pkey -in backup_private.pem -pubout -out infra/deploy/secrets/backup_public.pem
 docker compose -f infra/deploy/compose.yaml --profile dev up -d --build --wait
 bash infra/deploy/smoke.sh                        # prints SMOKE OK
 ```
@@ -104,39 +117,46 @@ peer yet; `apps/mobile/.npmrc` sets the flag for you).
 ### Run the tests
 
 ```bash
-cd services/api && uv run pytest -q            # 361 tests; needs the dev stack (PostgreSQL on 127.0.0.1:5432)
-cd services/scheduler && uv run pytest -q      # 429 tests; also needs the dev stack
-cd services/media-worker && uv run pytest -q   # 37 tests
-cd services/backup && uv run pytest -q         # 12 tests
-cd tools/loadgen && uv run pytest -q           # 11 tests
+cd services/api && uv run pytest -q            # needs the dev stack (PostgreSQL on 127.0.0.1:5432)
+cd services/scheduler && uv run pytest -q      # also needs the dev stack
+cd services/media-worker && uv run pytest -q
+cd services/backup && uv run pytest -q
+cd tools/loadgen && uv run pytest -q
 cd services/scheduler && uv run python -m scheduler.evaluate   # scheduler evaluation tables, no database
 npm --prefix apps/dashboard run lint && npm --prefix apps/dashboard run build
 cd apps/mobile && npx tsc --noEmit && npx expo lint
 ```
 
-The three-node cluster (Patroni and etcd, RabbitMQ quorum queues, Garage with three zones, three
+The single-host cluster (Patroni and etcd, RabbitMQ quorum queues, Garage with three zones, three
 API replicas and two gateways on ports 8090 and 8092) starts with
 `docker compose -f infra/deploy/compose.cluster.yaml --profile cluster up -d --build --wait`. The
-two Tailscale gateway containers need a one-time login on a new host; see `infra/deploy/README.md`.
+final deployment runs one node on each of three virtual machines: `infra/deploy/cluster.sh` has the
+commands `init`, `up`, `status`, `smoke`, `sync` and `stop`, and the failure scripts take
+`FIELDNOTE_TARGET=nodes bash infra/chaos/fsN-*.sh` to act on the virtual machines. The two
+Tailscale gateway containers need a one-time login on a new host; see `infra/deploy/README.md`.
+`infra/backup-offsite/` holds the scripts for the second machine that pulls the encrypted backups.
 The failure scenarios of the fault model are scripts in `infra/chaos/`, and `tools/loadgen` sends
 entries from simulated phones and reports any lost or duplicated entry. Details:
-`infra/deploy/README.md` and `infra/chaos/README.md`.
+`infra/deploy/README.md`, `infra/backup-offsite/README.md` and `infra/chaos/README.md`.
 
 ## Architecture in brief
 
-The backend runs with Docker Compose on one host, split into three logical nodes. Each node has an
-API replica and one member of each data cluster, so stopping all the containers of one node
-simulates the loss of a machine. The same project runs on a laptop if the server is unavailable.
+The backend runs with Docker Compose as three nodes, one on each of three virtual machines of one
+Proxmox host. Each node has an API replica and one member of each data cluster, so powering off a
+virtual machine, or stopping all the containers of one node, simulates the loss of a machine. The
+same project runs on one host, or on a laptop, if the cluster is unavailable.
 Diagrams: [component architecture and deployment](Fieldnote/04_Documentacao_Tecnica/architecture.md),
 [all figures with captions](Fieldnote/02_Imagens/captions.md).
 
 | Concern | Design |
 |---|---|
-| Failures tolerated | Any one logical node out of three, or any single container |
+| Failures tolerated | Any one node out of three, which includes one virtual machine, or any single container |
 | Database | PostgreSQL with Patroni and etcd: automatic failover, strict synchronous replication to one replica, no confirmed entry lost |
 | Files | Garage object storage, 3 copies of every file, writes confirmed after 2 |
 | Messaging | RabbitMQ quorum queues on 3 nodes; a transactional outbox so no event is lost between the database and the broker |
 | Duplicates | Entries carry a UUID created on the phone, so resends after a failure never create duplicates |
+| Backups | Encrypted with a public key on the cluster, so the cluster cannot decrypt them, and pulled to a second machine that holds the private key |
+| Database roles | One database role for each service; the audit log is append-only in the database |
 | Access | Tailscale private network with two gateways; clients switch to the second if the first fails |
 
 The artificial intelligence component plans when to send each activity to each participant as a
@@ -145,7 +165,7 @@ approved by the Artificial Intelligence lecturer on 1 October 2026.
 Security measures are in [security](Fieldnote/04_Documentacao_Tecnica/security.md), and the
 failures, with how each is detected and recovered, in the [fault model](Fieldnote/04_Documentacao_Tecnica/fault-model.md).
 
-Measured on the server with the scripts in `infra/chaos/`, as the mean of four runs. The raw logs of the
+Measured with the scripts in `infra/chaos/` on the single-VM cluster, 9 November 2026, as the mean of four runs. Scenario 12 (a whole virtual machine powered off) and the re-runs of scenarios 1, 2 and 3 on the three-VM topology are in the fault model. The raw logs of the
 first run are in `infra/chaos/results/20261109-2016/`; `python infra/chaos/summarize.py <logs folder> --md`
 turns a folder of logs into the mean, min and max table.
 
@@ -171,6 +191,8 @@ minimum gaps. On 300 small studies it matched an exhaustive search every time.
 | Messaging | RabbitMQ |
 | File storage | Garage (S3 compatible) |
 | Media processing | ffmpeg |
+| Mobile libraries | expo-image-picker (gallery), react-native-svg (drawing), react-native-view-shot (drawing export), expo-location |
+| External service | Open-Meteo, called from the phone for the weather |
 | Access and routing | Tailscale, Traefik |
 | Deployment and monitoring | Docker Compose, Prometheus, Grafana |
 
@@ -191,12 +213,13 @@ Security lecturers.
 | [Fault model](Fieldnote/04_Documentacao_Tecnica/fault-model.md) | Guarantees, detection, recovery, test scenarios |
 | [Data model](Fieldnote/04_Documentacao_Tecnica/data-model.md) | Entities, participant identity, design notes |
 | [Domain model](Fieldnote/04_Documentacao_Tecnica/domain-model.md) | UML class diagram of the domain and activity diagram of a study |
-| [Requirements](Fieldnote/04_Documentacao_Tecnica/requirements/requirements.md) | Functional, non-functional and development requirements, traceability matrix |
+| [Requirements](Fieldnote/04_Documentacao_Tecnica/requirements/requirements.md) | Functional, non-functional and development requirements, traceability matrix, what is not done, portal pages |
 | [Use cases](Fieldnote/04_Documentacao_Tecnica/requirements/use-cases.md) | Textual descriptions of every use case |
 | [Personas and scenarios](Fieldnote/04_Documentacao_Tecnica/requirements/personas-and-scenarios.md) | Fictional personas and user scenarios |
 | [Scheduler](Fieldnote/04_Documentacao_Tecnica/scheduler.md) | Constraint satisfaction formulation and evaluation |
 | [Security](Fieldnote/04_Documentacao_Tecnica/security.md) | Assets and measures |
-| [Mockups](Fieldnote/05_Artefactos/mockups/README.md) | The 68 screens of the app and the portal |
+| [Backup pull and restore](infra/backup-offsite/README.md) | The second machine that pulls the encrypted backups, and the restore drill |
+| [Mockups](Fieldnote/05_Artefactos/mockups/README.md) | The 68 screens of the app and the portal, made before the final features |
 | [Figures](Fieldnote/02_Imagens/captions.md) | Every figure with its caption |
 
 ## Repository layout
@@ -204,15 +227,16 @@ Security lecturers.
 ```text
 fieldnote/
 ├── apps/                         client applications
-│   ├── mobile/                   participant app: React Native + Expo, offline queue in SQLite
+│   ├── mobile/                   participant app: React Native + Expo, offline queue in SQLite, drawing, gallery, route and weather
 │   └── dashboard/                researcher and administrator web dashboard: React + Vite
 ├── services/                     backend services, Python 3.12
 │   ├── api/                      REST API, signed upload URLs, server-sent events, outbox relay
 │   ├── scheduler/                constraint satisfaction planner and push notifications
 │   ├── media-worker/             ffmpeg thumbnails, video conversion, metadata removal
-│   └── backup/                   daily encrypted backup of the database and the media bucket
+│   └── backup/                   daily backup of the database and the media bucket, encrypted with a public key
 ├── infra/
-│   ├── deploy/                   Docker Compose project: three logical nodes, networks, gateways
+│   ├── deploy/                   Docker Compose: single-VM cluster, one-VM-per-node cluster and development stack, networks, gateways
+│   ├── backup-offsite/           scripts for the second machine that pulls and verifies the backups
 │   └── chaos/                    failure injection scripts for the fault tolerance demonstration
 ├── tools/
 │   ├── demo-data/                demonstration study seeded through the API
