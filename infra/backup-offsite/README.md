@@ -39,7 +39,8 @@ install -m 600 env.example /etc/fieldnote-backup-offsite.env
 ```
 
 `FN_OFFSITE_DIR` is the local archive directory. `FN_OFFSITE_KEEP_DAYS`
-defaults to 30. The pull uses rclone's S3-compatible `Other` provider with
+defaults to 7, the erasure window (NFR-13): an erased participant's data must not
+survive in any copy for longer than that. The pull uses rclone's S3-compatible `Other` provider with
 path-style requests for Garage.
 
 ## How it reaches Garage
@@ -55,7 +56,8 @@ reaches Traefik over the overlay and gets 403 before Garage sees it.
 
 What runs today: container `fieldnote-offsite` (CT 320, 192.168.1.29) on the
 group's second server, 512 MiB, archives on a separate 20 GiB volume at
-`/srv/backups`, env in `/root/.fieldnote/offsite.env`, private key next to it.
+`/srv/backups`, env in `/root/.fieldnote/offsite.env`. This container is also
+the recovery machine: the private key was generated there and never left it.
 
 ## Schedule
 

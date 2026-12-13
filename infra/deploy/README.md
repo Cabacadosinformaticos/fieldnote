@@ -55,7 +55,7 @@ The archive contains a `pg_dump -Fc` of the database and a copy of every object
 in the `media` bucket, packed in a tar stream and encrypted with AES-256-GCM in
 1 MiB chunks with a random nonce per chunk. Each archive uses a fresh data key
 wrapped for the configured RSA public key (FNBACKUP2). Archives older than
-`BACKUP_RETENTION_DAYS` (default and maximum 7) are removed after each run.
+`BACKUP_RETENTION_DAYS` (default 6, maximum 7) are removed after each run.
 
 Generate the RSA key pair on a trusted machine outside the cluster. Keep the
 private key there for restores; only the public key is copied to
@@ -321,5 +321,5 @@ GRAFANA_ADMIN_PASSWORD=fieldnote-grafana-dev
 | `GRAFANA_PORT` | `3001` | host port of Grafana in the cluster profile (dev uses 3000) |
 | `ERASURE_JOB_INTERVAL_SECONDS` | `300` | how often the erasure job runs |
 | `BACKUP_BUCKET` | `backups` | Garage bucket that holds the encrypted archives |
-| `BACKUP_RETENTION_DAYS` | `7` | days an archive is kept (1-7; 7 is the erasure window) |
+| `BACKUP_RETENTION_DAYS` | `6` | days an archive is kept (1-7; 7 is the erasure window) |
 | `BACKUP_INTERVAL_SECONDS` | `86400` | how often the backup service writes an archive |

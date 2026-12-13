@@ -14,7 +14,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 : "${FN_OFFSITE_S3_SECRET_KEY:?set FN_OFFSITE_S3_SECRET_KEY}"
 : "${FN_OFFSITE_DIR:?set FN_OFFSITE_DIR}"
 FN_OFFSITE_BUCKET="${FN_OFFSITE_BUCKET:-backups}"
-FN_OFFSITE_KEEP_DAYS="${FN_OFFSITE_KEEP_DAYS:-30}"
+FN_OFFSITE_KEEP_DAYS="${FN_OFFSITE_KEEP_DAYS:-7}"
 
 # Guard against non-numeric retention before doing arithmetic below.
 if [[ ! "$FN_OFFSITE_KEEP_DAYS" =~ ^[1-9][0-9]*$ ]]; then

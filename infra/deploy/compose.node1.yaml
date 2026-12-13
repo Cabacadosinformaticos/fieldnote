@@ -366,7 +366,7 @@ services:
         FIELDNOTE_BACKUP_DB_PASSWORD in .env}@pg1,pg2,pg3/${POSTGRES_DB:-fieldnote}?target_session_attrs=read-write&connect_timeout=3&keepalives=1&keepalives_idle=5&keepalives_count=3&tcp_user_timeout=10000
       FIELDNOTE_BACKUPS_BUCKET: ${BACKUP_BUCKET:-backups}
       FIELDNOTE_BACKUP_PUBLIC_KEY_FILE: /run/secrets/backup_public.pem
-      FIELDNOTE_BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      FIELDNOTE_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-6}
       FIELDNOTE_GARAGE_ADMIN_ENDPOINT: http://garage1:3903
       FIELDNOTE_GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?GARAGE_ADMIN_TOKEN is required, see .env.example}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
