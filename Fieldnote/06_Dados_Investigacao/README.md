@@ -23,6 +23,9 @@ sources critically, and ends with what the project does because of them.
 | [11-accessible-mobile-interfaces.md](11-accessible-mobile-interfaces.md) | What WCAG 2.2, the platform guidelines and studies with older adults ask of the participant app, checked against the mockups |
 | [12-visualising-entries-and-adherence.md](12-visualising-entries-and-adherence.md) | How to show researchers entries over time and each participant's adherence without clutter |
 
+Measured results of the platform (test counts, scheduler evaluation, fault scenario runs, dynamic scheduler tests) are in
+[resultados/](resultados/README.md).
+
 Suggested reading order: 00, then 08 for the overall argument, then the topic files as needed. File
 09 records the interviews; files 10 to 12 follow up questions the interviewees raised.
 
