@@ -1,0 +1,10 @@
+[2026-12-09 16:26:43] FS5 kill a storage node during media uploads: target garage2
+[2026-12-09 16:26:46] state before:
+[2026-12-09 16:26:54]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 16:26:54]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 16:26:54]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 16:26:55] starting the load generator (10 phones, 1 min, rate 12, media)
+[2026-12-09 16:29:56] the load generator did not start sending; output follows
+    loadgen: signing in to http://127.0.0.1:18090 as loadgen-fs5-1796833603-47903@fieldnote.test
+    loadgen: error: could not read Mailpit at http://127.0.0.1:8026: [WinError 10061] Nenhuma ligação pôde ser feita porque o computador de destino
+    as recusou ativamente

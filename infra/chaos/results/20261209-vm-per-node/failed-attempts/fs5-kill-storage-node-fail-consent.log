@@ -1,0 +1,10 @@
+[2026-12-09 16:34:28] FS5 kill a storage node during media uploads: target garage2
+[2026-12-09 16:34:30] state before:
+[2026-12-09 16:34:38]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 16:34:38]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 16:34:38]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 16:34:39] starting the load generator (10 phones, 1 min, rate 12, media)
+[2026-12-09 16:37:41] the load generator did not start sending; output follows
+    loadgen: signing in to http://127.0.0.1:18090 as loadgen-fs5-1796834068-53926@fieldnote.test
+    loadgen: researcher loadgen-20261209T163440-ff70d4@fieldnote.test signed in
+    loadgen: error: POST http://127.0.0.1:18090/api/v1/studies/0ebb77f8-ee8c-4f9d-b8aa-bf5a58f6fb8e/start answered HTTP 409: The study is not ready to start; missing: consent_text

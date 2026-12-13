@@ -1,0 +1,29 @@
+[2026-12-09 15:52:40] FS6 kill a broker node: target rabbitmq2
+[2026-12-09 15:52:44] state before:
+[2026-12-09 15:52:53]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:52:53]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:52:53]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:52:53] injecting: SIGKILL rabbitmq2 and keep it down while the quorum is 2 of 3
+[2026-12-09 15:52:59] measured while rabbitmq2 is down:
+[2026-12-09 15:52:59]   broker left the running set after: 2892 ms
+[2026-12-09 15:52:59]   rabbitmq running nodes: 2/3
+[2026-12-09 15:52:59]   network partitions: 0
+[2026-12-09 15:52:59]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 15:52:59]   events lost: not measured (no load generator and no event flow in this block)
+[2026-12-09 15:52:59]   ok    the other two brokers kept the cluster with no partition
+[2026-12-09 15:52:59]   ok    both gateways still answer HTTP 200
+[2026-12-09 15:53:00]   ok    gateway 2 still answers HTTP 200
+[2026-12-09 15:53:00] restoring rabbitmq2
+[2026-12-09 15:53:10] measured after recovery:
+[2026-12-09 15:53:10]   3 running broker nodes with no partition: 12611 ms
+[2026-12-09 15:53:11]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 15:53:11]   api1 database probe: ok
+[2026-12-09 15:53:11]   ok    the broker rejoined the cluster
+[2026-12-09 15:53:12]   ok    gateway 1 answers HTTP 200
+[2026-12-09 15:53:14]   ok    gateway 2 answers HTTP 200
+[2026-12-09 15:53:14]   ok    api1 can reach the database through its host list
+[2026-12-09 15:53:14] state after:
+[2026-12-09 15:53:23]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:53:23]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:53:23]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:53:23] PASS FS6 kill a broker node

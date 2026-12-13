@@ -1,0 +1,32 @@
+[2026-12-09 15:56:20] FS7 partition one logical node: target node3 (etcd3 pg3 rabbitmq3 garage3 api3 media-worker3)
+[2026-12-09 15:56:31] state before:
+[2026-12-09 15:56:39]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:56:39]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:56:39]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:56:39] injecting: disconnect etcd3 pg3 rabbitmq3 garage3 api3 media-worker3 from fieldnote_cluster
+[2026-12-09 15:59:10] measured while node3 is isolated:
+[2026-12-09 15:59:10]   patroni members seen by the pair: 2/3
+[2026-12-09 15:59:10]   rabbitmq running nodes seen by the pair: 2/3
+[2026-12-09 15:59:10]   garage healthy nodes seen by the pair: 3/3
+[2026-12-09 15:59:10]   api3 database probe: unreachable (isolated)
+[2026-12-09 15:59:10]   gateways: both answer HTTP 200
+[2026-12-09 15:59:10]   ok    the pair kept the leader and the sync standby
+[2026-12-09 15:59:10]   ok    the pair kept 2 of 3 broker nodes
+[2026-12-09 15:59:10]   FAIL  the pair lost storage quorum
+[2026-12-09 15:59:10]   ok    the isolated API cannot reach PostgreSQL
+[2026-12-09 15:59:11]   ok    both gateways kept answering through the edge network
+[2026-12-09 15:59:11]   note: /api/v1/health does not touch PostgreSQL yet, so the isolated replica still answered it
+[2026-12-09 15:59:11] reconnecting node3 to fieldnote_cluster
+[2026-12-09 15:59:29] measured after reconnection:
+[2026-12-09 15:59:29]   all 3 members again: 14210 ms after reconnection
+[2026-12-09 15:59:29]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 15:59:30]   api3 database probe: ok
+[2026-12-09 15:59:30]   ok    the node rejoined every cluster
+[2026-12-09 15:59:31]   ok    gateway 1 answers HTTP 200
+[2026-12-09 15:59:33]   ok    gateway 2 answers HTTP 200
+[2026-12-09 15:59:33]   ok    api3 can reach the database again
+[2026-12-09 15:59:33] state after:
+[2026-12-09 15:59:51]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:59:51]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:59:51]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:59:51] FAIL FS7 partition one logical node

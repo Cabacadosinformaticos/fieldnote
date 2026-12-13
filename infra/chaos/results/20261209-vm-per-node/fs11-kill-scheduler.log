@@ -1,0 +1,26 @@
+[2026-12-09 15:54:26] FS11 kill the active scheduler replica
+[2026-12-09 15:54:28] state before:
+[2026-12-09 15:54:37]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:54:37]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:54:37]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:54:37]   scheduler lease: scheduler1:1:9af09e7d (held), active scheduler1, standby scheduler2
+[2026-12-09 15:54:37] injecting: docker kill scheduler1 (the lease holder)
+[2026-12-09 15:54:57] measured while scheduler1 was stopped:
+[2026-12-09 15:54:57]   standby scheduler2 took the live lease after 18544 ms
+[2026-12-09 15:54:57]   lease row now: scheduler2:1:50496930 (held: true)
+[2026-12-09 15:54:57] restarting scheduler1
+[2026-12-09 15:54:59] measured after scheduler1 returned:
+[2026-12-09 15:54:59]   scheduler1 running again after 1842 ms
+[2026-12-09 15:54:59]   lease row: scheduler2:1:50496930|true
+[2026-12-09 15:55:00]   scheduler1 running: yes
+[2026-12-09 15:55:00]   scheduler2 running: yes
+[2026-12-09 15:55:01]   ok    the standby took over
+[2026-12-09 15:55:01]   ok    takeover took 18544 ms (target <= 20000 ms)
+[2026-12-09 15:55:01]   ok    the lease is held by scheduler2
+[2026-12-09 15:55:01]   ok    scheduler1 is running again
+[2026-12-09 15:55:02]   ok    both schedulers are running
+[2026-12-09 15:55:02] state after:
+[2026-12-09 15:55:11]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 15:55:11]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 15:55:11]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 15:55:11] PASS FS11 kill the active scheduler replica

@@ -1,0 +1,43 @@
+[2026-12-09 16:49:54] FS5 kill a storage node during media uploads: target garage2
+[2026-12-09 16:49:56] state before:
+[2026-12-09 16:50:04]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 16:50:04]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 16:50:04]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 16:50:06] starting the load generator (10 phones, 1 min, rate 12, media)
+[2026-12-09 16:50:35] injecting: docker kill garage2
+[2026-12-09 16:52:49] measured while garage2 is down:
+[2026-12-09 16:52:49]   storage node left the healthy set: 84684 ms (healthy nodes now: 2/3)
+[2026-12-09 16:52:50]   load generator exit code: 0
+  study: 72dc4ee2-f628-4ef9-90ad-8591bcd1d915
+  participants: 10
+  attempts: 61
+  sent: 61
+  confirmed: 61
+  retried: 13
+  duplicates: 0
+  losses: 0
+  unexpected: 0
+  media files: 61/61 readable
+  gateway switches: 1
+  first switch: 32.0 ms
+[2026-12-09 16:52:50] restarting garage2
+[2026-12-09 16:52:55] measured after the node returned:
+[2026-12-09 16:52:57]   Garage healthy nodes: 3/3 after 5857 ms
+[2026-12-09 16:52:57]   entries sent: 61, confirmed: 61
+[2026-12-09 16:52:57]   losses: 0, duplicates: 0, unexpected: 0
+[2026-12-09 16:52:57]   readable files: 61/61
+[2026-12-09 16:52:57]   gateway switches: 1 (both gateways stayed up in this scenario)
+[2026-12-09 16:52:57]   ok    garage2 is stopped
+[2026-12-09 16:52:57]   ok    garage2 left the healthy set
+[2026-12-09 16:52:57]   ok    the load generator completed a run
+[2026-12-09 16:52:57]   ok    no entry was lost
+[2026-12-09 16:52:57]   ok    no entry was duplicated
+[2026-12-09 16:52:57]   ok    no unexpected entry appeared
+[2026-12-09 16:52:57]   ok    every uploaded file is readable
+[2026-12-09 16:52:57]   ok    garage2 rejoined Garage
+[2026-12-09 16:52:58]   ok    Garage has 3 healthy nodes again
+[2026-12-09 16:52:58] state after:
+[2026-12-09 16:53:07]   patroni: 3/3 members, leader pg1, sync standby pg2
+[2026-12-09 16:53:07]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 16:53:07]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 16:53:07] PASS FS5 kill a storage node during media uploads
