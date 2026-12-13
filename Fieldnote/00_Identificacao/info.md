@@ -54,13 +54,13 @@ Garage, Traefik, Tailscale, Docker Compose, Prometheus, Grafana.
 
 ## Lecturer approvals
 
-The design was reviewed by the lecturers: the Artificial Intelligence lecturer approved the
-constraint satisfaction scheduler on 1 October 2026, the Distributed Systems lecturer approved the architecture and the
-stack on 5 October 2026, the Software Engineering lecturer approved the project on 7 October
-2026, and the Projeto de Desenvolvimento de Software lecturer approved the whole repository, from
-the UML models to the stack. The security design still waits for validation by the Information
+The team's notes record that the Artificial Intelligence lecturer approved the constraint satisfaction scheduler on 1 October
+2026, the Distributed Systems lecturer the architecture and the stack on 5 October 2026, the Software Engineering lecturer
+the project on 7 October 2026, and the Projeto de Desenvolvimento de Software lecturer the repository structure and the
+stack. No written record of them is kept in the archive, and they refer to the design at the first delivery, not to the final
+delivery. The security design is not recorded as validated by the Information
 Security lecturers.
 
 ## Short summary
 
-Fieldnote is a distributed platform for mobile ethnography and diary studies. Researchers create studies and activities and follow participants in real time in a web dashboard. Participants use an Android app to receive activities and record text, photo, video, audio, scale or choice entries with date, time and location, even offline. An entry recorded in the moment cannot be collected again, so the backend runs as three logical nodes with a replicated database, message broker and file storage. In failure tests the database leader was replaced in 27.2 s on average over four runs and no entry was lost when a gateway or a storage node failed; all eleven fault scenarios pass, the phone one on the emulator. A constraint satisfaction solver decides when to send each activity to each participant, within their availability and without overloading the server. The prototype runs on a server.
+Fieldnote is a distributed platform for mobile ethnography and diary studies. Researchers create studies and activities in a web dashboard, invite participants by code, poster or a volunteer pool, and follow entries and adherence in real time. Participants use an Android app to receive activities and record text, photo, video, audio, drawing, scale or choice entries with date and time, even offline. An entry recorded in the moment cannot be collected again, so the backend runs as three nodes, one per virtual machine, with a replicated database, message broker and file storage. In the failure tests the database leader was replaced in 27.2 s on average and no entry was lost when a gateway or a storage node failed. A constraint satisfaction solver plans when to send each activity to each participant. The final delivery runs on the team's own server; tests used generated data, not real participants.

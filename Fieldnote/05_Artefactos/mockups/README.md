@@ -2,8 +2,10 @@
 
 High-fidelity mockups of the participant app (Android, 412 x 915 dp) and of the researcher and
 administrator portal (1440 px wide), rendered at 2x. The interface is in Portuguese. All data shown is
-generated demonstration data; no real person appears. Status: proposed design, not implemented.
-
+generated demonstration data; no real person appears. Status: approved design, implemented in the final delivery. The screens
+of the running app and portal are in [../captures](../captures). The implementation differs from the mockups in a few places:
+the mockups predate the field notebook, route and weather context, drawing entries and activity templates, which were added
+afterwards and have no mockup. Other differences have not been listed screen by screen.
 
 
 ## App: joining a study
