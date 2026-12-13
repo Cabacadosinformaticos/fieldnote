@@ -243,7 +243,7 @@ const more = {
   'removed.contactBody': 'Contacte a equipa do estudo.',
   'removed.contactBodyTeam': 'Contacte a equipa do estudo: {team}.',
 
-  'notifications.step': 'Passo 4 de 4 · Avisos',
+  'notifications.step': 'Passo {step} de {total} · Avisos',
   'notifications.title': 'Quer receber avisos de novas atividades?',
   'notifications.sampleBrand': 'Fieldnote',
   'notifications.sampleWhen': 'agora',

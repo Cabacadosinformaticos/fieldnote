@@ -19,7 +19,13 @@ import { colors, fonts, radii, spacing } from '@/theme';
 /** Permission primer screen that requests push/local notifications and routes onward. */
 export default function NotificationsScreen() {
   const [busy, setBusy] = useState(false);
-  const { next, studyId } = useLocalSearchParams<{ next?: string; studyId?: string }>();
+  const { next, studyId, step } = useLocalSearchParams<{
+    next?: string;
+    studyId?: string;
+    step?: string;
+  }>();
+  // The join flow passes its step count: 3 without screening questions, 4 with them.
+  const total = step === '3' ? 3 : 4;
 
   // A person waiting for the team's approval continues to the waiting screen.
   // Without `next` (opened outside the join flow), return to the caller instead of jumping to Today.
@@ -47,7 +53,6 @@ export default function NotificationsScreen() {
     }
   };
 
-  // step 4 is hardcoded because this screen only shows at the tail of the join wizard
   return (
     <Screen contentStyle={styles.content}>
       <StatusBar style="dark" />
@@ -56,7 +61,13 @@ export default function NotificationsScreen() {
         <BackButton onPress={() => router.back()} />
       </View>
 
-      {next ? <StepProgress filled={4} label={tm('notifications.step')} /> : null}
+      {next ? (
+        <StepProgress
+          filled={total}
+          total={total}
+          label={tm('notifications.step', { step: total, total })}
+        />
+      ) : null}
 
       <Text style={styles.title}>{tm('notifications.title')}</Text>
 

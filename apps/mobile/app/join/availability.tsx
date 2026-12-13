@@ -16,7 +16,7 @@ import {
   type AvailabilityDraft,
 } from '@/components/join/AvailabilitySheet';
 import { clearInviteCode } from '@/components/join/savedInvitation';
-import { StepProgress, joinStepPosition } from '@/components/join/StepProgress';
+import { StepProgress, joinStepPosition, joinSteps } from '@/components/join/StepProgress';
 import { formatTime } from '@/components/join/TimeWheel';
 import { WeekdayChips } from '@/components/join/WeekdayChips';
 import { Screen } from '@/components/Screen';
@@ -261,6 +261,8 @@ export default function AvailabilityScreen() {
         params: {
           next: joined.status === 'pending_approval' ? 'waiting' : 'today',
           studyId,
+          // Last step of the join flow: 3 of 3 without screening questions, 4 of 4 with them.
+          step: String(joinSteps(hasQuestions).length),
         },
       });
     } catch {
