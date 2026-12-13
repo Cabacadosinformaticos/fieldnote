@@ -1,0 +1,32 @@
+[2026-12-09 22:00:20] FS2 stop one logical node: target node3
+[2026-12-09 22:00:31] state before:
+[2026-12-09 22:00:40]   patroni: 3/3 members, leader pg2, sync standby pg1
+[2026-12-09 22:00:40]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 22:00:40]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 22:00:40] injecting: compose stop etcd3 pg3 rabbitmq3 garage3 api3 media-worker3
+[2026-12-09 22:02:14] measured while node3 is down:
+[2026-12-09 22:02:14]   containers stopped: 11896 ms
+[2026-12-09 22:02:14]   patroni members: 2/3 (leader and sync standby present: yes)
+[2026-12-09 22:02:14]   rabbitmq running nodes: 2/3
+[2026-12-09 22:02:14]   garage healthy nodes: 2/3
+[2026-12-09 22:02:14]   surviving gateways (http://127.0.0.1:18090 http://127.0.0.1:18092): healthy
+[2026-12-09 22:02:14]   ok    all node3 containers stopped
+[2026-12-09 22:02:14]   ok    Patroni kept a leader and a sync standby with 2 of 3 members
+[2026-12-09 22:02:14]   ok    RabbitMQ kept 2 of 3 running nodes with no partition
+[2026-12-09 22:02:14]   ok    Garage kept 2 of 3 healthy nodes
+[2026-12-09 22:02:14]   ok    the surviving gateway(s) answered HTTP 200
+[2026-12-09 22:02:14] restoring node3: etcd3 pg3 rabbitmq3 garage3 api3 media-worker3
+[2026-12-09 22:02:32] measured after the node returned:
+[2026-12-09 22:02:32]   full cluster again: 13395 ms after the restart
+[2026-12-09 22:02:32]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 22:02:32]   api1 database probe: ok
+[2026-12-09 22:02:32]   entries lost: not measured (health and pg_isready only in this block)
+[2026-12-09 22:02:32]   ok    the returning node rejoined every cluster
+[2026-12-09 22:02:34]   ok    gateway 1 answers HTTP 200
+[2026-12-09 22:02:36]   ok    gateway 2 answers HTTP 200
+[2026-12-09 22:02:36]   ok    api1 can reach the database
+[2026-12-09 22:02:36] state after:
+[2026-12-09 22:02:43]   patroni: 3/3 members, leader pg2, sync standby pg1
+[2026-12-09 22:02:43]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 22:02:43]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 22:02:43] PASS FS2 stop one logical node

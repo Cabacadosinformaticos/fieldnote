@@ -1,0 +1,42 @@
+[2026-12-09 21:40:15] FS4 kill the synchronous replica: current sync standby pg3
+[2026-12-09 21:40:17] state before:
++ Cluster: fieldnote (7717091096833626156) +----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Replica      | streaming |  9 |   0/6FE00A0 |   0 |  0/6FE00A0 |   0 |
+| pg2    | pg2  | Leader       | running   |  9 |             |     |            |     |
+| pg3    | pg3  | Sync Standby | streaming |  9 |   0/6FE00A0 |   0 |  0/6FE00A0 |   0 |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+[2026-12-09 21:40:27]   patroni: 3/3 members, leader pg2, sync standby pg3
+[2026-12-09 21:40:27]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 21:40:27]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 21:40:27] injecting: SIGKILL pg3 and keep it down until Patroni reassigns the role
+[2026-12-09 21:40:34] measured:
+[2026-12-09 21:40:34]   new sync standby: pg1 after 6239 ms (target: a few seconds)
+[2026-12-09 21:40:34]   gateway 1 failed samples during the switch: 0
+[2026-12-09 21:40:34]   gateway 2 failed samples during the switch: 0
+[2026-12-09 21:40:34]   old sync standby pg3: down
+[2026-12-09 21:40:34]   ok    Patroni assigned a new sync standby
+[2026-12-09 21:40:35]   ok    the leader is still present
+[2026-12-09 21:40:35]   note: the write pause itself is not measured because no load generator runs in this block
+[2026-12-09 21:40:35] restoring pg3
+[2026-12-09 21:40:46] measured after recovery:
+[2026-12-09 21:40:46]   3 Patroni members with one leader and one sync standby: 14379 ms
+[2026-12-09 21:40:47]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 21:40:47]   api1 database probe: ok
+[2026-12-09 21:40:47]   ok    the returning replica rejoined and 3 members are streaming
+[2026-12-09 21:40:49]   ok    gateway 1 answers HTTP 200
+[2026-12-09 21:40:51]   ok    gateway 2 answers HTTP 200
+[2026-12-09 21:40:51]   ok    api1 can reach the database through its host list
+[2026-12-09 21:40:51] state after:
++ Cluster: fieldnote (7717091096833626156) +----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Sync Standby | streaming |  9 |   0/6FE07F8 |   0 |  0/6FE07F8 |   0 |
+| pg2    | pg2  | Leader       | running   |  9 |             |     |            |     |
+| pg3    | pg3  | Replica      | streaming |  9 |   0/6FE07F8 |   0 |  0/6FE07F8 |   0 |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+[2026-12-09 21:41:01]   patroni: 3/3 members, leader pg2, sync standby pg1
+[2026-12-09 21:41:01]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 21:41:01]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 21:41:01] PASS FS4 kill the synchronous replica

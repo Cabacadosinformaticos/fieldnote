@@ -1,0 +1,43 @@
+[2026-12-09 22:04:18] FS3 kill the database primary: current leader pg2
+[2026-12-09 22:04:20] state before:
++ Cluster: fieldnote (7717091096833626156) +----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Sync Standby | streaming |  9 |   0/7518978 |   0 |  0/7518978 |   0 |
+| pg2    | pg2  | Leader       | running   |  9 |             |     |            |     |
+| pg3    | pg3  | Replica      | streaming |  9 |   0/7518978 |   0 |  0/7518978 |   0 |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+[2026-12-09 22:04:30]   patroni: 3/3 members, leader pg2, sync standby pg1
+[2026-12-09 22:04:30]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 22:04:30]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 22:04:30] injecting: SIGKILL pg2 and keep it down until promotion
+[2026-12-09 22:05:02] measured:
+[2026-12-09 22:05:02]   new leader: pg1 after 31621 ms (target up to 45000 ms)
+[2026-12-09 22:05:02]   gateway 1 failed samples during the pause: 10
+[2026-12-09 22:05:02]   gateway 2 failed samples during the pause: 9
+[2026-12-09 22:05:02]   old leader pg2: down
+[2026-12-09 22:05:02]   ok    new leader within 45s
+[2026-12-09 22:05:02]   ok    the new leader accepts connections
+[2026-12-09 22:05:02]   note: the API /health route is a stub, so the gateways answered even while the database had no primary
+[2026-12-09 22:05:02] restoring pg2
+[2026-12-09 22:05:17] measured after recovery:
+[2026-12-09 22:05:17]   3 Patroni members with one leader and one sync standby: 42251 ms
+[2026-12-09 22:05:17]   gateway 1: HTTP 200, gateway 2: HTTP 200
+[2026-12-09 22:05:17]   api1 database probe: ok
+[2026-12-09 22:05:17]   entries lost: not measured (health and pg_isready only in this block)
+[2026-12-09 22:05:17]   ok    the old primary rejoined and 3 members are streaming
+[2026-12-09 22:05:19]   ok    gateway 1 answers HTTP 200
+[2026-12-09 22:05:21]   ok    gateway 2 answers HTTP 200
+[2026-12-09 22:05:21]   ok    api1 can reach the database through its host list
+[2026-12-09 22:05:21] state after:
++ Cluster: fieldnote (7717091096833626156) +----+-------------+-----+------------+-----+
+| Member | Host | Role         | State     | TL | Receive LSN | Lag | Replay LSN | Lag |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+| pg1    | pg1  | Leader       | running   | 10 |             |     |            |     |
+| pg2    | pg2  | Replica      | streaming | 10 |   0/758A2A0 |   0 |  0/758A2A0 |   0 |
+| pg3    | pg3  | Sync Standby | streaming | 10 |   0/758A2A0 |   0 |  0/758A2A0 |   0 |
++--------+------+--------------+-----------+----+-------------+-----+------------+-----+
+[2026-12-09 22:05:30]   patroni: 3/3 members, leader pg1, sync standby pg3
+[2026-12-09 22:05:30]   rabbitmq: 3/3 running, garage: 3/3 healthy
+[2026-12-09 22:05:30]   gateway 1 (127.0.0.1:18090): HTTP 200, gateway 2 (127.0.0.1:18092): HTTP 200
+[2026-12-09 22:05:30] PASS FS3 kill the database primary
