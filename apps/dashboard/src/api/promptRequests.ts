@@ -6,9 +6,12 @@ import { ActivitiesApiError } from './activities'
 import { client } from './client'
 import type { components } from './schema'
 
+// Types come from the generated OpenAPI schema, so they follow the API without manual copies.
+// status is pending, planned or unplanned; only the scheduler changes it from pending.
 export type PromptRequest = components['schemas']['PromptRequestOut']
 export type PromptRequestCreate = components['schemas']['PromptRequestCreate']
 
+// Error body of the API: { error: { code, message } }.
 type ErrorEnvelope = { error?: { code?: string; message?: string } }
 
 // Reuse ActivitiesApiError so the activity pages have one error class to handle.
@@ -49,6 +52,8 @@ export function promptRequestsErrorMessage(error: unknown): string {
   }
 }
 
+// Query keys. Every list of one study shares the prefix `all`, so one invalidation of `all`
+// refreshes the lists of every activity after a new request.
 export const promptRequestKeys = {
   all: (studyId: string) => ['studies', studyId, 'promptRequests'] as const,
   list: (studyId: string, activityId?: string) =>
@@ -83,6 +88,9 @@ export function usePromptRequests(
     queryKey: promptRequestKeys.list(studyId ?? '', activityId),
     queryFn: () => fetchPromptRequests(studyId as string, activityId),
     enabled: Boolean(studyId) && enabled,
+    // The scheduler has no push channel to the portal: it only updates the database row. So the
+    // portal polls while a request is pending (the scheduler reads pending rows every ~5 s) and
+    // stops when all are closed, to avoid useless traffic.
     refetchInterval: (query) => {
       const hasPending = query.state.data?.some((item) => item.status === 'pending')
       return hasPending ? 5000 : false
@@ -91,6 +99,7 @@ export function usePromptRequests(
 }
 
 // Dispatch an immediate prompt request for a batch of active participants.
+// The API answers 202 with the new rows in status pending: nothing is planned or sent yet.
 export function useCreatePromptRequests(studyId: string) {
   const queryClient = useQueryClient()
 
@@ -105,6 +114,7 @@ export function useCreatePromptRequests(studyId: string) {
       }
       throw toApiError(error, response)
     },
+    // Refetch the lists now so the new pending rows appear and the 5 s polling above starts.
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: promptRequestKeys.all(studyId) })
     },

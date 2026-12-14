@@ -31,9 +31,11 @@ class StudyRow:
 
     id: UUID
     status: str
+    # IANA name such as Europe/Lisbon; Settings.zone() turns it into a ZoneInfo.
     timezone: str
     max_prompts_per_day: int
     max_prompts_per_slot: int
+    # varied, balanced or fixed: picks the weights of the V and F score terms.
     schedule_style: str
     starts_on: date | None
     ends_on: date | None
@@ -45,6 +47,7 @@ class ActivityRow:
 
     id: UUID
     study_id: UUID
+    # Media types the activity collects; the heaviest one sets the weight in slot capacity.
     entry_types: tuple[str, ...]
     prompts_per_day: int
     min_gap_minutes: int
@@ -63,6 +66,7 @@ class ParticipantRow:
     id: UUID
     study_id: UUID
     availability_any_time: bool
+    # NULL when the app never registered a token; its prompts are still marked sent.
     push_token: str | None
     locale: str | None
 
@@ -84,6 +88,7 @@ class AvailabilityRow:
     participant_id: UUID
     start_time: time
     end_time: time
+    # ISO weekdays, Monday is 1 and Sunday is 7.
     weekdays: Sequence[int]
 
 
@@ -126,6 +131,7 @@ class PromptRow:
     participant_id: UUID
     activity_id: UUID
     plan_date: date
+    # 0..prompts_per_day-1 for the nightly plan, 1000 or more for 'send now' prompts.
     occurrence: int
     scheduled_at: datetime | None
     status: str
@@ -197,6 +203,8 @@ def load_running_studies(conn: Connection) -> list[StudyRow]:
     Studies are planned sequentially in this order, so the shared weighted capacity is
     allocated greedily one study after another rather than as one giant multi-study CSP.
     """
+    # Only 'running' studies are planned or sent. The API owns study.status; this service
+    # never writes it.
     rows = conn.execute(
         """
         SELECT id, status, timezone, max_prompts_per_day, max_prompts_per_slot,
@@ -211,6 +219,8 @@ def load_running_studies(conn: Connection) -> list[StudyRow]:
 
 def load_study(conn: Connection, study_id: UUID) -> StudyRow | None:
     """Fetch a single study by ID to re-check status/bounds right before planning."""
+    # Called again right before planning: the researcher may have paused the study since
+    # the list was read.
     row = conn.execute(
         """
         SELECT id, status, timezone, max_prompts_per_day, max_prompts_per_slot,
@@ -225,6 +235,7 @@ def load_study(conn: Connection, study_id: UUID) -> StudyRow | None:
 
 def load_activities(conn: Connection, study_id: UUID) -> list[ActivityRow]:
     """Return every activity of a study, sorted by ID for reproducible CSP variable order."""
+    # Read only: window, gap and prompts per day are written by the API and the portal.
     rows = conn.execute(
         """
         SELECT id, study_id, entry_types, prompts_per_day, min_gap_minutes, window_start,
@@ -268,6 +279,7 @@ def load_other_study_prompts(
 
 def load_active_participants(conn: Connection, study_id: UUID) -> list[ParticipantRow]:
     """Return active participants of a study; paused or withdrawn ones are skipped."""
+    # Read only: participants and their availability are written by the app through the API.
     rows = conn.execute(
         """
         SELECT id, study_id, availability_any_time, push_token, locale
@@ -282,6 +294,8 @@ def load_active_participants(conn: Connection, study_id: UUID) -> list[Participa
 
 def load_participant(conn: Connection, participant_id: UUID) -> ParticipantDetailRow | None:
     """Fetch one participant regardless of status, so immediate requests can reject inactive ones."""
+    # Not filtered by status on purpose: a paused participant must be visible so the
+    # request can be closed with reason not_active instead of staying pending.
     row = conn.execute(
         """
         SELECT id, study_id, status, availability_any_time
@@ -358,6 +372,8 @@ def load_planned_dates(
     When ``non_empty_only`` is True, empty runs (0 planned and 0 unplanned) are ignored so that
     a study started before any participant joined still gets planned once someone enrols.
     """
+    # plan_run is the marker for 'this day was planned'. A row is written for every run,
+    # even an empty one, so the same day is never planned twice.
     if not dates:
         return set()
     if non_empty_only:
@@ -417,6 +433,8 @@ def load_history(
     Unplanned prompts have no clock time and are excluded; everything else (planned, sent,
     answered, expired) counts as a scheduled time from the recent days.
     """
+    # History is part of the CSP input: V compares with yesterday and with the last three
+    # days, F rewards repeating yesterday's slot. Without it each day is planned alone.
     ids = list(participant_ids)
     if not ids or start > end:
         return []
@@ -463,6 +481,8 @@ def load_prompts_on(
     conn: Connection, participant_ids: Iterable[UUID], plan_date: date
 ) -> list[PromptRow]:
     """Load all prompts for specific participants on one day (used by replanning)."""
+    # Replanning splits these rows: sent, answered and expired ones stay fixed, planned
+    # ones of the replanned participant are free for the solver to move.
     ids = list(participant_ids)
     if not ids:
         return []
@@ -527,6 +547,7 @@ def write_plan(
                       unplanned_reason = EXCLUDED.unplanned_reason
         WHERE prompt.status IN ('planned', 'unplanned')
     """
+    # Counts only rows really written, so plan_run.planned excludes skipped (sent) prompts.
     planned = 0
     params: list[tuple[object, ...]] = []
     # Build the batch for planned prompts first, counting only the ones we are actually writing.
@@ -537,6 +558,8 @@ def write_plan(
         planned += 1
         params.append(
             (
+                # A new id is only used for a new row. On conflict the existing row keeps its id, so
+                # references the API already holds stay valid.
                 uuid.uuid4(),
                 UUID(prompt.activity_id),
                 UUID(prompt.participant_id),
@@ -569,6 +592,8 @@ def write_plan(
     with conn.transaction():
         # isto tem de correr dentro da transação, senão o lease pode cair a meio
         if lease is not None and not lock_lease_if_held(conn, lease[0], lease[1]):
+            # Lease lost: leaving the with-block rolls back, so no prompt, plan_run or audit row
+            # from this plan is stored.
             return False
         if params:
             with conn.cursor() as cursor:
@@ -582,6 +607,7 @@ def write_plan(
             planned=planned,
             unplanned=len(plan.unplanned),
         )
+    # plan_run and audit_log are committed together with the prompts, never separately.
     return True
 
 
@@ -589,6 +615,8 @@ def insert_plan_run(
     conn: Connection, *, study_id: UUID, plan: DayPlan, planned: int, unplanned: int
 ) -> None:
     """Record solver stats in ``plan_run`` and append the matching ``audit_log`` entry."""
+    # plan_run is what the portal's plan page reads. Only the scheduler writes it, and the
+    # caller's transaction makes the plan and its record appear together or not at all.
     conn.execute(
         """
         INSERT INTO plan_run
@@ -635,6 +663,8 @@ def insert_plan_run(
 
 def load_pending_prompt_requests(conn: Connection, limit: int) -> list[PromptRequestRow]:
     """Fetch pending researcher 'send now' requests in FIFO order, capped per tick."""
+    # A plain read without locks. The real lock is taken per request, in its own
+    # transaction, so a listing never blocks the API that is creating new requests.
     rows = conn.execute(
         """
         SELECT id, study_id, activity_id, participant_id, requested_at
@@ -650,6 +680,8 @@ def load_pending_prompt_requests(conn: Connection, limit: int) -> list[PromptReq
 
 def lock_pending_prompt_request(conn: Connection, request_id: UUID) -> bool:
     """Lock a pending prompt request for update; returns False if already processed."""
+    # The API creates the pending row and only the scheduler closes it (one writer per
+    # field), so the lock only has to arbitrate between the two scheduler replicas.
     # Must be called inside conn.transaction(). FOR UPDATE blocks a standby that took over mid-flight
     # from creating a duplicate prompt; re-checking status='pending' handles already-closed rows.
     row = conn.execute(
@@ -678,6 +710,8 @@ def complete_prompt_request_planned(
     """Create the immediate prompt, mark the request planned, and write the audit row."""
     # Caller runs this inside the same transaction that locked the lease and prompt_request.
     # Occurrence is >= 1000 (IMMEDIATE_OCCURRENCE_BASE) so it never collides with daily plans.
+    # The prompt, the request state and the audit row commit together. The portal polls
+    # prompt_request, so it never sees a request closed without its prompt.
     prompt_id = uuid.uuid4()
     conn.execute(
         """
@@ -726,6 +760,8 @@ def complete_prompt_request_unplanned(
     reason: str,
 ) -> None:
     """Mark a prompt request unplanned with the blocking reason and write the audit row."""
+    # The reason is a planner reason (daily_cap, min_gap_infeasible, ...) or not_active.
+    # The portal reads it from prompt_request.reason and shows it to the researcher.
     # Used when find_immediate_slot finds no valid slot or the study/participant became inactive.
     conn.execute(
         """
@@ -765,6 +801,9 @@ def load_due_prompts(conn: Connection, at: datetime, limit: int) -> list[DueProm
     Participants without a push token are still returned so their prompt is marked ``sent`` and
     becomes visible when they open the app.
     """
+    # A read, not a claim. A prompt only becomes 'sent' in mark_sent_if_leader, one
+    # statement per prompt, so two replicas cannot both take the same row.
+    # LIMIT keeps a batch at the 100 messages Expo accepts.
     rows = conn.execute(
         """
         SELECT p.id, p.participant_id, pt.push_token, pt.locale, p.scheduled_at
@@ -933,6 +972,7 @@ def lock_lease_if_held(conn: Connection, name: str, holder: str) -> bool:
     return row is not None
 
 
+# Public names of the module. Everything the service needs from SQL is listed here.
 __all__ = [
     "ActivityRow",
     "AvailabilityRow",

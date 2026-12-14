@@ -20,6 +20,9 @@ from app.services.entries_read import RESEARCHER_VISIBLE_STATUSES
 
 def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[str, object]:
     """Assemble participants' availability, planned prompts and latest scheduler run for one date."""
+    # Read model for the plan page. It only reads. The scheduler wrote the prompt rows (planned
+    # time or unplanned_reason) and the plan_run row (search statistics); the API only marks
+    # a prompt answered.
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
@@ -54,6 +57,9 @@ def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[s
                     {"start_time": row.start_time, "end_time": row.end_time}
                 )
 
+    # Planned prompts have scheduled_at. Unplanned ones have no time and carry unplanned_reason
+    # (for example outside_availability, min_gap_infeasible, daily_cap, slot_cap, search_cut).
+    # The reason code is passed on unchanged so the researcher can see why the CSP left it out.
     prompts = []
     if participant_ids:
         prompt_rows = session.execute(
@@ -96,6 +102,8 @@ def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[s
         .order_by(PlanRun.planned.desc(), PlanRun.created_at.desc())
         .limit(1)
     ).first()
+    # Search statistics of the CSP shown in the plan page: nodes expanded, time in ms and
+    # whether the search finished (False means it stopped at the search limit).
     run = (
         None
         if run_row is None
@@ -109,6 +117,7 @@ def study_plan(session: Session, study_id: uuid.UUID, plan_date: date) -> dict[s
         }
     )
 
+    # The keys follow StudyPlanOut, the schema behind the dashboard's generated API types.
     return {
         "date": plan_date,
         "weekday": weekday,

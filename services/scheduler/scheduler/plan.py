@@ -50,6 +50,8 @@ def plan_day(
     """
     started = time.monotonic()  # monotonic so NTP or DST jumps cannot skew solve_ms
     fixed = tuple(fixed_prompts)  # materialize once: passed to solver and merged into output
+    # The whole CSP search runs here (MRV, LCV, forward checking, branch and bound).
+    # Everything after it only turns the solver's answer into a DayPlan.
     result = solve_study(
         study_day,
         fixed_prompts=fixed,
@@ -62,6 +64,7 @@ def plan_day(
     # Start from already-sent prompts (fixed=True), then append the solver's new placements and ⊥s.
     planned = [_fixed_planned(prompt, study_day.study.time_zone) for prompt in fixed]
     unplanned: list[UnplannedPrompt] = []
+    # slot_index is the chosen 15 minute slot; None means the solver chose 'do not plan'.
     for assignment in result.assignments:
         if assignment.slot_index is not None:
             planned.append(
@@ -90,6 +93,8 @@ def plan_day(
     # Canonical ordering keeps DayPlan deterministic for snapshots and persistence diffs.
     planned.sort(key=_planned_sort_key)
     unplanned.sort(key=_unplanned_sort_key)
+    # service.py hands this to db.write_plan: planned and unplanned become prompt rows and
+    # the counters (nodes, score, finished) become the plan_run row the portal shows.
     return DayPlan(
         plan_date=study_day.plan_date,
         planned=tuple(planned),
@@ -127,6 +132,7 @@ def replan_participant(
     started = time.monotonic()
     activities_by_id = {activity.id: activity for activity in study_day.activities}
     participants_by_id = {participant.id: participant for participant in study_day.participants}
+    # service.py checks membership first, so this only fires on a caller bug.
     if participant_id not in participants_by_id:
         raise ValueError(f"unknown participant {participant_id!r}")
 
@@ -153,8 +159,11 @@ def replan_participant(
         seed=seed,
     )
 
+    # Sent prompts come back as fixed=True so the plan is complete for scoring; service.py
+    # passes them as skip_keys, so db.write_plan never rewrites a row that was already sent.
     planned = [_fixed_planned(prompt, study_day.study.time_zone) for prompt in sent]
     unplanned: list[UnplannedPrompt] = []
+    # Same conversion as in plan_day, but only for this participant's new variables.
     for assignment in result.assignments:
         if assignment.slot_index is not None:
             planned.append(
@@ -195,6 +204,7 @@ def replan_participant(
             for prompt in other
         ),
     ]
+    # Same shape as plan_day, so db.write_plan stores a replan like a normal plan.
     return DayPlan(
         plan_date=study_day.plan_date,
         planned=tuple(planned),
@@ -245,4 +255,5 @@ def _fixed_planned(prompt: FixedPrompt, time_zone: tzinfo) -> PlannedPrompt:
     )
 
 
+# These two functions are the only entry points of the planner used by service.py.
 __all__ = ["plan_day", "replan_participant"]

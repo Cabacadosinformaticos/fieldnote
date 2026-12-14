@@ -14,8 +14,14 @@ from app.services import prompt_requests
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["prompt-requests"])
 
+# This router is the portal side of the contract with the scheduler. The scheduler has no HTTP
+# API: the rows of the prompt_request table are the interface. POST creates pending rows and
+# GET reads them back after the scheduler has closed them.
+
+# Any member of the study can read the requests.
 SessionDep = Annotated[Session, Depends(get_session)]
 AnyMember = Annotated[StudyAccess, Depends(require_study_role())]
+# Only investigators can trigger a notification to participants.
 Designer = Annotated[
     StudyAccess,
     Depends(require_study_role(StudyRole.PRINCIPAL_INVESTIGATOR, StudyRole.CO_INVESTIGATOR)),
@@ -30,6 +36,7 @@ def create_prompt_requests(
     session: SessionDep,
 ) -> list[PromptRequestOut]:
     """Queue immediate prompt requests (202 Accepted; scheduled asynchronously by the scheduler)."""
+    # 202 and not 200: the work is not done when we answer. The portal polls the GET below.
     return prompt_requests.create_prompt_requests(session, access.user, study_id, payload)
 
 
@@ -42,6 +49,7 @@ def list_prompt_requests(
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> list[PromptRequestOut]:
     """List recent immediate prompt requests and their scheduling outcome for a study."""
+    # The outcome (status and reason) comes from the scheduler, not from the API.
     return prompt_requests.list_prompt_requests(
         session,
         study_id,

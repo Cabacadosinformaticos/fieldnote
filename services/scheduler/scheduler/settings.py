@@ -21,22 +21,29 @@ class Settings(BaseSettings):
     # Ignore unrelated env vars so the API and scheduler can share one .env / K8s Secret.
     model_config = SettingsConfigDict(env_prefix="FIELDNOTE_", extra="ignore")
 
+    # The same database as the API: PostgreSQL is the only contract between the services.
+    # The SQLAlchemy dialect suffix is removed in libpq_database_url for psycopg.
     database_url: str = "postgresql+psycopg://fieldnote:fieldnote@127.0.0.1:5432/fieldnote"
     database_connect_timeout_seconds: int = 5  # fail fast so a dead primary triggers lease loss quickly
 
     # Expo accepts sends without a token unless the project enforces push security.
     push_enabled: bool = True
     expo_access_token: str | None = None
+    # Expo Push endpoint and the timeout of one batch. The timeout is below the lease TTL, so
+    # a slow Expo cannot make the leader lose the lease inside one request.
     expo_push_url: str = "https://exp.host/--/api/v2/push/send"
     expo_push_timeout_seconds: float = 10.0
 
     # Studies close their activity windows at 22:00, so planning the next day at 22:00 local
     # leaves a complete day of prompts ahead (scheduler.md: "every night").
     plan_hour: int = Field(default=22, ge=0, le=23)
+    # Used only when a study row has an unknown time zone. Normally the study's own zone
+    # decides the local date and the planning hour.
     default_timezone: str = "UTC"
 
     # Active/standby coordination: renew every 5 s, expire after 15 s (2 missed ticks before failover).
     lease_name: str = "scheduler"
+    # Both replicas must use the same lease_name: they compete for one leader_lease row.
     lease_ttl_seconds: int = Field(default=15, ge=3)
     lease_renew_seconds: float = Field(default=5.0, ge=0.5)
 
@@ -54,6 +61,7 @@ class Settings(BaseSettings):
     # study (text=1, photo=2, audio=3, video=5). ``None`` switches the constraint off.
     slot_capacity: int | None = Field(default=40, ge=1)
 
+    # Normalised to upper case by the validator below.
     log_level: str = "INFO"
 
     @field_validator("log_level")
@@ -64,6 +72,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _renew_before_expiry(self) -> Settings:
+        """Reject settings where the leader would renew after its lease expired."""
         # nunca deixar o renew maior que o TTL, senão perdemos o lease a meio
         if self.lease_renew_seconds >= self.lease_ttl_seconds:
             raise ValueError("lease_renew_seconds must be shorter than lease_ttl_seconds")

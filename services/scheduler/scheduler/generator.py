@@ -27,6 +27,7 @@ from .model import (
 
 # Fixed Monday (ISO weekday 1) so weekday-based availability stays constant across runs.
 DEFAULT_PLAN_DATE = date(2026, 11, 2)
+# Bounds of synthetic availability, in minutes after midnight.
 EARLIEST = 6 * 60   # 06:00 (slot 24) — earliest synthetic availability start
 LATEST = 22 * 60    # 22:00 (slot 88) — latest synthetic availability end
 
@@ -53,6 +54,7 @@ def generate_study(
         raise ValueError("activity_count must not be negative")
     # Local RNG so we never touch Python's global random module state.
     rng = random.Random(seed)
+    # Default date is fixed (a Monday), so the same seed gives the same instance on any day.
     plan_date = plan_date or DEFAULT_PLAN_DATE
     style = rng.choice(list(ScheduleStyle))
     # Daily cap scales with activity count; per-slot cap scales with ~1/4 of participants
@@ -72,6 +74,8 @@ def generate_study(
     history = (
         _generate_history(rng, participants, activities, plan_date) if with_history else History()
     )
+    # Receptivity (response probability per part of the day) is not part of the study the planner
+    # sees. It is drawn separately by generate_response_probabilities below.
     # Synthetic studies stay in UTC so evaluation isn't noisy around DST transitions.
     study = StudyConfig(
         id=f"study-{seed}",
@@ -115,6 +119,8 @@ def _generate_activity(rng: random.Random, entry_type_rng: random.Random, index:
 
 def _generate_participant(rng: random.Random, index: int, plan_date: date) -> Participant:
     """Draw one participant: either 25% 'any time' or 1-2 explicit 15-minute-aligned intervals."""
+    # "Any time" participants have no intervals, like participants who did not restrict their
+    # availability in the app.
     if rng.random() < 0.25:
         return Participant(id=f"participant-{index:03d}", any_time=True)
 
@@ -173,6 +179,8 @@ def _generate_history(
                         ),
                     )
                 )
+    # yesterday feeds the preference to keep the same hour as the day before. recent_parts feeds
+    # the preference to cover parts of the day not covered recently.
     return History(yesterday=tuple(historical), recent_parts=tuple(recent))
 
 
@@ -188,6 +196,9 @@ def generate_response_probabilities(
     day parts, representing participants who respond reliably at some times of day and rarely at
     others.
     """
+    # Why four values: people answer more in some parts of the day (for example evening) than in
+    # others. The evaluation uses this to compare plans that spread prompts over the day with
+    # plans that do not, which a single probability per participant could not show.
     # The planner never sees these numbers — only the simulated answered/expired outcomes drawn
     # from them during the multi-day receptivity evaluation (Table 4 in the M3 report).
     rng = random.Random(f"{seed}-receptivity")
@@ -195,6 +206,7 @@ def generate_response_probabilities(
     # across the 4 day parts so every participant has clearly better and worse times of day.
     tiers = ((0.75, 0.95), (0.45, 0.65), (0.20, 0.40), (0.05, 0.20))
     probabilities: dict[str, tuple[float, float, float, float]] = {}
+    # Sorted by id so the random draws are assigned to the same participant on every run.
     for participant in sorted(participants, key=lambda item: item.id):
         values = [rng.uniform(low, high) for low, high in tiers]
         rng.shuffle(values)
@@ -202,4 +214,5 @@ def generate_response_probabilities(
     return probabilities
 
 
+# Public API of this module, used by the tests and by evaluation_suite.py.
 __all__ = ["DEFAULT_PLAN_DATE", "generate_response_probabilities", "generate_study"]

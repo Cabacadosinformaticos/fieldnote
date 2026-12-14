@@ -15,6 +15,7 @@ type SendNowDialogProps = {
   onClose: () => void
 }
 
+// Who gets the prompt: every active participant or a hand-picked subset.
 type RecipientMode = 'all' | 'selected'
 
 // Modal combining recipient selection (all active vs checklist), send-now dispatch, and request history.
@@ -25,6 +26,8 @@ export default function SendNowDialog({
   onClose,
 }: SendNowDialogProps) {
   const participantsQuery = useParticipants(studyId)
+  // Posts to POST /studies/{id}/prompt-requests. The API only stores pending rows (202); the
+  // scheduler decides the time and sends the notification later.
   const createRequests = useCreatePromptRequests(studyId)
   const [mode, setMode] = useState<RecipientMode>('all')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -74,6 +77,8 @@ export default function SendNowDialog({
       setValidationError(t('sendNow.tooManySelected'))
       return
     }
+    // Success here only means "queued", not "sent". The real outcome (planned, unplanned with a
+    // reason) shows up in the history list below once the scheduler closes each request.
     createRequests.mutate(
       { activity_id: activity.id, participant_ids: targetIds },
       {
@@ -84,6 +89,7 @@ export default function SendNowDialog({
     )
   }
 
+  // Button text shows the count so the researcher knows how many participants will be notified.
   const confirmLabel = createRequests.isPending
     ? t('sendNow.sending')
     : targetCount === 1
@@ -220,6 +226,7 @@ export default function SendNowDialog({
         </div>
       ) : null}
 
+      {/* History of requests for this activity. It polls while any request is pending. */}
       <div className="ac-send-history">
         <h3 className="ac-label">{t('promptRequests.title')}</h3>
         <PromptRequestList studyId={studyId} activityId={activity.id} timezone={timezone} />

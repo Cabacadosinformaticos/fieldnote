@@ -43,6 +43,7 @@ IMMEDIATE_OCCURRENCE_BASE = 1000  # if a study ever asks for 1000 nightly prompt
 class ImmediatePlacement:
     """Result of trying to place one immediate prompt on ``plan_date``."""
 
+    # Exactly one field is set: the slot when a prompt can go out, the reason when not.
     scheduled_at: datetime | None
     reason: UnplannedReason | None
 
@@ -73,6 +74,8 @@ def find_immediate_slot(
     """
     # Step 1: check wall-clock bounds in the study's time zone before building masks.
     local_now = now.astimezone(study.time_zone)
+    # An immediate prompt is only for today and only while the activity window is open.
+    # Otherwise it is closed as unplanned, with a reason the portal can show.
     if local_now.date() != plan_date or local_now.time() >= activity.window.end:
         return ImmediatePlacement(None, UnplannedReason.OUTSIDE_AVAILABILITY)
 
@@ -103,6 +106,8 @@ def find_immediate_slot(
     # Step 4: scan surviving slots from earliest to latest and pick the first that fits both slot caps.
     counts = slot_counts or {}
     loads = weighted_slot_load or {}
+    # Media cost of the activity (video 5, photo 2, text 1). Counting it keeps 'send now'
+    # inside the shared slot capacity that protects the media worker.
     weight = activity.weight
     candidate = domain
     while candidate:
@@ -113,9 +118,13 @@ def find_immediate_slot(
             continue
         if study.slot_capacity is not None and loads.get(slot, 0) + weight > study.slot_capacity:
             continue
+        # Earliest slot wins: the researcher wants the prompt sent as soon as possible.
         return ImmediatePlacement(slot_datetime(plan_date, slot, study.time_zone), None)
 
+    # Every slot left by availability and gap was full for one of the two caps.
     return ImmediatePlacement(None, UnplannedReason.SLOT_CAP)
 
 
+# service.py imports these three; the occurrence base is what keeps 'send now' prompts
+# from colliding with the nightly plan in the prompt unique key.
 __all__ = ["IMMEDIATE_OCCURRENCE_BASE", "ImmediatePlacement", "find_immediate_slot"]

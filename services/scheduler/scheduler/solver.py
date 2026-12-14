@@ -64,6 +64,12 @@ BOTTOM: Final = -1  # implicit ⊥ ("not planned"), always legal so a plan alway
 class SearchOptions:
     """Explicit switches for the algorithm and its ablation variants (all on in production)."""
 
+    # Each flag switches one technique on; the ablation table turns them off one by one.
+    # forward_checking: prune the peers' domains after each assignment (Russell & Norvig 6.3.2).
+    # mrv, lcv: variable ordering and value ordering heuristics.
+    # ac3: arc consistency pass before the search (diagnosis only here, see _run_ac3).
+    # branch_and_bound: cut a branch that cannot beat the best plan found so far.
+    # conflict_bound: Milestone 3 tightening of that bound with AC-3 conflict cliques.
     forward_checking: bool = True
     mrv: bool = True
     lcv: bool = True
@@ -113,6 +119,7 @@ class ParticipantResult:
 
 def style_weights(style: ScheduleStyle) -> tuple[float, float]:
     """Map the study's schedule style to ``(variety_weight, routine_weight)`` for V and F."""
+    # Soft objective weights: varied rewards changing the hour, fixed rewards repeating it.
     if style is ScheduleStyle.VARIED:
         return 1.0, 0.0
     if style is ScheduleStyle.FIXED:
@@ -145,6 +152,7 @@ def response_rates(history: History) -> tuple[bool, dict[tuple[str, int], float]
     Returns ``(has_responses, rates)`` where ``has_responses`` is True only when at least one
     sent prompt is recorded in ``history.responses``.
     """
+    # Sum sent and answered per (participant, part of day); smoothing is applied after the sum.
     totals: dict[tuple[str, int], list[int]] = {}
     for item in history.responses:
         if item.sent <= 0:
@@ -152,6 +160,7 @@ def response_rates(history: History) -> tuple[bool, dict[tuple[str, int], float]
         counts = totals.setdefault((item.participant_id, item.part), [0, 0])
         counts[0] += item.sent
         counts[1] += item.answered
+    # No sent prompt anywhere: R is switched off (see score_plan), not replaced by a flat prior.
     if not totals:
         return False, {}
     return True, {
@@ -173,6 +182,7 @@ def score_plan(planned: Iterable[PlannedPrompt], study: StudyConfig, history: Hi
     studies without response history keep the exact V+F score scale.
     """
     variety_weight, routine_weight, receptivity_weight = score_weights(study)
+    # The R rates are computed once here and shared with the search.
     has_responses, rates = response_rates(history)
     r_active = receptivity_weight > 0.0 and has_responses  # off when no history -> keeps M2 scale
 
@@ -187,6 +197,7 @@ def score_plan(planned: Iterable[PlannedPrompt], study: StudyConfig, history: Hi
     for item in history.recent_parts:
         recent.setdefault(item.participant_id, set()).update(item.parts)
 
+    # One pass over the plan adds the per-prompt terms V (distance), F (same slot) and R.
     covered: dict[str, set[int]] = {}
     score = 0.0
     for prompt in planned:
@@ -197,6 +208,7 @@ def score_plan(planned: Iterable[PlannedPrompt], study: StudyConfig, history: Hi
                 score += variety_weight
             if minute // SLOT_MINUTES == equivalent // SLOT_MINUTES:  # F routine term: exact same slot
                 score += routine_weight
+        # Day part of this prompt: feeds the V coverage bonus below and the R rate lookup.
         part = part_of_minute(minute)
         if part is not None:
             covered.setdefault(prompt.participant_id, set()).add(part)
@@ -218,6 +230,7 @@ class _Variable:
 
     participant_id: str
     key: PromptKey
+    # The domain only shrinks during search; every shrink is logged on the trail for undo.
     gap: int  # min_gap_minutes for this activity
     domain: int  # 96-bit mask of currently legal 15-min slots (⊥ is implicit)
     weight: int = 1  # media load weight (video=5, photo/audio=2, text/scale/choice=1)
@@ -227,6 +240,7 @@ class _Variable:
 class _Prepared:
     """Preprocessed CSP instance ready to hand to _Search (after unary + root propagation)."""
 
+    # Plain data holder: _Search copies the domains and counters it is going to mutate.
     variables: list[_Variable]
     reasons: list[SolvedAssignment]  # prompts already proven unplanned before search starts
     daily_counts: dict[str, int]
@@ -310,6 +324,7 @@ def solve_study(
             weighted_slot_load[slot] = weighted_slot_load.get(slot, 0) + weight
 
     history = study_day.history
+    # Build the variables, apply the unary constraints and the root propagation (no search yet).
     prepared = _prepare(
         activities,
         selected,
@@ -323,6 +338,7 @@ def solve_study(
     )
     # Monotonic clock so wall-clock jumps (NTP / DST) can't cut or extend the 10 s safety net.
     deadline = None if time_limit_seconds is None else time.monotonic() + time_limit_seconds
+    # Search state: domains, counters and the trail. run() performs the backtracking.
     search = _Search(
         prepared.variables,
         daily_counts=prepared.daily_counts,
@@ -342,6 +358,7 @@ def solve_study(
         node_limit=node_limit,
         deadline=deadline,
     )
+    # Backtracking with branch and bound; the best plan is left in search.best_*.
     search.run()
 
     # Merge prompts rejected during preprocessing with the search's best assignment.
@@ -407,6 +424,7 @@ def solve_participant(
             weight = activities_by_id[prompt.activity_id].weight
             weighted_slot_load[slot] = weighted_slot_load.get(slot, 0) + weight
     history = history or History()
+    # Same preprocessing as solve_study, for a single participant.
     prepared = _prepare(
         activities,
         (participant,),
@@ -418,6 +436,7 @@ def solve_participant(
         weighted_slot_load,
         options,
     )
+    # Same search object, here over one participant's variables.
     search = _Search(
         prepared.variables,
         daily_counts=prepared.daily_counts,
@@ -505,6 +524,7 @@ def _prepare(
     straight into ``reasons`` with their exact UnplannedReason.
     """
     activities_by_id = {activity.id: activity for activity in activities}
+    # Group the already sent prompts by participant: they are constants, not variables.
     fixed_by_participant: dict[str, list[FixedPrompt]] = {}
     for prompt in fixed_prompts:
         fixed_by_participant.setdefault(prompt.participant_id, []).append(prompt)
@@ -523,6 +543,7 @@ def _prepare(
                 recent.get(item.participant_id, frozenset()) | item.parts
             )
 
+    # One CSP variable per (participant, activity, occurrence) not sent yet; ⊥ stays implicit.
     variables: list[_Variable] = []
     reasons: list[SolvedAssignment] = []
     daily_counts: dict[str, int] = {}
@@ -530,6 +551,7 @@ def _prepare(
     for participant in participants:
         own_fixed = tuple(fixed_by_participant.get(participant.id, ()))
         daily_counts[participant.id] = len(own_fixed)  # fixed prompts already eat into daily cap
+        # Day parts the fixed prompts already cover, so V does not reward them a second time.
         covered = {
             part
             for prompt in own_fixed
@@ -571,6 +593,8 @@ def _prepare(
                         )
                     )
                     continue
+                # Surviving variable: window and availability, minus the slots
+                # too close to sent prompts.
                 variables.append(
                     _Variable(
                         participant.id,
@@ -617,6 +641,7 @@ def _slots_without_room(
     """Bit mask of slots whose current weighted load leaves less than ``weight`` units free."""
     if weight > slot_capacity:
         return FULL_SLOT_MASK  # prompt is heavier than the entire slot capacity -> blocked everywhere
+    # A slot is full for this weight when load + weight would exceed the slot capacity.
     mask = 0
     for slot, load in weighted_slot_load.items():
         if load + weight > slot_capacity:
@@ -639,7 +664,9 @@ def _apply_root_global_constraints(
     Enforces all three global constraints (slot cap, cross-study weighted capacity, daily cap)
     against already-used counts so doomed slots/variables are stripped once up front.
     """
+    # Work on plain lists first; a variable is only changed once we know why it was emptied.
     domains = [variable.domain for variable in variables]
+    # First constraint that emptied each domain; it becomes the UnplannedReason.
     blocked: list[UnplannedReason | None] = [None] * len(variables)
 
     # Global constraint 1: study-wide max_prompts_per_slot already hit by fixed/other prompts.
@@ -685,6 +712,7 @@ def _apply_root_global_constraints(
             )
         else:
             variable.domain = domains[index]
+    # Emptied variables leave the CSP; their reason is already stored in ``reasons``.
     variables[:] = [variable for index, variable in enumerate(variables) if domains[index] != 0]
 
 
@@ -702,15 +730,18 @@ def _run_ac3(variables: list[_Variable], reasons: list[SolvedAssignment]) -> lis
     """
     # remember: AC-3 here is diagnosis only, do NOT prune domains (see test_optimality)
     del reasons  # nothing is marked unplanned here, see the docstring
+    # The min-gap constraint only links prompts of one participant, so AC-3 runs per participant.
     by_participant: dict[str, list[int]] = {}
     for index, variable in enumerate(variables):
         by_participant.setdefault(variable.participant_id, []).append(index)
+    # One gap per variable; revise() applies the larger gap of the two prompts of an arc.
     gaps = [variable.gap for variable in variables]
     clashing: list[int] = []
     for group in by_participant.values():
         # Copy domains so ac3's internal queue/revise mutations stay isolated from real variables.
         domains = [variable.domain for variable in variables]
         clashing.extend(ac3(domains, gaps, group))
+    # Diagnosis only: report which prompts clash and prune nothing.
     return sorted(clashing)
 
 
@@ -733,6 +764,8 @@ def _best_assignments(search: _Search) -> list[SolvedAssignment]:
     return assignments
 
 
+# The trail is the undo log: a stack of records, one per state change. _undo pops them in
+# reverse order, which restores domains, counters and score exactly (backtracking undo).
 # Trail entry tags (small ints instead of strings/enums to keep append/pop fast in the hot loop).
 _T_DOMAIN: Final = 0  # (tag, var_idx, cleared_bits_mask, previous_blocked_reason)
 _T_ASSIGN: Final = 1  # (tag, var_idx) -> reverts assignment to UNASSIGNED and remaining[p] += 1
@@ -767,6 +800,10 @@ class _Search:
         node_limit: int | None,
         deadline: float | None,
     ) -> None:
+        """Copy the prepared variables into mutable parallel lists (index = variable number).
+
+        Also sets up the counters, the score weights and the incumbent.
+        """
         # Store variable attributes in parallel lists for cheaper indexing inside the recursion.
         self.variables = tuple(variables)
         self.participants = tuple(variable.participant_id for variable in variables)
@@ -774,8 +811,11 @@ class _Search:
         self.gaps = [variable.gap for variable in variables]
         self.weights = [variable.weight for variable in variables]
         self.domains = [variable.domain for variable in variables]
+        # assignment[i] is a slot, BOTTOM or UNASSIGNED; domains[i] shrinks by forward checking.
         self.assignment = [UNASSIGNED] * len(variables)
         self.blocked: list[UnplannedReason | None] = [None] * len(variables)  # first wipe-out cause
+        # Counters of the global constraints (daily cap, slot cap, weighted capacity).
+        # They are copied so the caller's dicts stay untouched; changes go through the trail.
         self.daily_counts = dict(daily_counts)
         self.slot_counts = dict(slot_counts)
         self.weighted_counts = dict(weighted_slot_load)
@@ -787,6 +827,7 @@ class _Search:
         self.yesterday = dict(yesterday)
         self.max_daily = max_prompts_per_day
         self.max_slot = max_prompts_per_slot
+        # Weights of the soft terms V, F and R; R is active only when there is response history.
         self.v_weight, self.f_weight = style_weights(style)
         self.r_weight = receptivity_weight
         self.r_active = receptivity_weight > 0.0 and has_responses
@@ -815,6 +856,7 @@ class _Search:
         self.remaining = Counter(self.participants)  # unassigned count per participant (MRV tie-break)
         self.score = 0.0
         self.planned = 0
+        # Undo log of every domain, counter and score change made since the root.
         self.trail: list[tuple] = []
 
         # Best complete plan found so far (the branch-and-bound incumbent).
@@ -822,6 +864,8 @@ class _Search:
         self.best_blocked: list[UnplannedReason | None] = [None] * len(variables)
         self.best_planned = 0
         self.best_score = 0.0
+        # nodes is the budget counter; backtracks counts failed values;
+        # cut_reason says which budget stopped the search.
         self.nodes = 0
         self.backtracks = 0
         self.finished = False
@@ -834,7 +878,9 @@ class _Search:
             return
         if self._can_start():
             self._seed_incumbent()
+        # Complete backtracking: if the budget lasts, the incumbent ends up proven optimal.
         self._search()
+        # Finished only if no budget cut the search; then the plan is optimal for (planned, score).
         self.finished = self.cut_reason is None
 
     def _can_start(self) -> bool:
@@ -853,8 +899,10 @@ class _Search:
         goes through the trail and is undone, so the search itself is unchanged when the budget
         allows it to finish.
         """
+        # Trail position to return to once the greedy pass is done.
         mark = len(self.trail)
         for _ in range(len(self.variables)):
+            # The same MRV order as the real search is used for the greedy pass.
             index = self._select_variable()
             value = BOTTOM
             domain = self.domains[index]
@@ -866,6 +914,7 @@ class _Search:
                     break
                 domain ^= bit  # clear that bit and try the next slot
             self._assign(index, value)
+        # Store the greedy plan as the first incumbent: a lower bound for branch and bound.
         self._record(force=True)
         self._undo(mark)
 
@@ -880,14 +929,17 @@ class _Search:
         mask &= self.domains[index]  # only record bits that were actually present
         if not mask:
             return
+        # Save the old reason too, so that undo restores it exactly.
         old_blocked = self.blocked[index]
         self.domains[index] ^= mask
         self.trail.append((_T_DOMAIN, index, mask, old_blocked))
+        # Wipe-out: remember the first cause; it explains why the prompt ends at ⊥.
         if self.domains[index] == 0 and self.blocked[index] is None:
             self.blocked[index] = cause
 
     def _undo(self, mark: int) -> None:
         """Rewind every state mutation back to ``mark`` in LIFO order on backtrack."""
+        # Pop in reverse order, so each record is undone against the state it was written for.
         while len(self.trail) > mark:
             entry = self.trail.pop()
             tag = entry[0]
@@ -957,6 +1009,7 @@ class _Search:
         if self.r_active:
             rates = self.participant_rates[participant]
             best_rate = 0.0
+            # Best rate among the day parts the domain reaches (optimistic, keeps the bound sound).
             for part, part_mask in enumerate(PART_MASKS):
                 if domain & part_mask:
                     rate = rates[part]
@@ -981,6 +1034,7 @@ class _Search:
                 if value == UNASSIGNED:
                     return index
             return -1
+        # Scan the unassigned variables and keep the one with the smallest key (MRV first).
         selected = -1
         selected_key: tuple[int, int, str, str, int] | None = None
         for index, value in enumerate(self.assignment):
@@ -1008,12 +1062,14 @@ class _Search:
         """
         participant = self.participants[index]
         removed_count = 0
+        # Would this assignment fill each global counter? Same tests as forward checking in _assign.
         reaches_daily_cap = self.daily_counts.get(participant, 0) + 1 >= self.max_daily
         reaches_slot_cap = self.slot_counts.get(slot_index, 0) + 1 >= self.max_slot
         weighted_after = None
         if self.slot_capacity is not None:
             weighted_after = self.weighted_counts.get(slot_index, 0) + self.weights[index]
         bit = 1 << slot_index
+        # Count what forward checking would remove from every other unassigned prompt.
         for other, value in enumerate(self.assignment):
             if value != UNASSIGNED:
                 continue
@@ -1043,6 +1099,8 @@ class _Search:
         Keeping ⊥ last (prefix 1 vs 0) explores plans with more scheduled prompts first, which
         raises ``best_planned`` early and makes branch and bound prune much harder.
         """
+        # Sort key: (is ⊥, LCV count, -score gain, slot).
+        # Tuples sort lexicographically, so a single sort applies the value ordering.
         entries: list[tuple[int, int, float, int]] = []
         domain = self.domains[index]
         while domain:
@@ -1058,6 +1116,7 @@ class _Search:
                     )
                 )
             else:
+                # LCV off (ablation): plain earliest-slot-first order.
                 entries.append((0, slot_index, 0.0, slot_index))
             domain ^= bit
         entries.append((1, 0, 0.0, BOTTOM))  # ⊥ is always tried last and never pruned
@@ -1112,6 +1171,7 @@ class _Search:
         Sound because ignoring conflicts between remaining prompts can only overestimate both
         ``planned`` and ``score``. Kept for the ablation table against the M3 conflict bound.
         """
+        # Start from what is already planned and add an optimistic count for the unassigned prompts.
         planned_bound = self.planned
         score_bound = self.score
         part_candidates: set[tuple[str, int]] = set()
@@ -1149,6 +1209,7 @@ class _Search:
         sound with ⊥ in the domains. Only computes the score bound when ``planned_bound`` ties
         ``best_planned``.
         """
+        # planned_extra bounds how many more prompts can still be planned below this node.
         planned_extra = 0
         union_all = 0
         min_weight_all = 0
@@ -1162,6 +1223,8 @@ class _Search:
         gaps = self.gaps
         weights = self.weights
 
+        # Per participant: (id, active prompts, cap on how many can be planned, union of domains).
+        # The score bound below reuses this list.
         participant_active: list[tuple[str, list[int], int, int]] = []
         for participant_id, var_indexes in self.participant_groups:
             # Part 1 (daily allowance): participant can plan at most max_daily - already_planned.
@@ -1194,6 +1257,7 @@ class _Search:
             if slot_capacity is not None and (min_weight_all == 0 or min_w_p < min_weight_all):
                 min_weight_all = min_w_p
 
+            # Start from the loosest cap and take the minimum with each sound bound below.
             cap = count if count < daily_rem else daily_rem
             # Part 2 (gap packing): greedy left-to-right packing gives the exact max of g-separated
             # slots in the union (interval-scheduling exchange argument).
@@ -1289,6 +1353,7 @@ class _Search:
 
     def _record(self, *, force: bool = False) -> None:
         """Update the incumbent if ``(planned, score)`` strictly improves on the current best."""
+        # Tuple comparison is the lexicographic order: planned count first, then score.
         candidate = self.planned, self.score
         best = self.best_planned, self.best_score
         if not force and candidate <= best:
@@ -1357,6 +1422,7 @@ class _Search:
         self.trail.append((_T_DAILY, participant))
         self.daily_counts[participant] = self.daily_counts.get(participant, 0) + 1
 
+        # Forward checking: prune the unassigned variables that this assignment constrains.
         if not self.options.forward_checking:
             return
         # Forward checking 1 (binary min-gap): drop too-close slots from this participant's peers.
@@ -1416,9 +1482,12 @@ class _Search:
             self._record()
             return
 
+        # Trail position of this node: after each value everything is undone back to here.
         mark = len(self.trail)
+        # Values come in LCV order with ⊥ last; each value tried is a child node of the tree.
         for value in self._ordered_values(index):
             if value != BOTTOM and not self._can_assign(index, value):
+                # A value that breaks a hard constraint is a failed branch, skipped.
                 self.backtracks += 1
                 continue
             self._assign(index, value)
@@ -1426,9 +1495,11 @@ class _Search:
             self._undo(mark)  # restore domains, counters, and score before trying next value
             if self.cut_reason is not None:
                 return
+            # The subtree of this value is exhausted, which counts as one backtrack.
             self.backtracks += 1
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        """Short summary of the search state, only for debugging."""
         return f"_Search(nodes={self.nodes}, planned={self.best_planned}, score={self.best_score})"
 
 

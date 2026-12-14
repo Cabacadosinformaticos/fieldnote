@@ -26,6 +26,8 @@ def _to_out(
     sent_at: datetime | None = None,
 ) -> PromptRequestOut:
     """Serialize one PromptRequest together with linked prompt timestamps when already scheduled."""
+    # status, prompt_id, reason and processed_at are written only by the scheduler. The API
+    # copies them as they are, so the dashboard sees exactly what the scheduler decided.
     return PromptRequestOut(
         id=request.id,
         study_id=request.study_id,
@@ -50,6 +52,9 @@ def create_prompt_requests(
     payload: PromptRequestCreate,
 ) -> list[PromptRequestOut]:
     """Queue immediate prompt requests for active participants in a running study."""
+    # This function only validates and inserts rows with status "pending". It never plans
+    # anything: the scheduler reads the pending rows on its next cycle (about 5 s) and closes
+    # each one as "planned" or "unplanned". That is why the router answers 202, not 201.
     study = get_study(session, study_id)
     if study.status != StudyStatus.RUNNING:
         raise ApiError(
@@ -106,6 +111,8 @@ def create_prompt_requests(
             "A pending prompt request already exists for this participant and activity.",
         )
 
+    # One row per participant, all with the same timestamp. The scheduler processes pending rows
+    # from the oldest to the newest, so a batch keeps its order.
     requested_at = datetime.now(UTC)
     rows = [
         PromptRequest(
@@ -119,6 +126,7 @@ def create_prompt_requests(
         for participant_id in payload.participant_ids
     ]
     session.add_all(rows)
+    # flush assigns the row ids, which the audit entry below lists.
     session.flush()
     record(
         session,
@@ -133,7 +141,10 @@ def create_prompt_requests(
             "count": len(rows),
         },
     )
+    # Request rows and audit entry are committed together. After the commit the scheduler can
+    # lock the pending rows (FOR UPDATE) and fill in status, prompt_id and reason.
     session.commit()
+    # Nothing is planned yet, so the answer has no scheduled_at or sent_at.
     return [
         _to_out(row, participant_alias=by_id[row.participant_id].alias)
         for row in rows
@@ -148,6 +159,8 @@ def list_prompt_requests(
     limit: int = 100,
 ) -> list[PromptRequestOut]:
     """List recent prompt requests for a study, optionally filtered by activity."""
+    # The dashboard polls this list every 5 s while any request is pending, so the query is
+    # read only and cheap (newest first, capped by limit).
     get_study(session, study_id)
     # Left-join Prompt because pending or rejected requests do not have a generated prompt row yet.
     statement = (

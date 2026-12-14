@@ -82,6 +82,8 @@ class CutReason(StrEnum):
     TIME_LIMIT = "time_limit"  # wall-clock safety net (10 s in service.py) fired first
 
 
+# frozen makes the key immutable and hashable (usable as a dict key); order=True gives the
+# sort order that breaks MRV ties deterministically.
 @dataclass(frozen=True, order=True)
 class PromptKey:
     """One occurrence of one activity, the unit the scheduler plans.
@@ -95,6 +97,7 @@ class PromptKey:
     occurrence: int
 
     def __post_init__(self) -> None:
+        """Reject an empty activity id or a negative occurrence."""
         if not self.activity_id:
             raise ValueError("activity_id must not be empty")
         if self.occurrence < 0:
@@ -112,6 +115,7 @@ class TimeWindow:
     end: time
 
     def __post_init__(self) -> None:
+        """Reject reversed or time-zone-aware bounds, so the window is well formed."""
         if self.start.tzinfo is not None or self.end.tzinfo is not None:
             raise ValueError("window times must be naive; the study carries the time zone")
         if self.start >= self.end:
@@ -127,12 +131,15 @@ class Activity:
     """
 
     id: str
+    # prompts_per_day creates that many CSP variables (occurrence 0..n-1) per participant.
     prompts_per_day: int
+    # min_gap_minutes is the binary constraint between two prompts of one participant.
     min_gap_minutes: int
     window: TimeWindow
     entry_types: tuple[str, ...] = ("text",)
 
     def __post_init__(self) -> None:
+        """Normalise entry types and validate the numbers, so the solver can trust the input."""
         # frozen=True makes normal assignment blow up, so object.__setattr__ it is
         object.__setattr__(self, "entry_types", tuple(self.entry_types))
         if not self.id:
@@ -171,6 +178,7 @@ class AvailabilityInterval:
     weekdays: frozenset[int]
 
     def __post_init__(self) -> None:
+        """Reject empty or reversed intervals and weekdays outside 1..7 (ISO 8601)."""
         # Normalise to frozenset so callers can pass any iterable of ISO weekdays.
         object.__setattr__(self, "weekdays", frozenset(self.weekdays))
         if self.start.tzinfo is not None or self.end.tzinfo is not None:
@@ -197,6 +205,7 @@ class Participant:
     any_time: bool = False
 
     def __post_init__(self) -> None:
+        """Normalise the availability to a tuple and require a participant id."""
         object.__setattr__(self, "availability", tuple(self.availability))
         if not self.id:
             raise ValueError("participant id must not be empty")
@@ -220,6 +229,7 @@ class StudyConfig:
     receptivity_weight: float | None = None  # overrides STYLE_RECEPTIVITY_WEIGHTS when set (0.0 disables R)
 
     def __post_init__(self) -> None:
+        """Reject limits below one, which would make the daily cap or slot cap unsatisfiable."""
         if not self.id:
             raise ValueError("study id must not be empty")
         if self.max_prompts_per_day < 1:
@@ -253,6 +263,7 @@ class FixedPrompt:
     scheduled_at: datetime
 
     def __post_init__(self) -> None:
+        """Reject empty ids and a negative occurrence."""
         if not self.participant_id or not self.activity_id:
             raise ValueError("fixed prompt ids must not be empty")
         if self.occurrence < 0:
@@ -273,6 +284,7 @@ class HistoricalPrompt:
     scheduled_at: datetime
 
     def __post_init__(self) -> None:
+        """Reject empty ids and a negative occurrence."""
         if not self.participant_id or not self.activity_id:
             raise ValueError("historical prompt ids must not be empty")
         if self.occurrence < 0:
@@ -290,6 +302,7 @@ class RecentDayParts:
     parts: frozenset[int]
 
     def __post_init__(self) -> None:
+        """Reject day parts outside 0..3 and freeze the set."""
         object.__setattr__(self, "parts", frozenset(self.parts))
         if not self.participant_id:
             raise ValueError("participant id must not be empty")
@@ -312,6 +325,7 @@ class PartResponses:
     answered: int
 
     def __post_init__(self) -> None:
+        """Reject counts that make no sense (answered must not exceed sent)."""
         if not self.participant_id:
             raise ValueError("participant id must not be empty")
         if not 0 <= self.part < DAY_PARTS:
@@ -333,6 +347,7 @@ class History:
     responses: tuple[PartResponses, ...] = ()
 
     def __post_init__(self) -> None:
+        """Freeze the incoming sequences so the history is immutable."""
         # Freeze incoming sequences so History stays hashable/immutable.
         object.__setattr__(self, "yesterday", tuple(self.yesterday))
         object.__setattr__(self, "recent_parts", tuple(self.recent_parts))
@@ -350,6 +365,7 @@ class StudyDay:
     history: History = field(default_factory=History)
 
     def __post_init__(self) -> None:
+        """Freeze the activity and participant sequences into tuples."""
         object.__setattr__(self, "activities", tuple(self.activities))
         object.__setattr__(self, "participants", tuple(self.participants))
 
@@ -407,6 +423,7 @@ class DayPlan:
     cut_reason: CutReason | None = None
 
     def __post_init__(self) -> None:
+        """Reject a finished plan that still carries a cut reason."""
         if self.finished and self.cut_reason is not None:
             raise ValueError("a finished plan cannot have a cut reason")
 

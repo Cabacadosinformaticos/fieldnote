@@ -41,6 +41,10 @@ const INTERVAL_BIN_COUNT = Math.round(AXIS_SPAN / INTERVAL_MINUTES)
 
 type IntervalBin = { sent: number; planned: number }
 
+// Every reason code the scheduler can store in prompt.unplanned_reason maps to a text key. The
+// code comes from the CSP (see GET /studies/{id}/plan), so the page can say why a prompt was
+// left out and not only that it was. search_cut means the search hit its limit, not that the
+// prompt is impossible.
 const reasonLabels: Record<UnplannedReason, StudiesKey> = {
   outside_availability: 'plan.reasons.outsideHours',
   min_gap_infeasible: 'plan.reasons.interval',
@@ -49,6 +53,7 @@ const reasonLabels: Record<UnplannedReason, StudiesKey> = {
   search_cut: 'plan.reasons.timeout',
 }
 
+// Shorter text of the same codes, for the badge at the end of each participant row.
 const reasonShortLabels: Record<UnplannedReason, StudiesKey> = {
   outside_availability: 'plan.reason.short.outsideHours',
   min_gap_infeasible: 'plan.reason.short.interval',
@@ -57,6 +62,8 @@ const reasonShortLabels: Record<UnplannedReason, StudiesKey> = {
   search_cut: 'plan.reason.short.timeout',
 }
 
+// Life cycle of a prompt row: planned (scheduler chose a time), sent (notification out),
+// answered or expired (set by the API and the scheduler later), unplanned (no time found).
 const statusLabels: Record<PromptStatus, StudiesKey> = {
   answered: 'plan.schedule.status.responded',
   sent: 'plan.schedule.status.sent',
@@ -73,6 +80,7 @@ const statusSymbols: Record<PromptStatus, string> = {
   unplanned: '○',
 }
 
+// CSS class of each chip in the timeline. Unplanned prompts have no time, so they are not drawn.
 const requestStatusClasses: Record<PromptStatus, string> = {
   answered: 'st-req-responded',
   sent: 'st-req-sent',
@@ -81,6 +89,7 @@ const requestStatusClasses: Record<PromptStatus, string> = {
   unplanned: 'st-req-planned',
 }
 
+// Colours cycle when a study has more activities than entries here.
 const activityPalette = [
   { color: '#2F5BEA', soft: '#EAF0FF' },
   { color: '#0E7C66', soft: '#E3F4EC' },
@@ -133,6 +142,7 @@ function dayLabel(date: string): string {
 function buildIntervalBins(prompts: PlanPrompt[], timezone: string): IntervalBin[] {
   const bins = Array.from({ length: INTERVAL_BIN_COUNT }, () => ({ sent: 0, planned: 0 }))
   for (const prompt of prompts) {
+    // Unplanned prompts have no time, so they do not count towards the load of a slot.
     if (prompt.status === 'unplanned' || prompt.unplanned_reason !== null) {
       continue
     }
@@ -267,6 +277,8 @@ function PlanSummary({
   minGap: number | null
   gapOk: boolean
 }) {
+  // A prompt counts as unplanned when the scheduler left a reason on it. The scheduler creates
+  // the row for every expected prompt, so planned + unplanned is the number it had to place.
   const unplanned = prompts.filter(
     (prompt) => prompt.status === 'unplanned' || prompt.unplanned_reason !== null,
   ).length
@@ -292,6 +304,8 @@ function PlanSummary({
     participants.length > 0 ? Math.round(expected / participants.length) : 0
   const evenPerParticipant =
     participants.length > 0 && perParticipantCount * participants.length === expected
+  // plan.run is the plan_run row the scheduler wrote: solve time, nodes and whether the search
+  // ended. It is empty when no plan was made for this day yet.
   const runSeconds =
     plan.run !== undefined && plan.run !== null ? plan.run.solve_ms / 1000 : null
   const secondsLabel =
@@ -310,6 +324,7 @@ function PlanSummary({
           <h2 className="h2 st-plan-summary-heading">
             {t('plan.summary.date', { date: dayLabel(plan.date) })}
           </h2>
+          {/* finished false means the search stopped at its limit and the plan may be improvable. */}
           {plan.run ? (
             <span className={`pill ${plan.run.finished ? 'ok' : 'wa'}`}>
               {t(
@@ -419,6 +434,7 @@ function PlanSummary({
         </p>
       ) : null}
 
+      {/* The page rechecks the rules on the stored plan instead of trusting the scheduler. */}
       {prompts.length > 0 ? (
         <div className="st-constraint-row">
           {minGap !== null && gapOk ? (
@@ -463,6 +479,7 @@ function TimelineRow({
   activities: Map<string, ActivityMeta>
   nowMinutes: number | null
 }) {
+  // Only prompts with a time are drawn. Unplanned ones appear as a reason badge on the right.
   const requests = prompts
     .map((prompt) => ({ prompt, minutes: promptMinutes(prompt, timezone) }))
     .filter(
@@ -486,6 +503,8 @@ function TimelineRow({
   })
   const laneCount = Math.max(1, laneEnds.length)
 
+  // Availability bands shown behind the prompts. "Any time" participants have no rows, so the
+  // whole axis is shown as available.
   const windows = anyTime
     ? [{ start: AXIS_START, end: AXIS_END }]
     : availability.map((interval) => ({
@@ -493,6 +512,7 @@ function TimelineRow({
         end: parseTime(interval.end_time),
       }))
 
+  // One badge per row is enough: it names the first activity that could not be placed.
   const unplanned = prompts.find(
     (prompt) => prompt.status === 'unplanned' || prompt.unplanned_reason !== null,
   )
@@ -594,6 +614,8 @@ export default function StudyPlanPage() {
   const days = studyDays(study, today)
   const defaultDate = days.includes(today) ? today : (days[0] ?? today)
   const date = selectedDate ?? defaultDate
+  // GET /studies/{id}/plan?date=... returns what the scheduler wrote for this day. The page
+  // only reads it, it never asks the scheduler to plan.
   const planQuery = useStudyPlan(studyId, date)
   const plan = planQuery.data
   // Live-refresh the active day's plan cache key when SSE notifies of replanning or sends.
@@ -647,6 +669,7 @@ export default function StudyPlanPage() {
   const unplannedPrompts = activePrompts.filter(
     (prompt) => prompt.status === 'unplanned' || prompt.unplanned_reason !== null,
   )
+  // Count per reason code for the side list, so the researcher sees which limit blocks most.
   const reasonCounts = new Map<UnplannedReason, number>()
   for (const prompt of unplannedPrompts) {
     if (prompt.unplanned_reason) {
@@ -894,6 +917,8 @@ export default function StudyPlanPage() {
                       <span className="st-unplanned-actions-label">
                         {t('plan.unplanned.whatCanDo')}
                       </span>
+                      {/* Suggested fix depends on the reason: wider window or smaller gap for
+                          gap and availability, higher slot limit for slot_cap. */}
                       {reason === 'min_gap_infeasible' ||
                       reason === 'outside_availability' ? (
                         <Link

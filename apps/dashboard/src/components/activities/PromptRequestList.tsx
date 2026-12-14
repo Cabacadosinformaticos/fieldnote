@@ -13,6 +13,9 @@ type PromptRequestListProps = {
   timezone: string
 }
 
+// The scheduler stores a reason code when the CSP cannot place a request. Showing the code as
+// text tells the researcher what to change (availability, gap, daily or slot limit) instead of
+// a generic failure. Codes not listed here (for example search_cut) use the unknown text.
 // Backend unplanned_reason enum -> pt-PT explanation key.
 const reasonKeys: Record<string, ActivitiesKey> = {
   outside_availability: 'promptRequests.reason.outside_availability',
@@ -38,6 +41,7 @@ function statusMeta(
   if (item.status === 'pending') {
     return { tone: 'wa', label: t('promptRequests.status.pending') }
   }
+  // planned: the scheduler found a time. sent_at is set only after the notification went out.
   if (item.status === 'planned') {
     if (item.sent_at) {
       return {
@@ -64,6 +68,8 @@ export default function PromptRequestList({
   activityId,
   timezone,
 }: PromptRequestListProps) {
+  // The hook refetches every 5 s while a request is pending, so rows change from pending to
+  // planned or unplanned without the researcher reloading the page.
   const requestsQuery = usePromptRequests(studyId, activityId)
   const items = requestsQuery.data ?? []
 

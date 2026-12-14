@@ -81,6 +81,7 @@ VARIANT_OPTIONS: tuple[tuple[str, SearchOptions], ...] = (
 )
 
 
+# Returns one row per variant: name, nodes, backtracks, time in ms and whether the search ended.
 def run_evaluation(
     *,
     seed: int = 2026,
@@ -94,6 +95,7 @@ def run_evaluation(
     Uses a node budget rather than wall-clock seconds so node and backtrack counts are
     reproducible across machines; only ``solve_ms`` depends on hardware.
     """
+    # The generated study is the same synthetic input the report results use (see generator.py).
     study_day = generate_study(
         seed, participant_count=participant_count, activity_count=activity_count
     )
@@ -101,6 +103,7 @@ def run_evaluation(
     for name, options in VARIANT_OPTIONS:
         # Same seed and node_limit for every variant so the comparison is apples-to-apples.
         plan = plan_day(study_day, seed=seed, node_limit=node_limit, options=options)
+        # finished is False when the node budget ended the search before it proved the best plan.
         rows.append(
             (
                 name,
@@ -116,6 +119,7 @@ def run_evaluation(
 
 def _print_table(rows: Sequence[tuple[str, int, int, int, bool]], output: TextIO | None) -> None:
     """Format and print the ablation table to ``output`` (or stdout when None)."""
+    # print(file=None) writes to stdout, so no special case is needed for the default.
     destination = output
     header = f"{'Variant':<20} {'Nodes':>10} {'Backtracks':>12} {'Time (ms)':>10} {'Finished':>9}"
     print(header, file=destination)
@@ -137,4 +141,5 @@ if __name__ == "__main__":
     main()
 
 
+# VARIANT_OPTIONS is imported by evaluation_suite.py to build the full table of the report.
 __all__ = ["VARIANT_OPTIONS", "main", "run_evaluation"]

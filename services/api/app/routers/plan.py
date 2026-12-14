@@ -14,6 +14,8 @@ from app.services import plan
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["plan"])
 
+# Any member of the study can read the plan. Writing is not possible here: the plan is made by
+# the scheduler and stored in the database.
 study_member = require_study_role()
 
 
@@ -25,4 +27,5 @@ def get_study_plan(
     plan_date: Annotated[date, Query(alias="date")],
 ) -> dict[str, object]:
     """Return the scheduler's planned/unplanned prompts and availability for a study date."""
+    # The date is a query parameter named "date" because the page shows one day at a time.
     return plan.study_plan(session, study_id, plan_date)

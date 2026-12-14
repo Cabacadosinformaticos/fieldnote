@@ -43,6 +43,8 @@ class PushResult:
     """Per-message outcome parsed from Expo's ticket array."""
 
     prompt_id: UUID
+    # False covers Expo rejections and network failures alike. service.py only reacts to
+    # DeviceNotRegistered, because the prompt is already 'sent' and the app pulls it on open.
     delivered: bool
     error: str | None = None
     error_code: str | None = None
@@ -70,6 +72,7 @@ class UrllibTransport:
     def post(
         self, url: str, headers: dict[str, str], body: bytes, timeout: float
     ) -> tuple[int, bytes]:
+        """POST the JSON body and return (status, body), also for 4xx and 5xx answers."""
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -92,10 +95,12 @@ class ExpoPushClient:
         timeout_seconds: float = 10.0,
         transport: PushTransport | None = None,
     ) -> None:
+        # The token is optional: Expo only requires it when push security is on for the project.
         self.access_token = access_token
         self.enabled = enabled
         self.url = url
         self.timeout_seconds = timeout_seconds
+        # Tests inject a fake transport, so no test ever calls Expo.
         self.transport = transport or UrllibTransport()
 
     def send(self, messages: Sequence[PushMessage]) -> list[PushResult]:
@@ -111,6 +116,9 @@ class ExpoPushClient:
                 for message in messages
             ]
 
+        # service.py already marked these prompts 'sent' in PostgreSQL (claim first, push second).
+        # So a failed batch is reported but never retried: at worst one notification is lost and
+        # the app's pull recovers it, but a duplicate push cannot happen.
         results: list[PushResult] = []
         for start in range(0, len(messages), EXPO_BATCH_SIZE):
             results.extend(self._send_batch(messages[start : start + EXPO_BATCH_SIZE]))
@@ -119,6 +127,7 @@ class ExpoPushClient:
     def _send_batch(self, messages: Sequence[PushMessage]) -> list[PushResult]:
         """POST one chunk (<= 100 messages) and align Expo's positional tickets back to prompts."""
         payload = [self._payload(message) for message in messages]
+        # Headers as in the Expo Push API documentation.
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
@@ -200,4 +209,5 @@ def _tickets(response_body: bytes) -> list[dict[str, object]]:
     return data if isinstance(data, list) else []
 
 
+# service.py builds PushMessage objects and reads PushResult; the rest is internal.
 __all__ = ["EXPO_BATCH_SIZE", "ExpoPushClient", "PushMessage", "PushResult", "PushTransport"]

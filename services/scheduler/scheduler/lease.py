@@ -37,6 +37,8 @@ class LeaderLease:
         *,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        # name is the key of the shared leader_lease row. holder is unique per replica (host,
+        # process, random suffix), so the SQL can tell whose lease it is.
         self.name = name
         self.holder = holder
         self.ttl_seconds = ttl_seconds
@@ -73,7 +75,9 @@ class LeaderLease:
                     return False
                 logger.info("acquired the scheduler lease as %s", self.holder)
                 self.expires_at = row.expires_at
+            # Reached after a successful acquire or renew: this replica may act as leader.
             self.held = True
+            # Renew every 5 s against a 15 s TTL, so two missed renewals still keep the lease.
             self._next_renew = now + self.renew_seconds
             return True
         except psycopg.Error:
@@ -109,6 +113,7 @@ class LeaderLease:
             # Best-effort only: if the DB is already down, the 15 s TTL handles failover anyway.
             logger.warning("could not release the scheduler lease", exc_info=True)
         finally:
+            # Local state only. The standby takes over at once (row released) or after the TTL.
             self.held = False
 
     def mark_lost(self) -> None:
@@ -116,6 +121,7 @@ class LeaderLease:
         self._lose("database call failed; stopping sends until the lease is renewed")
 
     def _lose(self, reason: str) -> None:
+        """Clear local leadership; the SQL lease checks still guard writes in flight."""
         # Only warn on the held -> not-held transition so cascading cleanups don't spam logs.
         if self.held:
             logger.warning("lost the scheduler lease: %s", reason)
