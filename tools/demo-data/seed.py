@@ -3,8 +3,12 @@
 The script only talks to the API at ``--base-url`` (plus ``docker compose exec`` to derive a
 TOTP code for the administrator, exactly as ``infra/deploy/smoke.sh`` does). It creates the
 researchers, the main study, a finished study and a study still in preparation, their
-activities, questions, participants, availability and entries spread over the last days.
-Running it again finds the main study by title and stops without creating a second one.
+activities (including drawing, route tracking and an activity created from a template),
+questions, participants across every lifecycle state (active, invite unused, pending approval,
+declined, withdrawn, removed, erasure scheduled, open team erasure request and completed
+erasure), availability, entries spread over the last days (including one intentional failed
+media upload), volunteer pool profiles and researcher field notes. Running it again finds the
+main study by title and stops without creating a second one.
 
 Run with:
 
@@ -97,6 +101,20 @@ STUDY_C_CONSENT = (
     "Todos os dados são guardados de forma segura, só a equipa de investigação lhes acede e "
     "podem ser apagados a qualquer momento, a pedido do participante. "
     "A participação é voluntária e pode ser interrompida sem qualquer consequência."
+)
+# Studies cannot start without a consent text, so the running and finished studies carry one too.
+STUDY_CONSENT = (
+    "Este estudo acompanha, durante duas semanas, a forma como os moradores usam o Jardim da "
+    "Estrela. Ao longo do dia recebe avisos para registar o que está a fazer, com texto, "
+    "fotografias, vídeos, áudios ou desenhos. Só a equipa de investigação acede aos dados, que "
+    "ficam guardados de forma segura e podem ser apagados a qualquer momento, a seu pedido. "
+    "A participação é voluntária e pode sair do estudo sem qualquer consequência."
+)
+STUDY_B_CONSENT = (
+    "Este estudo acompanha as rotinas de estudo durante a época de exames. Recebe avisos ao "
+    "longo do dia para registar onde e como está a estudar. Só a equipa de investigação acede "
+    "aos dados, que podem ser apagados a qualquer momento, a seu pedido. A participação é "
+    "voluntária e pode sair do estudo sem qualquer consequência."
 )
 TIMEZONE = "Europe/Lisbon"
 
@@ -198,6 +216,7 @@ ACTIVITIES = (
         "window_end": "20:00:00",
         "min_gap_minutes": 30,
         "capture_location": True,
+        "track_route": True,
         "allow_free_entries": True,
         "max_free_entries_per_day": 2,
         "expected_minutes": 2,
@@ -240,6 +259,23 @@ ACTIVITIES = (
         "allow_free_entries": True,
         "max_free_entries_per_day": 1,
         "expected_minutes": 1,
+    },
+    {
+        "key": "A4",
+        "title": "Esboço do jardim",
+        "instructions": (
+            "Desenhe rapidamente o recanto do jardim onde está ou o percurso que fez."
+        ),
+        "entry_types": ["drawing"],
+        "options": None,
+        "prompts_per_day": 1,
+        "window_start": "09:00:00",
+        "window_end": "20:00:00",
+        "min_gap_minutes": 30,
+        "capture_location": False,
+        "allow_free_entries": True,
+        "max_free_entries_per_day": 1,
+        "expected_minutes": 2,
     },
 )
 
@@ -443,6 +479,120 @@ PHOTO_NOTES = (
     "Parei aqui porque havia sombra e silêncio.",
 )
 
+DRAWING_NOTES = (
+    "Esboço rápido da volta ao lago.",
+    "O banco debaixo da árvore grande junto à estufa.",
+    "Percurso desde a entrada da basílica até ao parque infantil.",
+    "Onde costumo ler ao fim da tarde.",
+    "As zonas com mais sombra a esta hora.",
+    "Mapa curto dos caminhos que usei hoje.",
+)
+
+TEMPLATE_NAME = "Escala de bem-estar (5 caras)"
+TEMPLATE_ACTIVITY_TITLE = "Como se sente ao sair do jardim?"
+
+# Six pool profiles: five in Lisboa (meeting the k-anonymity floor of 5 for the main study's
+# concelho) and one in Porto so the pool overview and count screens show realistic numbers.
+POOL_PROFILES: tuple[dict[str, Any], ...] = (
+    {
+        "concelho": "Lisboa",
+        "freguesia": "Estrela",
+        "age_band": "25-34",
+        "gender": "female",
+        "occupation": "employee",
+        "usual_transport": "walking",
+        "languages": ["pt", "en"],
+    },
+    {
+        "concelho": "Lisboa",
+        "freguesia": "Estrela",
+        "age_band": "35-44",
+        "gender": "male",
+        "occupation": "self_employed",
+        "usual_transport": "public_transport",
+        "languages": ["pt"],
+    },
+    {
+        "concelho": "Lisboa",
+        "freguesia": "Estrela",
+        "age_band": "65+",
+        "gender": "female",
+        "occupation": "retired",
+        "usual_transport": "walking",
+        "languages": ["pt"],
+    },
+    {
+        "concelho": "Lisboa",
+        "freguesia": "Campo de Ourique",
+        "age_band": "18-24",
+        "gender": "other",
+        "occupation": "student",
+        "usual_transport": "bicycle",
+        "languages": ["pt", "en"],
+    },
+    {
+        "concelho": "Lisboa",
+        "freguesia": "Misericórdia",
+        "age_band": "45-54",
+        "gender": "male",
+        "occupation": "employee",
+        "usual_transport": "public_transport",
+        "languages": ["pt"],
+    },
+    {
+        "concelho": "Porto",
+        "freguesia": "Cedofeita",
+        "age_band": "25-34",
+        "gender": "female",
+        "occupation": "student",
+        "usual_transport": "public_transport",
+        "languages": ["pt", "en"],
+    },
+)
+
+FIELD_NOTE_NAMESPACE = uuid.UUID("a4b8d1e2-6c3f-4b5a-9e1d-2f7c8a9b0c1d")
+FIELD_NOTES: tuple[dict[str, Any], ...] = (
+    {
+        "slug": "observacao-manha-lago",
+        "title": "Movimento matinal junto ao lago",
+        "body": (
+            "Entre as 9h e as 10h30 a maioria das pessoas fica nos bancos à sombra junto ao "
+            "lago ou atravessa o jardim a pé a caminho do trabalho."
+        ),
+        "days_ago": 5,
+        "hour": 10,
+        "minute": 15,
+        "latitude": 38.7147,
+        "longitude": -9.1588,
+    },
+    {
+        "slug": "obras-quiosque",
+        "title": "Obras no quiosque alteram a ocupação dos bancos",
+        "body": (
+            "Vários participantes mencionaram o fecho temporário do quiosque nas entradas de "
+            "texto. A concentração deslocou-se para a zona da estufa."
+        ),
+        "days_ago": 3,
+        "hour": 16,
+        "minute": 40,
+        "latitude": 38.7143,
+        "longitude": -9.1594,
+    },
+    {
+        "slug": "notas-esbocos-percursos",
+        "title": "Adesão aos esboços e percursos",
+        "body": (
+            "Os primeiros esboços recebidos mostram sobretudo o contorno do lago e os bancos "
+            "preferidos. Os percursos registados confirmam voltas curtas de 10 a 15 minutos."
+        ),
+        "days_ago": 1,
+        "hour": 18,
+        "minute": 5,
+        "latitude": 38.7145,
+        "longitude": -9.1590,
+    },
+)
+
 SCALE_WEIGHTS = (2, 8, 20, 35, 35)  # value 1..5, mostly the positive end
 
 # The scheduler plans 15-minute slots inside the activity window and the participant's
@@ -484,7 +634,12 @@ DATABASE_WORDS = {"dev": "development", "cluster": "cluster", "nodes": "cluster"
 # The Patroni members publish PostgreSQL on the loopback for the seed only.
 CLUSTER_DATABASE_PORTS = frozenset({5441, 5442, 5443})
 NODES_DATABASE_PORTS = frozenset({15441, 15442, 15443})
-PARTICIPANT_STATUSES = ("active", "withdrawn", "removed")  # the states the researcher views count
+PARTICIPANT_STATUSES = (
+    "active",
+    "withdrawn",
+    "removed",
+    "erasure_scheduled",
+)  # the states the researcher views count
 
 # The demonstration is always on day 13 of 14: the study began 12 days ago and ends tomorrow.
 DEMO_DAYS_BEFORE_TODAY = 12
@@ -526,9 +681,35 @@ def _local_mailpit(url: str) -> str:
     return url.rstrip("/")
 
 
-def _account_link(mailpit_url: str, email: str, timeout: float = 20.0) -> str:
+def _mailpit_message_ids(mailpit_url: str, email: str) -> set[str]:
+    """Return existing Mailpit message IDs addressed to ``email``."""
+    base = _local_mailpit(mailpit_url)
+    try:
+        with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
+            listing = client.get(f"{base}/api/v1/messages", params={"limit": 50})
+            listing.raise_for_status()
+            ids: set[str] = set()
+            for message in listing.json().get("messages", []):
+                recipients = {
+                    str(item.get("Address", "")).lower() for item in message.get("To", [])
+                }
+                if email.lower() in recipients and "ID" in message:
+                    ids.add(str(message["ID"]))
+            return ids
+    except httpx.HTTPError as exc:
+        raise SeedError(f"Could not read Mailpit at {base}: {exc}") from exc
+
+
+def _account_link(
+    mailpit_url: str,
+    email: str,
+    timeout: float = 20.0,
+    *,
+    exclude_ids: set[str] | None = None,
+) -> str:
     """Return the single-use token mailed to ``email`` by the account-creation route."""
     base = _local_mailpit(mailpit_url)
+    ignored = exclude_ids or set()
     deadline = clock.monotonic() + timeout
     try:
         with httpx.Client(timeout=httpx.Timeout(10.0)) as client:
@@ -536,12 +717,15 @@ def _account_link(mailpit_url: str, email: str, timeout: float = 20.0) -> str:
                 listing = client.get(f"{base}/api/v1/messages", params={"limit": 50})
                 listing.raise_for_status()
                 for message in listing.json().get("messages", []):
+                    message_id = str(message.get("ID", ""))
+                    if message_id in ignored:
+                        continue
                     recipients = {
                         str(item.get("Address", "")).lower() for item in message.get("To", [])
                     }
                     if email.lower() not in recipients:
                         continue
-                    detail = client.get(f"{base}/api/v1/message/{message['ID']}")
+                    detail = client.get(f"{base}/api/v1/message/{message_id}")
                     detail.raise_for_status()
                     body = detail.json()
                     haystack = "\n".join(
@@ -697,6 +881,32 @@ class Api:
             raise ApiError(method, path, response.status_code, response.text)
         return self._checked(method, path, response)
 
+    def erase_participant_now(self, participant_id: str) -> dict[str, Any]:
+        """Execute immediate admin erasure with a fresh TOTP code (waiting for next step if needed)."""
+        if self.admin_token is None:
+            self.login_admin()
+        path = f"/admin/participants/{participant_id}/erasure"
+        last: httpx.Response | None = None
+        for attempt in range(3):
+            response = self._raw(
+                "POST",
+                path,
+                token=self.admin_token,
+                json={"totp_code": self._totp_code()},
+            )
+            if response.status_code == 200:
+                return self._checked("POST", path, response)
+            last = response
+            if response.status_code == 401 and _error_code(response) == "invalid_totp" and attempt < 2:
+                # Admin login may have consumed the current 30s TOTP step; wait for the next one.
+                wait = 30 - (int(clock.time()) % 30) + 1
+                print(f"  waiting {wait}s for the next TOTP step to confirm erasure")
+                clock.sleep(wait)
+                continue
+            break
+        assert last is not None
+        raise ApiError("POST", path, last.status_code, last.text)
+
     # Researcher ------------------------------------------------------------------------------
 
     def login_user(self, email: str, password: str) -> str:
@@ -704,6 +914,21 @@ class Api:
         response = self._raw("POST", "/auth/login", json={"email": email, "password": password})
         payload = self._checked("POST", "/auth/login", response)
         return payload["access_token"]
+
+    def researcher(
+        self,
+        method: str,
+        path: str,
+        token: str,
+        *,
+        expected: tuple[int, ...] = (200,),
+        **kwargs: Any,
+    ) -> Any:
+        """Call a researcher-authenticated endpoint with a Bearer token."""
+        response = self._raw(method, path, token=token, **kwargs)
+        if response.status_code not in expected:
+            raise ApiError(method, path, response.status_code, response.text)
+        return self._checked(method, path, response)
 
     def change_password(self, token: str, current: str, new: str) -> None:
         """Change a logged-in researcher's password."""
@@ -855,8 +1080,11 @@ def _print_existing(api: Api, study: dict[str, Any], dashboard_url: str) -> None
     print(
         "Participants: "
         f"{len(participants)} total, {statuses.get('active', 0)} active "
-        f"({unused} invite unused), {statuses.get('withdrawn', 0)} withdrawn, "
-        f"{statuses.get('removed', 0)} removed, {statuses.get('declined', 0)} declined"
+        f"({unused} invite unused), {statuses.get('pending_approval', 0)} pending approval, "
+        f"{statuses.get('withdrawn', 0)} withdrawn, "
+        f"{statuses.get('removed', 0)} removed, "
+        f"{statuses.get('erasure_scheduled', 0)} erasure scheduled, "
+        f"{statuses.get('declined', 0)} declined"
     )
     print(f"Entries: {study.get('entries', 0)}")
     team = ", ".join(f"{member['email']} ({member['role']})" for member in study.get("team", []))
@@ -908,6 +1136,33 @@ def _account_passwords(api: Api, mailpit_url: str) -> dict[str, str]:
         passwords[email] = password
         print(f"Created account: {email}")
     return passwords
+
+
+def _principal_token(
+    api: Api,
+    passwords: dict[str, str],
+    logins_path: Path,
+    mailpit_url: str,
+) -> str:
+    """Sign in as the principal investigator, issuing a fresh reset link if needed."""
+    candidate = passwords.get(PRINCIPAL) or _previous_logins(logins_path).get(PRINCIPAL)
+    if candidate:
+        try:
+            return api.login_user(PRINCIPAL, candidate)
+        except ApiError:
+            pass
+    accounts = {account["email"]: account for account in api.admin("GET", "/admin/accounts")}
+    principal = accounts.get(PRINCIPAL)
+    if principal is None:
+        raise SeedError(f"Principal investigator account {PRINCIPAL} was not found.")
+    seen_ids = _mailpit_message_ids(mailpit_url, PRINCIPAL)
+    sent = api.admin("POST", f"/admin/accounts/{principal['id']}/send-link")
+    if not sent.get("mail_sent"):
+        raise SeedError(f"Could not mail a password link for {PRINCIPAL}.")
+    password = secrets.token_urlsafe(12)
+    api.reset_password(_account_link(mailpit_url, PRINCIPAL, exclude_ids=seen_ids), password)
+    passwords[PRINCIPAL] = password
+    return api.login_user(PRINCIPAL, password)
 
 
 def _create_study(
@@ -1210,7 +1465,7 @@ def _create_study_code(
 def _declined_participant(
     api: Api, study_id: str, questions: list[dict[str, Any]], rng: random.Random, ends_on: str
 ) -> str:
-    """Create a poster code, submit one join request, and decline it for dashboard variety."""
+    """Create a poster code, decline one join request, and leave another pending approval."""
     code = _create_study_code(
         api,
         study_id,
@@ -1236,7 +1491,13 @@ def _declined_participant(
         f"/studies/{study_id}/participants/{participant_id}/invite-code",
         expected=(201,),
     )
-    print("  one participant entered by the poster code and was declined")
+    pending_answers = _answers(rng, questions)
+    pending = _join(
+        api, code["code"], f"demo-pending-{rng.getrandbits(48):012x}", pending_answers, rng
+    )
+    if pending["outcome"] != "pending_approval":
+        raise SeedError("The second poster join did not stay pending approval.")
+    print("  two participants entered by the poster code: one declined, one pending approval")
     return code["code"]
 
 
@@ -1377,8 +1638,68 @@ def _garden_photo(rng: random.Random) -> bytes:
     return buffer.getvalue()
 
 
-def _upload_photo(api: Api, participant: Participant, entry_id: str, payload: bytes) -> str:
-    """Request a presigned S3 upload URL and PUT the JPEG bytes to Garage."""
+def _garden_drawing(rng: random.Random) -> bytes:
+    """Render a transparent 800x600 RGBA PNG with synthetic freehand strokes."""
+    width, height = 800, 600
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    palette = (
+        (28, 102, 74, 235),
+        (194, 78, 44, 235),
+        (40, 88, 152, 235),
+        (52, 52, 56, 235),
+    )
+    for _ in range(rng.randint(3, 5)):
+        colour = rng.choice(palette)
+        stroke_width = rng.randint(4, 10)
+        x = rng.randint(80, width - 80)
+        y = rng.randint(80, height - 80)
+        points = [(x, y)]
+        for _ in range(rng.randint(8, 16)):
+            x = max(40, min(width - 40, x + rng.randint(-70, 70)))
+            y = max(40, min(height - 40, y + rng.randint(-55, 55)))
+            points.append((x, y))
+        draw.line(points, fill=colour, width=stroke_width, joint="curve")
+    # Small landmark loop (pond or bench outline)
+    cx, cy = rng.randint(180, width - 180), rng.randint(160, height - 160)
+    rx, ry = rng.randint(45, 95), rng.randint(30, 60)
+    draw.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=rng.choice(palette), width=5)
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def _garden_route(rng: random.Random, recorded_at: datetime) -> list[dict[str, Any]]:
+    """Build a short non-decreasing walking route inside Jardim da Estrela ending at recorded_at."""
+    count = rng.randint(8, 12)
+    step_seconds = rng.randint(30, 50)
+    start_time = recorded_at - timedelta(seconds=step_seconds * (count - 1))
+    lat = 38.7145 + rng.uniform(-0.0005, 0.0005)
+    lon = -9.1590 + rng.uniform(-0.0005, 0.0005)
+    points: list[dict[str, Any]] = []
+    for step in range(count):
+        lat += rng.uniform(-0.00012, 0.00012)
+        lon += rng.uniform(-0.00014, 0.00014)
+        points.append(
+            {
+                "lat": round(lat, 6),
+                "lon": round(lon, 6),
+                "t": (start_time + timedelta(seconds=step * step_seconds)).isoformat(),
+                "acc": round(rng.uniform(4.5, 12.0), 1),
+            }
+        )
+    return points
+
+
+def _upload_media(
+    api: Api,
+    participant: Participant,
+    entry_id: str,
+    payload: bytes,
+    mime_type: str = "image/jpeg",
+) -> str:
+    """Request a presigned S3 upload URL and PUT the raw media bytes to Garage."""
     digest = _sha256(payload)
     upload = api.device(
         "POST",
@@ -1387,7 +1708,7 @@ def _upload_photo(api: Api, participant: Participant, entry_id: str, payload: by
         expected=(201,),
         json={
             "entry_id": entry_id,
-            "mime_type": "image/jpeg",
+            "mime_type": mime_type,
             "size_bytes": len(payload),
             "sha256": digest,
         },
@@ -1404,13 +1725,13 @@ def _upload_photo(api: Api, participant: Participant, entry_id: str, payload: by
         content=payload,
         headers={
             "Host": signed.netloc,
-            "Content-Type": "image/jpeg",
+            "Content-Type": mime_type,
             "Content-Length": str(len(payload)),
         },
     )
     if response.status_code not in (200, 204):
         raise SeedError(
-            f"Uploading the photo answered HTTP {response.status_code}: {response.text[:200]}"
+            f"Uploading the media answered HTTP {response.status_code}: {response.text[:200]}"
         )
     return upload["media_object_id"]
 
@@ -1422,11 +1743,13 @@ def _submit_photo(
     recorded_at: datetime,
     rng: random.Random,
     index: int,
+    *,
+    with_route: bool = False,
 ) -> None:
     """Upload a synthetic garden photo and submit its entry around Jardim da Estrela coords."""
     entry_id = str(uuid.uuid4())
     payload = _garden_photo(random.Random(f"{index}-{rng.getrandbits(32)}"))
-    media_id = _upload_photo(api, participant, entry_id, payload)
+    media_id = _upload_media(api, participant, entry_id, payload, "image/jpeg")
     body = rng.choice(PHOTO_NOTES) if rng.random() < 0.4 else None
     latitude = 38.7145 + rng.uniform(-0.0008, 0.0008)
     longitude = -9.1590 + rng.uniform(-0.0008, 0.0008)
@@ -1440,9 +1763,121 @@ def _submit_photo(
         "latitude": latitude,
         "longitude": longitude,
     }
+    if with_route:
+        request["route"] = _garden_route(rng, recorded_at)
     if body:
         request["body"] = body
     api.device("POST", "/entries", participant.token, json=request)
+
+
+def _submit_drawing(
+    api: Api,
+    participant: Participant,
+    activity_id: str,
+    recorded_at: datetime,
+    rng: random.Random,
+    *,
+    with_background: bool = False,
+) -> None:
+    """Upload a transparent PNG drawing (plus optional JPEG background) and submit its entry."""
+    entry_id = str(uuid.uuid4())
+    strokes_png = _garden_drawing(rng)
+    media_ids = [_upload_media(api, participant, entry_id, strokes_png, "image/png")]
+    if with_background:
+        background_jpg = _garden_photo(rng)
+        media_ids.append(_upload_media(api, participant, entry_id, background_jpg, "image/jpeg"))
+    body = rng.choice(DRAWING_NOTES)
+    api.device(
+        "POST",
+        "/entries",
+        participant.token,
+        json={
+            "id": entry_id,
+            "activity_id": activity_id,
+            "entry_type": "drawing",
+            "content_sha256": _sha256(strokes_png),
+            "recorded_at": recorded_at.isoformat(),
+            "media_object_ids": media_ids,
+            "body": body,
+        },
+    )
+
+
+def _seed_drawings(
+    api: Api,
+    participants: list[Participant],
+    activity: dict[str, Any],
+    activity_id: str,
+    first_day: date,
+    last_day: date,
+    rng: random.Random,
+) -> int:
+    """Submit a few drawing entries (plain strokes and over-photo) for active participants."""
+    now_local = _now_lisbon()
+    submitted = 0
+    for idx, participant in enumerate(participants[:6]):
+        day = max(first_day, last_day - timedelta(days=idx + 1))
+        recorded_at = _pick_time(rng, day, participant.availability, activity, now_local)
+        if recorded_at is None:
+            # Fall back to the previous day inside the study if that weekday wasn't available.
+            for offset in range(1, 7):
+                candidate = max(first_day, day - timedelta(days=offset))
+                recorded_at = _pick_time(
+                    rng, candidate, participant.availability, activity, now_local
+                )
+                if recorded_at is not None:
+                    break
+        if recorded_at is None:
+            continue
+        _submit_drawing(
+            api,
+            participant,
+            activity_id,
+            recorded_at,
+            rng,
+            with_background=(idx % 2 == 1),
+        )
+        submitted += 1
+    print(f"  submitted {submitted} drawing entries")
+    return submitted
+
+
+def _submit_failed_media(
+    api: Api,
+    participant: Participant,
+    activity: dict[str, Any],
+    activity_id: str,
+    first_day: date,
+    last_day: date,
+    rng: random.Random,
+) -> str:
+    """Upload corrupt JPEG bytes through the normal flow so media-worker marks the file failed."""
+    now_local = _now_lisbon()
+    day = max(first_day, last_day - timedelta(days=1))
+    recorded_at = _pick_time(rng, day, participant.availability, activity, now_local)
+    if recorded_at is None:
+        recorded_at = datetime.combine(day, time(11, 15), tzinfo=_lisbon_tz(day))
+    entry_id = str(uuid.uuid4())
+    corrupt_payload = b"not-a-valid-jpeg-demo-failure-" + rng.randbytes(256)
+    media_id = _upload_media(api, participant, entry_id, corrupt_payload, "image/jpeg")
+    api.device(
+        "POST",
+        "/entries",
+        participant.token,
+        json={
+            "id": entry_id,
+            "activity_id": activity_id,
+            "entry_type": "photo",
+            "content_sha256": _sha256(corrupt_payload),
+            "recorded_at": recorded_at.isoformat(),
+            "media_object_ids": [media_id],
+            "latitude": 38.7145,
+            "longitude": -9.1590,
+            "body": "A câmara fechou a meio da fotografia junto à estufa.",
+        },
+    )
+    print(f"  submitted 1 intentional failed-media photo for {participant.alias} ({entry_id})")
+    return entry_id
 
 
 def _submit_text(
@@ -1520,11 +1955,16 @@ def _submit_for_activity(
     """Dispatch an entry submission matching the activity's supported entry types."""
     entry_types = activity["entry_types"]
     if "photo" in entry_types:
-        _submit_photo(api, participant, activity_id, recorded_at, rng, index)
+        with_route = bool(activity.get("track_route")) and rng.random() < 0.25
+        _submit_photo(
+            api, participant, activity_id, recorded_at, rng, index, with_route=with_route
+        )
     elif "text" in entry_types:
         _submit_text(api, participant, activity_id, recorded_at, rng, texts)
     elif "scale" in entry_types:
         _submit_scale(api, participant, activity_id, recorded_at, rng, activity.get("options"))
+    elif "drawing" in entry_types:
+        _submit_drawing(api, participant, activity_id, recorded_at, rng)
     else:
         raise SeedError(
             f"The activity {activity['key']!r} has no entry kind the seed knows how to post."
@@ -1544,12 +1984,15 @@ def _seed_entries(
     """Backfill entries across all days of the study according to each participant's adherence."""
     now_local = _now_lisbon()
     days = (last_day - first_day).days + 1
+    bulk_activities = tuple(
+        activity for activity in activities if activity["entry_types"] != ["drawing"]
+    )
     for index, participant in enumerate(participants):
         rng = random.Random(f"{seed}-{index}-entries")
         count = 0
         for offset in range(days):
             local_date = first_day + timedelta(days=offset)
-            for activity in activities:
+            for activity in bulk_activities:
                 if rng.random() > participant.profile:
                     continue
                 recorded_at = _pick_time(
@@ -1587,8 +2030,10 @@ def _list_entries(api: Api, study_id: str) -> list[dict[str, Any]]:
             return items
 
 
-def _wait_for_media(api: Api, study_id: str, timeout: int = 600) -> list[dict[str, Any]]:
-    """Poll until media-worker has processed every uploaded image or raised on failure."""
+def _wait_for_media(
+    api: Api, study_id: str, timeout: int = 600, *, expected_failed: int = 0
+) -> list[dict[str, Any]]:
+    """Poll until media-worker settles every uploaded file, allowing exact expected failures."""
     deadline = clock.monotonic() + timeout
     last_report = 0.0
     while True:
@@ -1596,28 +2041,133 @@ def _wait_for_media(api: Api, study_id: str, timeout: int = 600) -> list[dict[st
         statuses = [media["status"] for entry in entries for media in entry.get("media", [])]
         processed = sum(1 for status in statuses if status == "processed")
         failed = sum(1 for status in statuses if status == "failed")
-        if failed:
-            raise SeedError(f"{failed} media files failed processing.")
-        if not statuses or processed == len(statuses):
-            print(f"  media processed: {processed}")
+        if failed > expected_failed:
+            raise SeedError(
+                f"{failed} media files failed processing (expected {expected_failed})."
+            )
+        if not statuses or (processed + failed == len(statuses) and failed == expected_failed):
+            print(f"  media processed: {processed}, failed: {failed} (expected {expected_failed})")
             return entries
         now = clock.monotonic()
         if now >= deadline:
-            pending = len(statuses) - processed
+            pending = len(statuses) - processed - failed
             raise SeedError(
-                f"{pending} of {len(statuses)} media files are still not processed "
+                f"{pending} of {len(statuses)} media files are still not settled "
+                f"(processed={processed}, failed={failed}, expected_failed={expected_failed}) "
                 f"after {timeout} seconds."
             )
         if now - last_report >= 10:
-            print(f"  waiting for media: {processed}/{len(statuses)} processed")
+            print(
+                f"  waiting for media: {processed}/{len(statuses)} processed, "
+                f"{failed}/{expected_failed} expected failures"
+            )
             last_report = now
         clock.sleep(3)
 
 
+def _seed_template_activity(
+    api: Api,
+    study_id: str,
+    source_activity_id: str,
+    principal_token: str,
+    participants: list[Participant],
+    first_day: date,
+    last_day: date,
+    rng: random.Random,
+) -> str:
+    """Save an activity as a researcher template (reusing if present) and instantiate it."""
+    templates = api.researcher("GET", "/activity-templates", principal_token)
+    existing = next((item for item in templates if item.get("name") == TEMPLATE_NAME), None)
+    if existing is not None:
+        template_id = existing["id"]
+    else:
+        saved = api.researcher(
+            "POST",
+            f"/studies/{study_id}/activities/{source_activity_id}/save-as-template",
+            principal_token,
+            expected=(201,),
+            json={"name": TEMPLATE_NAME},
+        )
+        template_id = saved["id"]
+    created = api.researcher(
+        "POST",
+        f"/studies/{study_id}/activities/from-template",
+        principal_token,
+        expected=(201,),
+        json={"template_id": template_id, "title": TEMPLATE_ACTIVITY_TITLE},
+    )
+    created_id = created["id"]
+    now_local = _now_lisbon()
+    # Submit a few scale answers on recent past days so the template activity has entries.
+    submitted = 0
+    for idx, participant in enumerate(participants[:3]):
+        day = max(first_day, last_day - timedelta(days=idx + 1))
+        recorded_at = _pick_time(
+            rng,
+            day,
+            participant.availability,
+            {"window_start": "09:00:00", "window_end": "23:59:00"},
+            now_local,
+        )
+        if recorded_at is None:
+            continue
+        _submit_scale(api, participant, created_id, recorded_at, rng, created.get("options"))
+        submitted += 1
+    print(
+        f"  created activity from template {TEMPLATE_NAME!r} ({created_id}, {submitted} entries)"
+    )
+    return created_id
+
+
+def _seed_pool(api: Api) -> int:
+    """Register volunteer pool profiles idempotently so the pool screen is populated."""
+    overview = api.admin("GET", "/admin/pool/overview")
+    existing = int(overview.get("members_total", 0))
+    if existing >= len(POOL_PROFILES):
+        print(f"  volunteer pool already has {existing} profiles, skipping")
+        return existing
+    for profile in POOL_PROFILES:
+        api.public("POST", "/pool/members", expected=(201,), json=profile)
+    total = existing + len(POOL_PROFILES)
+    print(f"  created {len(POOL_PROFILES)} volunteer pool profiles ({total} total)")
+    return total
+
+
+def _seed_field_notes(api: Api, principal_token: str, last_day: date) -> int:
+    """Create deterministic personal field notes for the principal investigator."""
+    created_count = 0
+    for note in FIELD_NOTES:
+        day = last_day - timedelta(days=note["days_ago"])
+        taken_at = datetime.combine(
+            day, time(note["hour"], note["minute"]), tzinfo=_lisbon_tz(day)
+        )
+        api.researcher(
+            "POST",
+            "/field-notes",
+            principal_token,
+            expected=(200, 201),
+            json={
+                "id": str(uuid.uuid5(FIELD_NOTE_NAMESPACE, note["slug"])),
+                "title": note["title"],
+                "body": note["body"],
+                "taken_at": taken_at.isoformat(),
+                "latitude": note["latitude"],
+                "longitude": note["longitude"],
+                "media_object_ids": [],
+            },
+        )
+        created_count += 1
+    print(f"  ensured {created_count} researcher field notes for {PRINCIPAL}")
+    return created_count
+
+
 def _finish_participants(
-    api: Api, study_id: str, joined: list[Participant]
+    api: Api,
+    study_id: str,
+    joined: list[Participant],
+    principal_token: str,
 ) -> tuple[Participant | None, Participant | None]:
-    """Leave one participant withdrawn and one removed so all dashboard states appear."""
+    """Leave participants in withdrawn, removed, scheduled-erasure, open-erasure and erased states."""
     if len(joined) < 2:
         return None, None
     withdrawn = joined[-1]
@@ -1630,6 +2180,39 @@ def _finish_participants(
         json={},
     )
     print(f"  {withdrawn.alias} withdrew; {removed.alias} was removed by the team")
+    if len(joined) >= 3:
+        scheduled = joined[-3]
+        api.device(
+            "POST",
+            "/participation/me/erasure",
+            scheduled.token,
+            json={"confirmation": "APAGAR"},
+        )
+        print(f"  {scheduled.alias} requested in-app erasure (erasure_scheduled)")
+    if len(joined) >= 4:
+        open_request = joined[-4]
+        api.researcher(
+            "POST",
+            f"/studies/{study_id}/participants/{open_request.id}/erasure-request",
+            principal_token,
+            expected=(201,),
+            json={"received_at": _now_lisbon().isoformat()},
+        )
+        print(f"  {open_request.alias} has an open team erasure request")
+    if len(joined) >= 5:
+        completed = joined[-5]
+        api.researcher(
+            "POST",
+            f"/studies/{study_id}/participants/{completed.id}/erasure-request",
+            principal_token,
+            expected=(201,),
+            json={"received_at": _now_lisbon().isoformat()},
+        )
+        result = api.erase_participant_now(completed.id)
+        print(
+            f"  {completed.alias} erasure completed "
+            f"({result.get('entries_deleted', 0)} entries, {result.get('files_deleted', 0)} files)"
+        )
     return withdrawn, removed
 
 
@@ -1649,6 +2232,8 @@ def _print_summary(
     by_type = Counter(entry["entry_type"] for entry in entries)
     media = [item for entry in entries for item in entry.get("media", [])]
     processed = sum(1 for item in media if item["status"] == "processed")
+    failed = sum(1 for item in media if item["status"] == "failed")
+    with_route = sum(1 for entry in entries if (entry.get("route_point_count") or 0) > 0)
     members = api.admin("GET", f"/studies/{study_id}/members")
     team = ", ".join(f"{member['email']} ({member['role']})" for member in members)
 
@@ -1659,15 +2244,19 @@ def _print_summary(
     print(
         "  Participants: "
         f"{len(participants)} total, {statuses.get('active', 0)} active "
-        f"({unused} invite unused), {statuses.get('withdrawn', 0)} withdrawn, "
-        f"{statuses.get('removed', 0)} removed, {statuses.get('declined', 0)} declined"
+        f"({unused} invite unused), {statuses.get('pending_approval', 0)} pending approval, "
+        f"{statuses.get('withdrawn', 0)} withdrawn, "
+        f"{statuses.get('removed', 0)} removed, "
+        f"{statuses.get('erasure_scheduled', 0)} erasure scheduled, "
+        f"{statuses.get('declined', 0)} declined"
     )
     print(
         "  Entries: "
-        f"{len(entries)} total, {by_type.get('photo', 0)} photo, "
-        f"{by_type.get('text', 0)} text, {by_type.get('scale', 0)} scale"
+        f"{len(entries)} total, {by_type.get('photo', 0)} photo ({with_route} with route), "
+        f"{by_type.get('text', 0)} text, {by_type.get('scale', 0)} scale, "
+        f"{by_type.get('drawing', 0)} drawing"
     )
-    print(f"  Media: {len(media)} files, {processed} processed")
+    print(f"  Media: {len(media)} files, {processed} processed, {failed} failed")
     print("  Researcher logins (passwords are shown only in this run):")
     for email, _role in RESEARCHERS:
         password = passwords.get(email)
@@ -2388,6 +2977,7 @@ def _create_finished_study(api: Api, seed: int) -> str:
         starts_on.isoformat(),
         ends_on.isoformat(),
         STUDY_B_TEAM,
+        consent_text=STUDY_B_CONSENT,
     )
     activity_ids = _create_activities(
         api,
@@ -2483,6 +3073,7 @@ def _run_seed(arguments: argparse.Namespace, password: str, dashboard_url: str) 
 
         print("Creating the researcher accounts")
         passwords = _account_passwords(api, arguments.mailpit_url)
+        principal_token = _principal_token(api, passwords, logins_path, arguments.mailpit_url)
 
         starts_on, ends_on = _study_dates(arguments.end_in_days)
         print(f"Creating the study ({starts_on.isoformat()} to {ends_on.isoformat()})")
@@ -2493,6 +3084,7 @@ def _run_seed(arguments: argparse.Namespace, password: str, dashboard_url: str) 
             starts_on.isoformat(),
             ends_on.isoformat(),
             RESEARCHERS,
+            consent_text=STUDY_CONSENT,
         )
         questions = _create_questions(api, study_id)
         activity_ids = _create_activities(api, study_id)
@@ -2517,13 +3109,52 @@ def _run_seed(arguments: argparse.Namespace, password: str, dashboard_url: str) 
         last_entry_day = _now_lisbon().date()
         print(f"Submitting entries from {starts_on.isoformat()} to {last_entry_day.isoformat()}")
         _seed_entries(api, joined, activity_ids, starts_on, last_entry_day, arguments.seed)
+        drawing_activity = next(item for item in ACTIVITIES if item["key"] == "A4")
+        _seed_drawings(
+            api,
+            joined,
+            drawing_activity,
+            activity_ids["A4"],
+            starts_on,
+            last_entry_day,
+            random.Random(arguments.seed + 2),
+        )
+        expected_failed = 0
+        if joined:
+            photo_activity = next(item for item in ACTIVITIES if item["key"] == "A1")
+            _submit_failed_media(
+                api,
+                joined[0],
+                photo_activity,
+                activity_ids["A1"],
+                starts_on,
+                last_entry_day,
+                random.Random(arguments.seed + 3),
+            )
+            expected_failed = 1
         _restore_free_entry_limits(api, study_id, activity_ids)
 
+        print("Creating activity from template")
+        _seed_template_activity(
+            api,
+            study_id,
+            activity_ids["A3"],
+            principal_token,
+            joined,
+            starts_on,
+            last_entry_day,
+            random.Random(arguments.seed + 4),
+        )
+
         print("Waiting for the media worker")
-        entries = _wait_for_media(api, study_id)
+        entries = _wait_for_media(api, study_id, expected_failed=expected_failed)
 
         print("Finishing the demonstration states")
-        _finish_participants(api, study_id, joined)
+        _finish_participants(api, study_id, joined, principal_token)
+
+        print("Seeding volunteer pool and researcher field notes")
+        _seed_pool(api)
+        _seed_field_notes(api, principal_token, last_entry_day)
 
         _create_finished_study(api, arguments.seed)
         _create_preparation_study(api)

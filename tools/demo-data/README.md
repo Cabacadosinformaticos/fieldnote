@@ -168,17 +168,49 @@ The three PostgreSQL ports are published on the loopback only, for this seed.
   `today + --end-in-days` (tomorrow by default) in `Europe/Lisbon`, with the two study
   questions from the mockups. The default run is therefore on day 13 of 14.
 - **Activities**:
-  - A1 “Um momento no jardim” — photo, 1 request a day, location requested, up to 2 free
-    entries a day.
+  - A1 “Um momento no jardim” — photo, 1 request a day, location and route tracking requested,
+    up to 2 free entries a day.
   - A2 “O que o trouxe ao jardim?” — text or audio, 1 request a day, 1 free entry a day.
   - A3 “Como se sente agora?” — faces scale with 5 points, 1 request a day, 1 free entry a day.
-- **Participants**: 22 rows `P-01` … `P-22` with invented names and addresses. Twenty join
-  with their personal code, one personal code is left unused, one person enters with a poster
-  code and is declined, one person withdraws and one is removed by the team.
+  - A4 “Esboço do jardim” — drawing (transparent PNG strokes, with or without a background
+    photo), 1 request a day, 1 free entry a day.
+  - “Como se sente ao sair do jardim?” — created from the saved activity template
+    `Escala de bem-estar (5 caras)` owned by Inês Marques.
+- **Participants**: 21 personal codes (`P-01` … `P-21`) with invented names and addresses, plus
+  two poster-code entries (`Cartaz no quiosque do jardim`). Twenty join with their personal code,
+  one personal code is left unused, one poster entry is declined, one poster entry is left
+  pending approval, one withdraws, one is removed by the team, one schedules in-app erasure, one
+  has an open team erasure request, and one has a completed immediate erasure.
 - **Entries**: each joined participant has availability (working hours, all week or weekends
   only) and entries whose recorded time falls inside it. Most participants answer almost
-  everything; two answer much less. Photos go through `POST /media/upload-url` and a signed
-  `PUT`, then the script waits until the media worker reports every file as `processed`.
+  everything; two answer much less. Roughly a quarter of A1 photo entries carry GPS route points
+  around Jardim da Estrela, six A4 drawing entries include both plain strokes and over-photo
+  drawings, and one A1 photo entry intentionally uploads corrupt bytes so the media worker marks
+  it `failed`. Valid media goes through `POST /media/upload-url` and a signed `PUT`, and the
+  script waits until the media worker reports every valid file as `processed` and the single
+  intentional corrupt file as `failed`.
+- **Volunteer pool & field notes**: six anonymous volunteer pool profiles (five in Lisboa so the
+  main study passes the k-anonymity minimum of 5, plus one in Porto) and three personal field
+  notes for Inês Marques with Jardim da Estrela coordinates.
+
+## States covered
+
+| State / feature | How it is seeded | Where it appears in the portal / app |
+| --- | --- | --- |
+| Running, finished and draft studies | Main study (“Viver o Jardim da Estrela”), finished study (“Rotinas de estudo em época de exames”) and draft study (“Caminhos casa-escola”) | Researcher study list and administrator Studies screen |
+| Active participant & unused invite | 15 active participants (`P-01` … `P-15`) plus 1 personal code never redeemed | Study → Participants tab |
+| Pending approval (`pending_approval`) | Second participant joining with the poster code (`requires_approval=true`) | Study → Participants / Approvals queue |
+| Declined (`declined`) | First participant joining with the poster code, declined via `/approvals/{id}/decline` | Study → Participants tab |
+| Withdrawn (`withdrawn`) & removed (`removed`) | Last two joined participants via `/participation/me/leave` and `/participants/{id}/remove` | Study → Participants tab |
+| In-app scheduled erasure (`erasure_scheduled`) | Joined participant calling `/participation/me/erasure` (`APAGAR`, 7-day grace period) | Study → Participants tab; Administrator → Erasures (scheduled) |
+| Open team erasure request | Principal investigator calling `POST /studies/{id}/participants/{pid}/erasure-request` | Study → Participant detail (pending request); Administrator → Erasure requests queue |
+| Completed erasure | Team erasure request followed by `POST /admin/participants/{pid}/erasure` with admin TOTP | Administrator → Erasures (completed) and Audit log (`participant_erased`) |
+| Volunteer pool (`bolsa`) | Six profiles via `POST /pool/members` (5 in Lisboa, 1 in Porto) | Study → Volunteer pool recruitment count/invite; Administrator → Pool overview |
+| Failed media & retry control | Corrupt JPEG bytes uploaded on A1 for `P-01` so media-worker marks status `failed` | Study → Entries list / Entry detail (“Retry” media button via `/entries/{id}/media/retry`) |
+| Drawing entries (`drawing`) | Activity A4 with 6 transparent PNG stroke drawings (half with a background photo) | Study → Entries list / Entry detail |
+| Route tracking (`route`) | Activity A1 with `track_route=true` and ~25% of photo entries carrying 8–12 GPS route points | Study → Entry detail map (`route_point_count` & route polyline) |
+| Activity templates | A3 saved via `/save-as-template` and instantiated via `/activities/from-template` by Inês Marques | Study → Activities tab and Researcher template picker |
+| Researcher field notes | Three deterministic notes via `POST /field-notes` as Inês Marques | Researcher → Field notes screen (and mobile researcher notebook) |
 - **Past prompts** (`history`): for each past study day, each participant and each activity
   occurrence, one prompt on the scheduler's 15-minute grid, inside the participant's
   availability and the activity window, respecting the minimum gap, the study's daily cap and
