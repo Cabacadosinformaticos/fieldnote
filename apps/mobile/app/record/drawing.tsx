@@ -403,10 +403,11 @@ export default function DrawingRecordScreen() {
 
   const cameraPermissionNeeded = permission !== null && !permission.granted;
   const availableWidth = Math.max(160, dimensions.width - spacing.xl * 2);
-  // 440 px roughly covers header, tabs, toolbar, note field, and footer; ugly magic number but keeps the canvas on-screen.
+  // Room left for the header, instruction card, colour and thickness rows and the save footer, so the
+  // tools stay visible under the canvas without scrolling (440 hid the thickness row on a Pixel 8).
   const maxCanvasHeight = Math.max(
     180,
-    dimensions.height - insets.top - insets.bottom - 440,
+    dimensions.height - insets.top - insets.bottom - 600,
   );
   const canvasHeight = Math.min(availableWidth / aspectRatio, maxCanvasHeight);
   const canvasWidth = canvasHeight * aspectRatio;
