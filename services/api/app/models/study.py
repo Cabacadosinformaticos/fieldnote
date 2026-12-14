@@ -15,6 +15,7 @@ from sqlalchemy import (
     Time,
     Uuid,
 )
+
 # Aliased to sa_text so SQL text() expressions never clash with ``text`` columns below.
 from sqlalchemy import (
     text as sa_text,
