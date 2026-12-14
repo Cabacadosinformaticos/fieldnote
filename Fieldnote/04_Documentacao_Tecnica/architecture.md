@@ -169,6 +169,10 @@ The restore drill is `infra/chaos/fs9-restore-backup.sh` and the "Restore drill"
 
 ### Media worker
 
+Photos are re-encoded as JPEG without metadata. A PNG stays PNG with its alpha channel, because a
+drawing is a transparent layer of strokes that the dashboard lays over the background photo; its
+thumbnail is flattened on white. Videos become H.264 MP4 and audio AAC in M4A.
+
 Transient errors go through three TTL retry queues, `media.process.retry.1`, `.2` and `.3` (5 s,
 30 s and 120 s, quorum queues with no consumer, dead-lettered back to `media.process`, header
 `x-attempt`). After the third retry the row is marked failed (`infrastructure: ...`) and the message goes to
