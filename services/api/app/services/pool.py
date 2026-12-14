@@ -290,7 +290,9 @@ def accept_invitation(
     # Lock the study before the duplicate check and the alias numbering: two acceptances for the
     # same study are serialised here, so the second sees the first participant and never takes
     # the same ``P-NN`` alias.
-    study = session.scalar(select(Study).where(Study.id == invitation.study_id).with_for_update())
+    study = session.scalar(
+        select(Study).where(Study.id == invitation.study_id).with_for_update(key_share=True)
+    )
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
     if study.status == StudyStatus.CLOSED:
@@ -425,9 +427,7 @@ def admin_overview(session: Session) -> dict[str, object]:
     if others >= MINIMUM_GROUP_SIZE:
         visible.append({"concelho": None, "members": others, "is_other": True})
     top_concelhos = (
-        sum(int(row["members"]) for row in eligible_concelhos[:3])
-        if eligible_concelhos
-        else None
+        sum(int(row["members"]) for row in eligible_concelhos[:3]) if eligible_concelhos else None
     )
 
     # Suppress profile field completeness counts until the whole pool has at least 5 people.

@@ -111,7 +111,7 @@ def _participant_for_update(
     participant = session.scalar(
         select(Participant)
         .where(Participant.id == participant_id, Participant.study_id == study_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     if participant is None:
         raise ApiError(404, "participant_not_found", PARTICIPANT_NOT_FOUND)

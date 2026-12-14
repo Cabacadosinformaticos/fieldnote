@@ -728,7 +728,7 @@ def test_add_participant_without_alias_assigns_next_under_lock_and_respects_audi
     assert first.json()["alias"] == "P-06"
     assert second.json()["alias"] == "P-07"
     # o lock no estudo tem de acontecer antes de calcular o próximo alias
-    assert any("FOR UPDATE" in stmt and "study" in stmt for stmt in statements)
+    assert any("FOR NO KEY UPDATE" in stmt and "study" in stmt for stmt in statements)
 
     explicit = client.post(_url(study), headers=headers, json={"alias": "P-99"})
     assert explicit.status_code == 201, explicit.text

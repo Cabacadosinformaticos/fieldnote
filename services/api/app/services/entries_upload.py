@@ -152,7 +152,9 @@ def submit_entry(
         # read the count together would both pass the cap. The lock lasts until this entry's
         # commit.
         session.execute(
-            select(Participant.id).where(Participant.id == participant.id).with_for_update()
+            select(Participant.id)
+            .where(Participant.id == participant.id)
+            .with_for_update(key_share=True)
         )
         now = datetime.now(UTC)
         _check_free_entry(session, participant, activity, payload.recorded_at, now)
@@ -180,11 +182,7 @@ def submit_entry(
             weather=weather_to_json(payload.weather) if payload.weather is not None else None,
             from_gallery=payload.from_gallery,
             captured_at=payload.captured_at,
-            **(
-                {"route": route_to_json(payload.route)}
-                if payload.route is not None
-                else {}
-            ),
+            **({"route": route_to_json(payload.route)} if payload.route is not None else {}),
         )
         .on_conflict_do_nothing(index_elements=[Entry.id])
         .returning(Entry.id, Entry.received_at)
@@ -350,8 +348,7 @@ def _validate_entry_context(payload: EntrySubmitRequest) -> None:
             "Gallery media is only allowed for photo and video entries.",
         )
     if payload.captured_at is not None and (
-        not payload.from_gallery
-        or payload.captured_at > payload.recorded_at + timedelta(minutes=5)
+        not payload.from_gallery or payload.captured_at > payload.recorded_at + timedelta(minutes=5)
     ):
         raise ApiError(
             422,

@@ -321,7 +321,7 @@ def add_participant(
 ) -> tuple[Participant, InviteCode, str]:
     """Create a participant manually, optionally storing PII and issuing a personal invite code."""
     # Serialise creations with approvals on the same study so auto-assigned P-NN aliases never race.
-    session.execute(select(Study.id).where(Study.id == study_id).with_for_update())
+    session.execute(select(Study.id).where(Study.id == study_id).with_for_update(key_share=True))
     if alias is None:
         assigned_alias = _next_alias(session, study_id)
     else:
@@ -449,9 +449,7 @@ def _next_alias(session: Session, study_id: uuid.UUID) -> str:
     }
     seen = existing | logged
     numbers = [
-        int(match.group(1))
-        for alias in seen
-        if (match := _ALIAS_PATTERN.match(alias)) is not None
+        int(match.group(1)) for alias in seen if (match := _ALIAS_PATTERN.match(alias)) is not None
     ]
     number = max(numbers, default=0) + 1
     candidate = f"P-{number:02d}"
@@ -470,7 +468,9 @@ def approve_participant(
             409, "participant_not_pending", "The participant is not waiting for approval."
         )
     # Serialise approvals of one study so two of them cannot pick the same next alias.
-    session.execute(select(Study.id).where(Study.id == participant.study_id).with_for_update())
+    session.execute(
+        select(Study.id).where(Study.id == participant.study_id).with_for_update(key_share=True)
+    )
     participant.alias = _next_alias(session, participant.study_id)
     participant.status = ParticipantStatus.ACTIVE
     participant.decided_by = actor.id

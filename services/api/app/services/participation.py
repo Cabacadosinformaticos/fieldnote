@@ -155,9 +155,7 @@ def _check_invite_rate_limit(session: Session, client_ip: str | None, now: datet
         raise ApiError(429, "too_many_attempts", "Too many attempts. Try again later.")
 
 
-def _record_failed_invite_attempt(
-    session: Session, client_ip: str | None, now: datetime
-) -> None:
+def _record_failed_invite_attempt(session: Session, client_ip: str | None, now: datetime) -> None:
     if client_ip is None:
         return
     # Clear any pending changes and commit the failure row before raising 404, so the failed
@@ -588,7 +586,12 @@ def _accept_invitation(
     # atenção à ordem dos locks: Study primeiro, InviteCode depois, para não dar deadlock
     # Locking the study serialises entries and keeps the study code counter exact. The code row
     # is locked after it, so parallel accepts cannot pass the limit.
-    study = session.scalar(select(Study).where(Study.id == preliminary.study_id).with_for_update())
+    # FOR NO KEY UPDATE (key_share=True) still serialises accepts, but it does not block the
+    # foreign-key checks of the scheduler, which inserts prompts and plan_run rows that point at
+    # the same participant and study; a plain FOR UPDATE deadlocked with it (seen 10/12).
+    study = session.scalar(
+        select(Study).where(Study.id == preliminary.study_id).with_for_update(key_share=True)
+    )
     if study is None:
         raise _invalid_code()
     if study.status == StudyStatus.CLOSED:
@@ -613,7 +616,9 @@ def _accept_invitation(
         if code.participant_id is None:
             raise _invalid_code()
         participant = session.scalar(
-            select(Participant).where(Participant.id == code.participant_id).with_for_update()
+            select(Participant)
+            .where(Participant.id == code.participant_id)
+            .with_for_update(key_share=True)
         )
         if participant is None:
             raise _invalid_code()
