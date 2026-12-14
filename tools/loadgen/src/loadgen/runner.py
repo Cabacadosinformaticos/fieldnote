@@ -9,6 +9,7 @@ errors or 5xx answers, which is the resend behaviour of the mobile app.
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import re
 import secrets
@@ -78,6 +79,9 @@ class RunConfig:
     admin_password: str
     admin_totp_secret: str | None
     mailpit_url: str
+    # Optional file where the id of every entry is written with its client-side outcome, so a
+    # script can count exactly those ids in the database afterwards (tools/demo/falhas.sh).
+    ids_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -341,6 +345,11 @@ class LoadGenerator:
         participants = self._join_participants(researcher_token)
         log(f"{len(participants)} phones joined; sending for {self.config.minutes:g} min")
         results = self._send_entries(participants)
+        if self.config.ids_file:
+            with open(self.config.ids_file, "w", encoding="utf-8") as handle:
+                json.dump(
+                    [{"id": r.entry_id, "confirmed": r.success} for r in results], handle
+                )
         log("sending finished; reading the entries back as the researcher")
 
         entries = self._list_entries(researcher_token)

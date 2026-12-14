@@ -99,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("FIELDNOTE_LOADGEN_MAILPIT_URL", "http://127.0.0.1:8025"),
         help="local Mailpit API used to read the account link (default: %(default)s)",
     )
+    parser.add_argument(
+        "--ids-file",
+        default=None,
+        help="write the id and the client-side outcome of every entry to this JSON file",
+    )
     return parser
 
 
@@ -132,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
         admin_password=password,
         admin_totp_secret=arguments.admin_totp_secret,
         mailpit_url=arguments.mailpit_url,
+        ids_file=arguments.ids_file,
     )
     return LoadGenerator(config).execute()
 
