@@ -73,9 +73,16 @@ class SubmissionResult:
 
 
 def request_upload_url(
-    session: Session, participant: Participant, payload: MediaUploadRequest
+    session: Session,
+    participant: Participant,
+    payload: MediaUploadRequest,
+    *,
+    endpoint: str | None = None,
 ) -> UploadTicket:
-    """Validate media metadata/size, stage a ``PENDING`` row, and return a presigned PUT URL."""
+    """Validate media metadata/size, stage a ``PENDING`` row, and return a presigned PUT URL.
+
+    ``endpoint`` is the gateway the request came through; without it the default one signs.
+    """
     _require_active(participant, "upload media")
     mime_type = payload.mime_type.strip().lower()
     max_bytes = MEDIA_LIMITS.get(mime_type)
@@ -90,7 +97,9 @@ def request_upload_url(
 
     media_id = uuid.uuid4()
     object_key = storage.upload_object_key(participant.id, payload.entry_id, media_id)
-    upload_url, expires_at = storage.presign_put(object_key, mime_type, payload.size_bytes)
+    upload_url, expires_at = storage.presign_put(
+        object_key, mime_type, payload.size_bytes, endpoint=endpoint
+    )
 
     media = MediaObject(
         id=media_id,

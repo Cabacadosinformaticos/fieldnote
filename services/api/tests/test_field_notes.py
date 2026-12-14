@@ -84,7 +84,7 @@ def test_note_media_is_attached_queued_and_urls_only_appear_when_processed(
     monkeypatch.setattr(
         storage,
         "presign_get",
-        lambda key: (f"https://media.test/{key}", datetime.now(UTC)),
+        lambda key, *, endpoint=None: (f"https://media.test/{key}", datetime.now(UTC)),
     )
     payload = note_payload(id=str(note_id), media_object_ids=[str(media.id)])
 

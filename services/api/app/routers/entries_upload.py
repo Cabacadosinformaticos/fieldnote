@@ -14,7 +14,7 @@ from app.schemas.entries_upload import (
     MediaUploadResponse,
 )
 from app.security.deps import current_participant
-from app.services import entries_upload
+from app.services import entries_upload, storage
 
 router = APIRouter(tags=["entries"])
 
@@ -24,9 +24,10 @@ def create_media_upload_url(
     payload: MediaUploadRequest,
     participant: Annotated[Participant, Depends(current_participant)],
     session: Annotated[Session, Depends(get_session)],
+    endpoint: Annotated[str, Depends(storage.upload_endpoint_for)],
 ) -> MediaUploadResponse:
     """Mint a presigned S3 PUT URL and record a pending media_object row."""
-    ticket = entries_upload.request_upload_url(session, participant, payload)
+    ticket = entries_upload.request_upload_url(session, participant, payload, endpoint=endpoint)
     return MediaUploadResponse(
         media_object_id=ticket.media.id,
         upload_url=ticket.upload_url,

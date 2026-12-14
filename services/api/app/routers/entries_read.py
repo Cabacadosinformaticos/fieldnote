@@ -19,7 +19,7 @@ from app.schemas.entries_read import (
     TimelineResponse,
 )
 from app.security.deps import StudyAccess, require_study_role
-from app.services import entries_read
+from app.services import entries_read, storage
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["entries"])
 
@@ -31,6 +31,7 @@ def list_entries(
     study_id: uuid.UUID,
     session: Annotated[Session, Depends(get_session)],
     access: Annotated[StudyAccess, Depends(study_member)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
     participant_id: uuid.UUID | None = None,
     activity_id: uuid.UUID | None = None,
     entry_type: EntryType | None = None,
@@ -62,6 +63,7 @@ def list_entries(
         late_only=late_only,
         cursor=cursor,
         limit=limit,
+        endpoint=endpoint,
     )
 
 
@@ -71,9 +73,10 @@ def entry_detail(
     entry_id: uuid.UUID,
     session: Annotated[Session, Depends(get_session)],
     access: Annotated[StudyAccess, Depends(study_member)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
 ) -> dict[str, object]:
     """Fetch a single entry with full route points and signed media URLs."""
-    return entries_read.get_entry(session, study_id, entry_id, access.user)
+    return entries_read.get_entry(session, study_id, entry_id, access.user, endpoint=endpoint)
 
 
 @router.post("/entries/{entry_id}/media/retry", response_model=MediaRetryOut)

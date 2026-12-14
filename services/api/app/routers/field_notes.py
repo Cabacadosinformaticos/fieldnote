@@ -18,7 +18,7 @@ from app.schemas.field_notes import (
     FieldNoteUploadResponse,
 )
 from app.security.deps import current_user
-from app.services import field_notes
+from app.services import field_notes, storage
 
 router = APIRouter(prefix="/field-notes", tags=["field-notes"])
 
@@ -27,6 +27,7 @@ router = APIRouter(prefix="/field-notes", tags=["field-notes"])
 def list_field_notes(
     user: Annotated[UserAccount, Depends(current_user)],
     session: Annotated[Session, Depends(get_session)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
     q: Annotated[str | None, Query(max_length=200)] = None,
     date_from: date | None = None,
     date_to: date | None = None,
@@ -42,6 +43,7 @@ def list_field_notes(
         date_to=date_to,
         limit=limit,
         offset=offset,
+        endpoint=endpoint,
     )
 
 
@@ -56,9 +58,10 @@ def create_field_note(
     user: Annotated[UserAccount, Depends(current_user)],
     session: Annotated[Session, Depends(get_session)],
     response: Response,
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
 ) -> FieldNoteOut:
     """Create a field note; returns 200 instead of 201 when an existing UUID is resent."""
-    note, created = field_notes.create_note(session, user, payload)
+    note, created = field_notes.create_note(session, user, payload, endpoint)
     if not created:
         response.status_code = 200
     return note
@@ -69,9 +72,10 @@ def get_field_note(
     note_id: uuid.UUID,
     user: Annotated[UserAccount, Depends(current_user)],
     session: Annotated[Session, Depends(get_session)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
 ) -> FieldNoteOut:
     """Fetch a single field note owned by the current researcher."""
-    return field_notes.get_note(session, user, note_id)
+    return field_notes.get_note(session, user, note_id, endpoint)
 
 
 @router.patch("/{note_id}", response_model=FieldNoteOut)
@@ -80,9 +84,10 @@ def update_field_note(
     payload: FieldNoteUpdate,
     user: Annotated[UserAccount, Depends(current_user)],
     session: Annotated[Session, Depends(get_session)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
 ) -> FieldNoteOut:
     """Update title, body, coordinates or media attachments of a field note."""
-    return field_notes.update_note(session, user, note_id, payload)
+    return field_notes.update_note(session, user, note_id, payload, endpoint)
 
 
 @router.delete("/{note_id}", status_code=204)
@@ -101,6 +106,7 @@ def create_field_note_upload_url(
     payload: FieldNoteUploadRequest,
     user: Annotated[UserAccount, Depends(current_user)],
     session: Annotated[Session, Depends(get_session)],
+    endpoint: Annotated[str, Depends(storage.dashboard_endpoint_for)],
 ) -> FieldNoteUploadResponse:
     """Issue a presigned upload URL for a photo or file attached to a field note."""
-    return field_notes.request_upload(session, user, payload)
+    return field_notes.request_upload(session, user, payload, endpoint)

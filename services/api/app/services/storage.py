@@ -2,17 +2,20 @@
 
 The API talks to Garage on its internal endpoint to check that an object exists. URLs handed to a
 client must point at the gateway that client can reach: `settings.media_public_endpoint` for phones
-and `settings.media_dashboard_endpoint` for the researcher's browser.
+and `settings.media_dashboard_endpoint` for the researcher's browser. When the cluster has more than
+one gateway, the `*_endpoints` allow-lists let a URL follow the gateway the request came through.
 """
 
 import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.client import BaseClient
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from starlette.requests import Request
 
 from app.config import settings
 
@@ -45,6 +48,77 @@ def dashboard_endpoint() -> str:
     return settings.media_dashboard_endpoint.rstrip("/")
 
 
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _parse_origin(value: str) -> tuple[str, str, int] | None:
+    """Split an origin into (scheme, host, effective port), or None when it is not http(s)."""
+    try:
+        parts = urlsplit(value.strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not host:
+        return None
+    return scheme, host.lower(), port or _DEFAULT_PORTS[scheme]
+
+
+def _origin_text(scheme: str, host: str, port: int) -> str:
+    host = f"[{host}]" if ":" in host else host
+    # The default port is left out, like a browser does.
+    return f"{scheme}://{host}" if port == _DEFAULT_PORTS[scheme] else f"{scheme}://{host}:{port}"
+
+
+def pick_endpoint(request: Request | None, default: str, allowed: str) -> str:
+    """Return the gateway origin a URL should be signed for.
+
+    The gateways sit behind Traefik, which writes X-Forwarded-Host (and keeps Host), so those say
+    which gateway the client used. The value is only a key: it has to match an origin of the
+    comma-separated ``allowed`` list (or the default), and what comes back is always that
+    configured origin, never the header text. The scheme in the request is not compared because
+    the gateways end TLS before Traefik, so the proto header says "http". If two entries share a
+    host, X-Forwarded-Proto breaks the tie. Anything else falls back to ``default``.
+    """
+    default = default.rstrip("/")
+    if request is None:
+        return default
+    header = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    # A chain of proxies writes "client-facing, inner, ..."; the first one is what the client used.
+    try:
+        seen = urlsplit("//" + header.split(",")[0].strip())
+        host, port = seen.hostname, seen.port
+    except ValueError:
+        return default
+    if not host:
+        return default
+    candidates = []
+    for entry in [default, *allowed.split(",")]:
+        origin = _parse_origin(entry)
+        if origin is None or origin[1] != host.lower():
+            continue
+        # A host header without a port means the default port of the scheme.
+        if origin[2] == (port or _DEFAULT_PORTS[origin[0]]):
+            candidates.append(origin)
+    if not candidates:
+        return default
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    chosen = next((c for c in candidates if c[0] == proto), candidates[0])
+    return _origin_text(*chosen)
+
+
+def upload_endpoint_for(request: Request) -> str:
+    """Gateway origin for a phone upload ticket (FastAPI dependency)."""
+    return pick_endpoint(request, settings.media_public_endpoint, settings.media_public_endpoints)
+
+
+def dashboard_endpoint_for(request: Request) -> str:
+    """Gateway origin for the browser: read URLs and field-note uploads (FastAPI dependency)."""
+    return pick_endpoint(
+        request, settings.media_dashboard_endpoint, settings.media_dashboard_endpoints
+    )
+
+
 def upload_object_key(
     participant_id: uuid.UUID, entry_id: uuid.UUID, media_object_id: uuid.UUID
 ) -> str:
@@ -67,9 +141,9 @@ def field_note_object_prefix(owner_id: uuid.UUID, note_id: uuid.UUID) -> str:
     return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/"
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=8)
 def _client(endpoint: str) -> BaseClient:
-    # Cache one boto3 client per endpoint (internal, public, dashboard); Garage requires path-style addressing.
+    # One boto3 client per endpoint (internal and gateways); Garage needs path-style addressing.
     return boto3.client(
         "s3",
         endpoint_url=endpoint,
@@ -105,13 +179,13 @@ def presign_put(
     return url, datetime.now(UTC) + timedelta(seconds=UPLOAD_URL_TTL_SECONDS)
 
 
-def presign_get(object_key: str) -> tuple[str, datetime]:
+def presign_get(object_key: str, *, endpoint: str | None = None) -> tuple[str, datetime]:
     """Return a GET URL valid for ten minutes and the moment it stops working.
 
-    Researchers open it in a browser, so it is signed on the dashboard gateway, path style, under
-    ``/media/<key>`` exactly like an upload URL.
+    Researchers open it in a browser, so it is signed on the dashboard gateway (or the one passed
+    as ``endpoint``), path style, under ``/media/<key>`` exactly like an upload URL.
     """
-    url = _client(dashboard_endpoint()).generate_presigned_url(
+    url = _client(endpoint or dashboard_endpoint()).generate_presigned_url(
         "get_object",
         Params={"Bucket": settings.s3_bucket, "Key": object_key},
         ExpiresIn=DOWNLOAD_URL_TTL_SECONDS,

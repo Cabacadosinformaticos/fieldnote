@@ -239,7 +239,7 @@ def entry_conditions(
 
 
 def _list_thumbnail_urls(
-    media_by_entry: dict[uuid.UUID, list[MediaObject]],
+    media_by_entry: dict[uuid.UUID, list[MediaObject]], endpoint: str | None = None
 ) -> dict[uuid.UUID, tuple[str, datetime]]:
     """Sign one thumbnail URL for the first processed image or video of each entry."""
     thumbnail_urls: dict[uuid.UUID, tuple[str, datetime]] = {}
@@ -251,7 +251,7 @@ def _list_thumbnail_urls(
                 # Presigning is local; skip per-file HEAD checks since the worker writes the
                 # thumbnail alongside the processed file.
                 thumbnail_urls[item.id] = storage.presign_get(
-                    f"{item.object_key}{storage.THUMBNAIL_SUFFIX}"
+                    f"{item.object_key}{storage.THUMBNAIL_SUFFIX}", endpoint=endpoint
                 )
                 break
     return thumbnail_urls
@@ -273,8 +273,12 @@ def list_entries(
     late_only: bool = False,
     cursor: str | None = None,
     limit: int = DEFAULT_PAGE_SIZE,
+    endpoint: str | None = None,
 ) -> dict[str, object]:
-    """Return a keyset-paginated slice of entries along with faceted filter counts."""
+    """Return a keyset-paginated slice of entries along with faceted filter counts.
+
+    ``endpoint`` is the gateway the thumbnail URLs are signed for (default gateway when None).
+    """
     limit = max(1, min(limit, MAX_PAGE_SIZE))
 
     # The type chips show how many entries of each type match every other filter, so the type
@@ -389,7 +393,7 @@ def list_entries(
         if prompt_ids
         else {}
     )
-    thumbnail_urls = _list_thumbnail_urls(media)
+    thumbnail_urls = _list_thumbnail_urls(media, endpoint)
 
     items = [
         _entry_dict(
@@ -434,6 +438,8 @@ def get_entry(
     study_id: uuid.UUID,
     entry_id: uuid.UUID,
     user: UserAccount,
+    *,
+    endpoint: str | None = None,
 ) -> dict[str, object]:
     """Fetch a single entry with presigned media URLs and audit sensitive accesses."""
     row = session.execute(_entry_statement(study_id).where(Entry.id == entry_id)).one_or_none()
@@ -452,11 +458,11 @@ def get_entry(
             # Until processing succeeds the original is not offered for download or export
             # (security.md, Media files).
             continue
-        url, expires_at = storage.presign_get(item.object_key)
+        url, expires_at = storage.presign_get(item.object_key, endpoint=endpoint)
         urls[item.id] = (url, expires_at)
         thumbnail_key = f"{item.object_key}{storage.THUMBNAIL_SUFFIX}"
         # Presigning is local; processed thumbnails are written alongside the original.
-        thumbnail_urls[item.id] = storage.presign_get(thumbnail_key)
+        thumbnail_urls[item.id] = storage.presign_get(thumbnail_key, endpoint=endpoint)
 
     audited = False
     if urls:

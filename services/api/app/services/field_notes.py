@@ -44,6 +44,7 @@ def list_notes(
     date_to: date | None,
     limit: int,
     offset: int,
+    endpoint: str | None = None,
 ) -> FieldNoteListResponse:
     """Return one owner's notes, newest first, with optional text and UTC-day filters."""
     conditions = [FieldNote.owner_user_id == owner.id]
@@ -73,16 +74,23 @@ def list_notes(
         .limit(limit)
         .offset(offset)
     ).all()
-    return FieldNoteListResponse(items=[_note_out(session, note) for note in notes], total=total)
+    return FieldNoteListResponse(
+        items=[_note_out(session, note, endpoint) for note in notes], total=total
+    )
 
 
-def get_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> FieldNoteOut:
+def get_note(
+    session: Session, owner: UserAccount, note_id: uuid.UUID, endpoint: str | None = None
+) -> FieldNoteOut:
     """Fetch a note only when it belongs to the authenticated user."""
-    return _note_out(session, _owned_note(session, owner, note_id))
+    return _note_out(session, _owned_note(session, owner, note_id), endpoint)
 
 
 def create_note(
-    session: Session, owner: UserAccount, payload: FieldNoteCreate
+    session: Session,
+    owner: UserAccount,
+    payload: FieldNoteCreate,
+    endpoint: str | None = None,
 ) -> tuple[FieldNoteOut, bool]:
     """Create a note and attach its already-uploaded media in the same transaction."""
     # Client picks the UUID offline/upfront so retries with the same payload stay idempotent.
@@ -90,7 +98,7 @@ def create_note(
     if existing is not None:
         if existing.owner_user_id != owner.id:
             raise _conflict()
-        return _note_out(session, existing), False
+        return _note_out(session, existing, endpoint), False
 
     media_rows = _validate_media(session, owner, payload.id, payload.media_object_ids)
     inserted_id = session.execute(
@@ -113,7 +121,7 @@ def create_note(
         existing = session.get(FieldNote, payload.id)
         if existing is None or existing.owner_user_id != owner.id:
             raise _conflict()
-        return _note_out(session, existing), False
+        return _note_out(session, existing, endpoint), False
 
     note = session.get(FieldNote, payload.id)
     if note is None:
@@ -127,7 +135,7 @@ def create_note(
         details={"media_count": len(media_rows), "has_location": note.latitude is not None},
     )
     session.commit()
-    return _note_out(session, note), True
+    return _note_out(session, note, endpoint), True
 
 
 def update_note(
@@ -135,6 +143,7 @@ def update_note(
     owner: UserAccount,
     note_id: uuid.UUID,
     payload: FieldNoteUpdate,
+    endpoint: str | None = None,
 ) -> FieldNoteOut:
     """Apply provided fields and replace the ordered media list when included."""
     note = _owned_note(session, owner, note_id)
@@ -181,7 +190,7 @@ def update_note(
         },
     )
     session.commit()
-    return _note_out(session, note)
+    return _note_out(session, note, endpoint)
 
 
 def delete_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> None:
@@ -219,9 +228,15 @@ def delete_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> Non
 
 
 def request_upload(
-    session: Session, owner: UserAccount, payload: FieldNoteUploadRequest
+    session: Session,
+    owner: UserAccount,
+    payload: FieldNoteUploadRequest,
+    endpoint: str | None = None,
 ) -> FieldNoteUploadResponse:
-    """Create a pending media row and sign its upload against the dashboard gateway."""
+    """Create a pending media row and sign its upload against the dashboard gateway.
+
+    ``endpoint`` is the dashboard gateway the request came through; None means the default one.
+    """
     mime_type = payload.mime_type.strip().lower()
     max_bytes = entries_upload.MEDIA_LIMITS.get(mime_type)
     # Field notes only take images and audio, even though the shared error text mentions video.
@@ -232,9 +247,9 @@ def request_upload(
 
     media_id = uuid.uuid4()
     key = storage.field_note_object_key(owner.id, payload.note_id, media_id)
-    # Signed against dashboard_endpoint() because field notes are uploaded from the browser, not mobile.
+    # Signed on a dashboard gateway because field notes are uploaded from the browser, not mobile.
     upload_url, expires_at = storage.presign_put(
-        key, mime_type, payload.size_bytes, endpoint=storage.dashboard_endpoint()
+        key, mime_type, payload.size_bytes, endpoint=endpoint or storage.dashboard_endpoint()
     )
     media = MediaObject(
         id=media_id,
@@ -352,7 +367,7 @@ def _replace_media(
             outbox.enqueue_media_process(session, media)
 
 
-def _note_out(session: Session, note: FieldNote) -> FieldNoteOut:
+def _note_out(session: Session, note: FieldNote, endpoint: str | None = None) -> FieldNoteOut:
     """Serialize a field note with its media ordered by position."""
     links = session.scalars(
         select(FieldNoteMedia)
@@ -368,7 +383,7 @@ def _note_out(session: Session, note: FieldNote) -> FieldNoteOut:
         latitude=note.latitude,
         longitude=note.longitude,
         media=[
-            _media_out(media)
+            _media_out(media, endpoint)
             for link in links
             if (media := session.get(MediaObject, link.media_object_id)) is not None
         ],
@@ -377,12 +392,14 @@ def _note_out(session: Session, note: FieldNote) -> FieldNoteOut:
     )
 
 
-def _media_out(media: MediaObject) -> FieldNoteMediaOut:
+def _media_out(media: MediaObject, endpoint: str | None = None) -> FieldNoteMediaOut:
     """Expose presigned read URLs only after the media worker finishes processing."""
     url = expires_at = thumbnail_url = None
     if media.status == MediaStatus.PROCESSED:
-        url, expires_at = storage.presign_get(media.object_key)
-        thumbnail_url, _ = storage.presign_get(media.object_key + storage.THUMBNAIL_SUFFIX)
+        url, expires_at = storage.presign_get(media.object_key, endpoint=endpoint)
+        thumbnail_url, _ = storage.presign_get(
+            media.object_key + storage.THUMBNAIL_SUFFIX, endpoint=endpoint
+        )
     return FieldNoteMediaOut(
         id=media.id,
         mime_type=media.mime_type,
