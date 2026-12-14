@@ -1485,12 +1485,6 @@ def _declined_participant(
         f"/studies/{study_id}/approvals/{participant_id}/decline",
         json={},
     )
-    # Keep a personal code on the row too, so every participant has one in the list.
-    api.admin(
-        "POST",
-        f"/studies/{study_id}/participants/{participant_id}/invite-code",
-        expected=(201,),
-    )
     pending_answers = _answers(rng, questions)
     pending = _join(
         api, code["code"], f"demo-pending-{rng.getrandbits(48):012x}", pending_answers, rng
@@ -2817,10 +2811,23 @@ def _run_history(
                     continue
                 if title != STUDY_TITLE:
                     print(f"History of {title}")
+                if title == STUDY_B_TITLE:
+                    _backdate_finished_study(connection)
                 _write_history(connection, seed, title)
     except psycopg.Error as exc:
         raise SeedError(f"Cannot write to the database at {label}: {exc}") from exc
     return 0
+
+
+def _backdate_finished_study(connection: psycopg.Connection) -> None:
+    """Move the finished study's end date back to the day it really ended."""
+    ends_on = _now_lisbon().date() - timedelta(days=STUDY_B_ENDED_DAYS_AGO)
+    moved = connection.execute(
+        "UPDATE study SET ends_on = %s WHERE title = %s AND ends_on > %s",
+        (ends_on, STUDY_B_TITLE, ends_on),
+    ).rowcount
+    if moved:
+        print(f"  end date moved back to {ends_on.isoformat()}")
 
 
 def _dev_logins_path(override: str | None) -> Path:
@@ -2936,27 +2943,35 @@ def _plan_today(target: str, title: str = STUDY_TITLE) -> None:
     waiting for one of those moments.
     """
     today = _now_lisbon().date().isoformat()
+    # The scheduler's database role cannot read study titles, so the seed finds the id itself.
+    url = _database_url(target)
+    try:
+        with psycopg.connect(url, connect_timeout=5) as connection:
+            row = connection.execute(
+                "SELECT id FROM study WHERE title = %s ORDER BY starts_on DESC, id LIMIT 1",
+                (title,),
+            ).fetchone()
+    except psycopg.Error as exc:
+        raise SeedError(f"Cannot find the study at {_database_label(url)}: {exc}") from exc
+    if row is None:
+        raise SeedError(f"Study not found: {title}")
     output = _compose_exec(
         "import sys\n"
         "from datetime import UTC, date, datetime\n"
+        "from uuid import UUID\n"
         "from scheduler import db\n"
         "from scheduler.service import SchedulerService\n"
         "from scheduler.settings import Settings\n"
         "service = SchedulerService(Settings())\n"
         "with db.connect(service.settings) as connection:\n"
-        "    row = connection.execute(\n"
-        "        'SELECT id FROM study WHERE title = %s ORDER BY starts_on DESC, id LIMIT 1',\n"
-        "        (sys.argv[1],),\n"
-        "    ).fetchone()\n"
-        "    if row is None:\n"
-        "        raise SystemExit('study not found')\n"
         "    plan = service.plan_study(\n"
-        "        connection, row[0], date.fromisoformat(sys.argv[2]), datetime.now(UTC)\n"
+        "        connection, UUID(sys.argv[1]), date.fromisoformat(sys.argv[2]),\n"
+        "        datetime.now(UTC),\n"
         "    )\n"
         "print('no plan' if plan is None else (\n"
         "    f'planned={plan.planned_count} unplanned={plan.unplanned_count}'\n"
         "))\n",
-        title,
+        str(row[0]),
         today,
         target=target,
         service=SCHEDULER_SERVICES[target],
@@ -2970,12 +2985,14 @@ def _create_finished_study(api: Api, seed: int) -> str:
     ends_on = today - timedelta(days=STUDY_B_ENDED_DAYS_AGO)
     starts_on = ends_on - timedelta(days=STUDY_B_DAYS - 1)
     print(f"Creating the finished study ({starts_on.isoformat()} to {ends_on.isoformat()})")
+    # A study whose end date has passed cannot start, so it is created ending today and the
+    # history step moves the end date back once it has been closed.
     study_id = _create_study(
         api,
         STUDY_B_TITLE,
         STUDY_B_DESCRIPTION,
         starts_on.isoformat(),
-        ends_on.isoformat(),
+        today.isoformat(),
         STUDY_B_TEAM,
         consent_text=STUDY_B_CONSENT,
     )
