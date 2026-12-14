@@ -273,6 +273,14 @@ could cancel that wait, and reports any other outcome to the app as a failure. T
 the same UUID, which the idempotent insert resolves either way (see
 `06_Dados_Investigacao/05-fault-tolerance-foundations.md`).
 
+### Row locks between the API and the scheduler
+
+API paths that must not race, such as accepting an invitation, adding a participant or uploading an
+entry, lock the study or participant row with `SELECT ... FOR NO KEY UPDATE`. That serialises those
+paths but does not conflict with the `FOR KEY SHARE` locks that foreign-key checks take when the
+scheduler inserts prompts and `plan_run` rows. A plain `FOR UPDATE` deadlocked with the scheduler
+on 10/12/2026, when the demo seed joined participants in quick succession.
+
 ### Transactional outbox
 
 The API writes the entry and an `entry.created` event in the same database transaction. A relay, its own container next to the API replicas on nodes 1 and 2, claims unpublished events with `SELECT ... FOR UPDATE SKIP LOCKED`,
