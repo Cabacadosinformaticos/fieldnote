@@ -49,3 +49,6 @@ infra/deploy/api.env
 
 # Local files written by the tools (demo logins)
 .local/
+
+# Evidence written by the live demo scripts (tools/demo)
+tools/demo/out/
