@@ -93,10 +93,14 @@ is not retried. The load generator uses the same rule. The dashboard has no fail
 the API serves it through whichever gateway the browser opened, so after a gateway failure the
 user opens the other address.
 
-Upload URLs are signed for one public endpoint (`FIELDNOTE_MEDIA_PUBLIC_ENDPOINT`, the node 1
-gateway), so an entry that carries media cannot start an upload while gateway 1 is down, and the
-phone cannot switch that URL. Text entries switch. The API itself reaches object storage through
-the `s3-gateway` alias that both Traefik instances answer to, so it works with either gateway.
+Signed media URLs follow the gateway the request came through. The API reads the gateway host from
+`X-Forwarded-Host` (or `Host`) and looks it up in two allow-lists, `FIELDNOTE_MEDIA_PUBLIC_ENDPOINTS` for
+phone uploads and `FIELDNOTE_MEDIA_DASHBOARD_ENDPOINTS` for portal reads and field-note uploads, each
+holding both gateways. On a match it signs the URL for that configured origin; any other host falls back
+to the default endpoint, so a forged header can only pick a gateway that is already trusted. When
+gateway 1 is down, the app switches its API calls to gateway 2, gets upload tickets signed for gateway 2
+and keeps sending media; the portal opened on gateway 2 gets its image links there too. The API itself
+reaches object storage through the `s3-gateway` alias that both Traefik instances answer to.
 
 ### Dashboard
 
