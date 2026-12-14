@@ -107,6 +107,10 @@ Both `history` and `reset` write to the database directly, and they are meant fo
 only: they insert `prompt` rows and set `entry.prompt_id` in the development database. They
 never run against another host, never change the API data and do not touch migrations.
 
+After the studies are gone, `reset` also deletes the photos, videos and other files of their
+participants from object storage, through the API container. Researcher field notes belong to the
+account and stay, with their files.
+
 `reset --yes --clean-audit` also clears `audit_log` before seeding. It truncates the table, or
 deletes its rows when the role the seed connects with cannot truncate it, and then writes one
 `system` row with action `audit_log_cleared` and the number of rows removed, so the log itself

@@ -2876,8 +2876,42 @@ def _write_dev_logins(passwords: dict[str, str], admin_email: str, path: Path) -
     print(f"Logins escritos em {path} (fora do Git)")
 
 
+# Deleting the rows does not touch object storage, so the files of the deleted participants are
+# removed by prefix. Ids are parsed as UUIDs so that no argument can widen the prefix.
+_PURGE_MEDIA_CODE = """
+import sys, uuid
+from app.config import settings
+from app.services import storage
+client = storage._client(settings.s3_endpoint)
+removed = 0
+for value in sys.argv[1:]:
+    prefix = f"{storage.OBJECT_KEY_PREFIX}/{uuid.UUID(value)}/"
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=settings.s3_bucket, Prefix=prefix)
+    for key in [item["Key"] for page in pages for item in page.get("Contents", [])]:
+        storage.delete_object(key)
+        removed += 1
+print(removed)
+"""
+PURGE_BATCH = 50
+
+
+def _purge_media(participants: list[str], target: str) -> int:
+    """Delete the stored files of participants whose rows are already gone."""
+    return sum(
+        int(
+            _compose_exec(
+                _PURGE_MEDIA_CODE,
+                *participants[start : start + PURGE_BATCH],
+                target=target,
+                service=API_SERVICES[target],
+            )
+        )
+        for start in range(0, len(participants), PURGE_BATCH)
+    )
+
+
 def _delete_studies(confirmed: bool, target: str) -> None:
-    """Delete all studies from the target DB when `reset --yes` is confirmed."""
+    """Delete all studies and their stored files when `reset --yes` is confirmed."""
     url = _database_url(target)
     label = _database_label(url)
     print(f"Looking for studies in the {DATABASE_WORDS[target]} database at {label}")
@@ -2895,10 +2929,15 @@ def _delete_studies(confirmed: bool, target: str) -> None:
                 print(f"  - {title}")
             if not confirmed:
                 raise SeedError("Refusing to delete studies: pass --yes to confirm.")
+            participants = [
+                str(row["id"]) for row in connection.execute("SELECT id FROM participant")
+            ]
             deleted = connection.execute("DELETE FROM study").rowcount
             print(f"  deleted {deleted} studies")
     except psycopg.Error as exc:
         raise SeedError(f"Cannot delete studies at {label}: {exc}") from exc
+    # Only after the commit: a rolled-back delete must not leave entries without their files.
+    print(f"  deleted {_purge_media(participants, target)} stored files")
 
 
 def _clean_audit_log(confirmed: bool, target: str) -> None:
