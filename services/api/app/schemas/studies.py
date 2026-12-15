@@ -221,7 +221,7 @@ class StudyQuestionOrder(BaseModel):
     question_ids: list[uuid.UUID]
 
 
-class StudyQuestionOut(BaseModel):
+class ResearcherQuestionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

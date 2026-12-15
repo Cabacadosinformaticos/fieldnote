@@ -4269,7 +4269,7 @@ export interface components {
             consent_version: string;
             existing_participation: components["schemas"]["ExistingParticipationOut"] | null;
             /** Questions */
-            questions: components["schemas"]["app__schemas__participation__StudyQuestionOut"][];
+            questions: components["schemas"]["StudyQuestionOut"][];
             /** Requires Account */
             requires_account: boolean;
             /** Requires Approval */
@@ -5365,6 +5365,21 @@ export interface components {
             /** Pool Credential */
             pool_credential?: string | null;
         };
+        /** ResearcherQuestionOut */
+        ResearcherQuestionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["QuestionKind"];
+            /** Options */
+            options: string[];
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+        };
         /**
          * RoutePoint
          * @description One GPS sample along a participant's recorded route.
@@ -5810,6 +5825,24 @@ export interface components {
         StudyQuestionOrder: {
             /** Question Ids */
             question_ids: string[];
+        };
+        /**
+         * StudyQuestionOut
+         * @description Onboarding question presented to prospective participants.
+         */
+        StudyQuestionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["QuestionKind"];
+            /** Options */
+            options: string[];
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
         };
         /**
          * StudyQuestionUpdate
@@ -6301,39 +6334,6 @@ export interface components {
             studies: number;
             /** Totp Enrolled */
             totp_enrolled: boolean;
-        };
-        /**
-         * StudyQuestionOut
-         * @description Onboarding question presented to prospective participants.
-         */
-        app__schemas__participation__StudyQuestionOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            kind: components["schemas"]["QuestionKind"];
-            /** Options */
-            options: string[];
-            /** Position */
-            position: number;
-            /** Text */
-            text: string;
-        };
-        /** StudyQuestionOut */
-        app__schemas__studies__StudyQuestionOut: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            kind: components["schemas"]["QuestionKind"];
-            /** Options */
-            options: string[];
-            /** Position */
-            position: number;
-            /** Text */
-            text: string;
         };
     };
     responses: never;
@@ -10500,7 +10500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__schemas__studies__StudyQuestionOut"][];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"][];
                 };
             };
             /** @description Validation Error */
@@ -10535,7 +10535,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__schemas__studies__StudyQuestionOut"];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"];
                 };
             };
             /** @description Validation Error */
@@ -10570,7 +10570,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__schemas__studies__StudyQuestionOut"][];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"][];
                 };
             };
             /** @description Validation Error */
@@ -10636,7 +10636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__schemas__studies__StudyQuestionOut"];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"];
                 };
             };
             /** @description Validation Error */

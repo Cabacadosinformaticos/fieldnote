@@ -14,7 +14,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Account */
+        /**
+         * Delete Account
+         * @description Delete the account and optionally schedule erasure for its linked participations.
+         */
         delete: operations["delete_account_api_v1_account_delete"];
         options?: never;
         head?: never;
@@ -30,7 +33,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm Account */
+        /**
+         * Confirm Account
+         * @description Mark the account confirmed after the participant saves their recovery code and link tokens.
+         */
         post: operations["confirm_account_api_v1_account_confirm_post"];
         delete?: never;
         options?: never;
@@ -47,7 +53,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Request Email Code */
+        /**
+         * Request Email Code
+         * @description Send a 6-digit email code for either sign-in or adding email recovery.
+         */
         post: operations["request_email_code_api_v1_account_email_codes_post"];
         delete?: never;
         options?: never;
@@ -79,7 +88,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Account */
+        /**
+         * Get Account
+         * @description Return the signed-in participant account summary.
+         */
         get: operations["get_account_api_v1_account_me_get"];
         put?: never;
         post?: never;
@@ -99,7 +111,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Sign In Method */
+        /**
+         * Remove Sign In Method
+         * @description Remove one sign-in method as long as another remains configured.
+         */
         delete: operations["remove_sign_in_method_api_v1_account_methods__method__delete"];
         options?: never;
         head?: never;
@@ -115,7 +130,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Link Participations */
+        /**
+         * Link Participations
+         * @description Attach existing device participations or a pool credential to this account.
+         */
         post: operations["link_participations_api_v1_account_participations_link_post"];
         delete?: never;
         options?: never;
@@ -132,7 +150,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Recovery Account */
+        /**
+         * Create Recovery Account
+         * @description Create an unconfirmed account and return its one-time recovery code and token.
+         */
         post: operations["create_recovery_account_api_v1_account_recovery_post"];
         delete?: never;
         options?: never;
@@ -149,7 +170,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign In With Recovery */
+        /**
+         * Sign In With Recovery
+         * @description Restore participations and pool membership onto this device using a recovery code.
+         */
         post: operations["sign_in_with_recovery_api_v1_account_sign_in_recovery_post"];
         delete?: never;
         options?: never;
@@ -164,7 +188,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Activity Templates */
+        /**
+         * List Activity Templates
+         * @description List activity templates owned by the signed-in researcher.
+         */
         get: operations["list_activity_templates_api_v1_activity_templates_get"];
         put?: never;
         post?: never;
@@ -184,7 +211,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Activity Template */
+        /**
+         * Delete Activity Template
+         * @description Delete one of the researcher's own activity templates.
+         */
         delete: operations["delete_activity_template_api_v1_activity_templates__template_id__delete"];
         options?: never;
         head?: never;
@@ -446,7 +476,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description Authenticate email/password (plus TOTP for admins) and issue access + refresh tokens.
+         */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
         options?: never;
@@ -463,7 +496,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description Revoke the current refresh token family and clear the browser cookie.
+         */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -554,7 +590,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Refresh */
+        /**
+         * Refresh
+         * @description Rotate the HttpOnly refresh cookie and mint a fresh short-lived access token.
+         */
         post: operations["refresh_api_v1_auth_refresh_post"];
         delete?: never;
         options?: never;
@@ -571,7 +610,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Enrol Totp */
+        /**
+         * Enrol Totp
+         * @description Generate a provisional TOTP secret and otpauth URI for an administrator.
+         */
         post: operations["enrol_totp_api_v1_auth_totp_enrolment_post"];
         delete?: never;
         options?: never;
@@ -608,7 +650,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Submit Entry */
+        /**
+         * Submit Entry
+         * @description Submit a prompted or free entry; idempotent when resent with the same UUID and hash.
+         */
         post: operations["submit_entry_api_v1_entries_post"];
         delete?: never;
         options?: never;
@@ -623,10 +668,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Field Notes */
+        /**
+         * List Field Notes
+         * @description List the signed-in researcher's own field notes with text/date filters.
+         */
         get: operations["list_field_notes_api_v1_field_notes_get"];
         put?: never;
-        /** Create Field Note */
+        /**
+         * Create Field Note
+         * @description Create a field note; returns 200 instead of 201 when an existing UUID is resent.
+         */
         post: operations["create_field_note_api_v1_field_notes_post"];
         delete?: never;
         options?: never;
@@ -643,7 +694,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Field Note Upload Url */
+        /**
+         * Create Field Note Upload Url
+         * @description Issue a presigned upload URL for a photo or file attached to a field note.
+         */
         post: operations["create_field_note_upload_url_api_v1_field_notes_media_upload_url_post"];
         delete?: never;
         options?: never;
@@ -658,15 +712,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Field Note */
+        /**
+         * Get Field Note
+         * @description Fetch a single field note owned by the current researcher.
+         */
         get: operations["get_field_note_api_v1_field_notes__note_id__get"];
         put?: never;
         post?: never;
-        /** Delete Field Note */
+        /**
+         * Delete Field Note
+         * @description Delete a field note and its attached media links.
+         */
         delete: operations["delete_field_note_api_v1_field_notes__note_id__delete"];
         options?: never;
         head?: never;
-        /** Update Field Note */
+        /**
+         * Update Field Note
+         * @description Update title, body, coordinates or media attachments of a field note.
+         */
         patch: operations["update_field_note_api_v1_field_notes__note_id__patch"];
         trace?: never;
     };
@@ -677,7 +740,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description Liveness probe: only confirms the Python process is answering requests.
+         */
         get: operations["health_api_v1_health_get"];
         put?: never;
         post?: never;
@@ -719,7 +785,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Media Upload Url */
+        /**
+         * Create Media Upload Url
+         * @description Mint a presigned S3 PUT URL and record a pending media_object row.
+         */
         post: operations["create_media_upload_url_api_v1_media_upload_url_post"];
         delete?: never;
         options?: never;
@@ -736,7 +805,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept Invitation */
+        /**
+         * Accept Invitation
+         * @description Accept an invite code, record consent + answers, and issue a one-time device token.
+         */
         post: operations["accept_invitation_api_v1_participation_invitations_accept_post"];
         delete?: never;
         options?: never;
@@ -753,7 +825,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lookup Invitation */
+        /**
+         * Lookup Invitation
+         * @description Preview study info, consent version and onboarding questions without consuming the code.
+         */
         post: operations["lookup_invitation_api_v1_participation_invitations_lookup_post"];
         delete?: never;
         options?: never;
@@ -821,7 +896,10 @@ export interface paths {
         };
         /** Get Availability */
         get: operations["get_availability_api_v1_participation_me_availability_get"];
-        /** Set Availability */
+        /**
+         * Set Availability
+         * @description Replace the participant's preferred prompt intervals (or mark anytime).
+         */
         put: operations["set_availability_api_v1_participation_me_availability_put"];
         post?: never;
         delete?: never;
@@ -837,7 +915,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get My Consent */
+        /**
+         * Get My Consent
+         * @description Return the consent text accepted by this participant.
+         */
         get: operations["get_my_consent_api_v1_participation_me_consent_get"];
         put?: never;
         post?: never;
@@ -856,7 +937,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Request Erasure */
+        /**
+         * Request Erasure
+         * @description Schedule permanent data erasure with a 7-day grace window.
+         */
         post: operations["request_erasure_api_v1_participation_me_erasure_post"];
         delete?: never;
         options?: never;
@@ -890,7 +974,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Leave Study */
+        /**
+         * Leave Study
+         * @description Withdraw from the study while keeping existing data intact (reversible via /me/return).
+         */
         post: operations["leave_study_api_v1_participation_me_leave_post"];
         delete?: never;
         options?: never;
@@ -905,7 +992,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Planned Prompts */
+        /**
+         * List Planned Prompts
+         * @description Return upcoming planned prompts so the app can schedule local fallback notifications.
+         */
         get: operations["list_planned_prompts_api_v1_participation_me_plan_get"];
         put?: never;
         post?: never;
@@ -922,7 +1012,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Open Prompts */
+        /**
+         * List Open Prompts
+         * @description List prompts currently sent and awaiting an answer today.
+         */
         get: operations["list_open_prompts_api_v1_participation_me_prompts_get"];
         put?: never;
         post?: never;
@@ -941,7 +1034,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Report Prompt Events */
+        /**
+         * Report Prompt Events
+         * @description Record client-side prompt telemetry (notification shown / opened timestamps).
+         */
         post: operations["report_prompt_events_api_v1_participation_me_prompts__prompt_id__events_post"];
         delete?: never;
         options?: never;
@@ -1026,7 +1122,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Accept My Invitation */
+        /**
+         * Accept My Invitation
+         * @description Accept a pool invitation, creating a pseudonymous Participant with a new device token.
+         */
         post: operations["accept_my_invitation_api_v1_pool_invitations__invitation_id__accept_post"];
         delete?: never;
         options?: never;
@@ -1079,7 +1178,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Join Pool */
+        /**
+         * Join Pool
+         * @description Register a new volunteer in the pool and return their one-time credential.
+         */
         post: operations["join_pool_api_v1_pool_members_post"];
         delete?: never;
         options?: never;
@@ -1094,10 +1196,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List My Studies */
+        /**
+         * List My Studies
+         * @description List studies the signed-in researcher belongs to, with today's and overall adherence.
+         */
         get: operations["list_my_studies_api_v1_studies_get"];
         put?: never;
-        /** Create Study */
+        /**
+         * Create Study
+         * @description Create a draft study with the caller as Principal Investigator.
+         */
         post: operations["create_study_api_v1_studies_post"];
         delete?: never;
         options?: never;
@@ -1130,10 +1238,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Activities */
+        /**
+         * List Activities
+         * @description List all activities configured for a study.
+         */
         get: operations["list_activities_api_v1_studies__study_id__activities_get"];
         put?: never;
-        /** Create Activity */
+        /**
+         * Create Activity
+         * @description Add a new activity to a draft or running study (PI / co-investigator only).
+         */
         post: operations["create_activity_api_v1_studies__study_id__activities_post"];
         delete?: never;
         options?: never;
@@ -1150,7 +1264,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Activity From Template */
+        /**
+         * Create Activity From Template
+         * @description Instantiate a study activity from one of the researcher's saved templates.
+         */
         post: operations["create_activity_from_template_api_v1_studies__study_id__activities_from_template_post"];
         delete?: never;
         options?: never;
@@ -1165,15 +1282,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Activity */
+        /**
+         * Get Activity
+         * @description Fetch a single activity within the study.
+         */
         get: operations["get_activity_api_v1_studies__study_id__activities__activity_id__get"];
         put?: never;
         post?: never;
-        /** Delete Activity */
+        /**
+         * Delete Activity
+         * @description Delete an activity from a study.
+         */
         delete: operations["delete_activity_api_v1_studies__study_id__activities__activity_id__delete"];
         options?: never;
         head?: never;
-        /** Update Activity */
+        /**
+         * Update Activity
+         * @description Partially update an activity's settings or schedule window.
+         */
         patch: operations["update_activity_api_v1_studies__study_id__activities__activity_id__patch"];
         trace?: never;
     };
@@ -1186,7 +1312,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Save Activity As Template */
+        /**
+         * Save Activity As Template
+         * @description Snapshot an existing study activity into the researcher's personal template library.
+         */
         post: operations["save_activity_as_template_api_v1_studies__study_id__activities__activity_id__save_as_template_post"];
         delete?: never;
         options?: never;
@@ -1201,7 +1330,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Waiting Entries */
+        /**
+         * List Waiting Entries
+         * @description List participants waiting in the approval queue for a study invite code.
+         */
         get: operations["list_waiting_entries_api_v1_studies__study_id__approvals_get"];
         put?: never;
         post?: never;
@@ -1220,7 +1352,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve Entry */
+        /**
+         * Approve Entry
+         * @description Approve a waiting participant and push-notify their device.
+         */
         post: operations["approve_entry_api_v1_studies__study_id__approvals__participant_id__approve_post"];
         delete?: never;
         options?: never;
@@ -1237,7 +1372,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decline Entry */
+        /**
+         * Decline Entry
+         * @description Decline a waiting participant and notify their device.
+         */
         post: operations["decline_entry_api_v1_studies__study_id__approvals__participant_id__decline_post"];
         delete?: never;
         options?: never;
@@ -1254,7 +1392,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Close Study */
+        /**
+         * Close Study
+         * @description Close a running study so no new prompts or entries are accepted (PI only).
+         */
         post: operations["close_study_api_v1_studies__study_id__close_post"];
         delete?: never;
         options?: never;
@@ -1269,11 +1410,206 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Consent Summary */
+        /**
+         * Read Consent Summary
+         * @description Return the current consent version, text and acceptance counts for the study.
+         */
         get: operations["read_consent_summary_api_v1_studies__study_id__consent_get"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary
+         * @description Return study members, tabs, filtered notes and total count for the portal diary view.
+         */
+        get: operations["get_diary_api_v1_studies__study_id__diary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Devices
+         * @description List paired mobile devices belonging to members of this team study.
+         */
+        get: operations["list_devices_api_v1_studies__study_id__diary_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Device
+         * @description Revoke a paired phone (allowed for the device owner, a PI, or an admin).
+         */
+        delete: operations["revoke_device_api_v1_studies__study_id__diary_devices__device_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Diary Csv
+         * @description Export filtered team diary notes as CSV (one row per note).
+         */
+        get: operations["export_diary_csv_api_v1_studies__study_id__diary_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/export.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Diary Json
+         * @description Export filtered team diary notes as JSON with signed media URLs, marks and names.
+         */
+        get: operations["export_diary_json_api_v1_studies__study_id__diary_export_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/media/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Diary Upload Url
+         * @description Issue a dashboard-signed presigned PUT URL for a diary note attachment.
+         */
+        post: operations["create_diary_upload_url_api_v1_studies__study_id__diary_media_upload_url_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Diary Note
+         * @description Fetch a single diary note with media signed for the researcher dashboard.
+         */
+        get: operations["get_diary_note_api_v1_studies__study_id__diary_notes__note_id__get"];
+        /**
+         * Put Diary Note
+         * @description Create or update a diary note using client-assigned UUID and version concurrency.
+         */
+        put: operations["put_diary_note_api_v1_studies__study_id__diary_notes__note_id__put"];
+        post?: never;
+        /**
+         * Delete Diary Note
+         * @description Soft-delete a diary note.
+         */
+        delete: operations["delete_diary_note_api_v1_studies__study_id__diary_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Pairing
+         * @description Issue a 10-minute single-use QR pairing code for a study member.
+         */
+        post: operations["create_pairing_api_v1_studies__study_id__diary_pairings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/studies/{study_id}/diary/tabs/{tab_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Diary Tab
+         * @description Create or update a diary tab using client-assigned UUID and version concurrency.
+         */
+        put: operations["put_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__put"];
+        post?: never;
+        /**
+         * Delete Diary Tab
+         * @description Soft-delete an empty diary tab.
+         */
+        delete: operations["delete_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1286,7 +1622,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Entries */
+        /**
+         * List Entries
+         * @description Paginated entry list with study filters, tag/type totals and presigned media URLs.
+         */
         get: operations["list_entries_api_v1_studies__study_id__entries_get"];
         put?: never;
         post?: never;
@@ -1303,7 +1642,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Entry Detail */
+        /**
+         * Entry Detail
+         * @description Fetch a single entry with full route points and signed media URLs.
+         */
         get: operations["entry_detail_api_v1_studies__study_id__entries__entry_id__get"];
         put?: never;
         post?: never;
@@ -1322,7 +1664,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retry Entry Media */
+        /**
+         * Retry Entry Media
+         * @description Re-enqueue failed media processing jobs for an entry.
+         */
         post: operations["retry_entry_media_api_v1_studies__study_id__entries__entry_id__media_retry_post"];
         delete?: never;
         options?: never;
@@ -1338,7 +1683,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set Entry Tags */
+        /**
+         * Set Entry Tags
+         * @description Replace the tag set attached to an entry.
+         */
         put: operations["set_entry_tags_api_v1_studies__study_id__entries__entry_id__tags_put"];
         post?: never;
         delete?: never;
@@ -1354,7 +1702,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Events */
+        /**
+         * Events
+         * @description Open the SSE change stream for a study; ``X-Accel-Buffering: no`` disables proxy buffering.
+         */
         get: operations["events_api_v1_studies__study_id__events_get"];
         put?: never;
         post?: never;
@@ -1371,7 +1722,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export Study */
+        /**
+         * Export Study
+         * @description Direct bearer-authenticated zip export endpoint.
+         */
         get: operations["export_study_api_v1_studies__study_id__export_get"];
         put?: never;
         post?: never;
@@ -1388,7 +1742,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Export Columns */
+        /**
+         * List Export Columns
+         * @description Preview which CSV columns will appear for the chosen export flags.
+         */
         get: operations["list_export_columns_api_v1_studies__study_id__export_columns_get"];
         put?: never;
         post?: never;
@@ -1405,7 +1762,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download Export */
+        /**
+         * Download Export
+         * @description Verify the signed export ticket, re-check current study membership, and stream the zip.
+         */
         get: operations["download_export_api_v1_studies__study_id__export_download_get"];
         put?: never;
         post?: never;
@@ -1424,7 +1784,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Ticket */
+        /**
+         * Create Ticket
+         * @description Issue a short-lived signed URL so the browser can start a native file download.
+         */
         post: operations["create_ticket_api_v1_studies__study_id__export_ticket_post"];
         delete?: never;
         options?: never;
@@ -1439,7 +1802,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Exports */
+        /**
+         * List Exports
+         * @description List past exports recorded in the audit log for this study.
+         */
         get: operations["list_exports_api_v1_studies__study_id__exports_get"];
         put?: never;
         post?: never;
@@ -1456,10 +1822,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Study Codes */
+        /**
+         * List Study Codes
+         * @description List every study code along with its entrant counts.
+         */
         get: operations["list_study_codes_api_v1_studies__study_id__invite_codes_get"];
         put?: never;
-        /** Create Study Code */
+        /**
+         * Create Study Code
+         * @description Create a new shareable study code with usage and approval rules.
+         */
         post: operations["create_study_code_api_v1_studies__study_id__invite_codes_post"];
         delete?: never;
         options?: never;
@@ -1480,7 +1852,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update Study Code */
+        /**
+         * Update Study Code
+         * @description Update caps, expiry or active toggle on an existing study code.
+         */
         patch: operations["update_study_code_api_v1_studies__study_id__invite_codes__code_id__patch"];
         trace?: never;
     };
@@ -1493,7 +1868,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Regenerate Study Code */
+        /**
+         * Regenerate Study Code
+         * @description Replace the secret code string while keeping the code record and participant history.
+         */
         post: operations["regenerate_study_code_api_v1_studies__study_id__invite_codes__code_id__regenerate_post"];
         delete?: never;
         options?: never;
@@ -1511,7 +1889,10 @@ export interface paths {
         /** List Members */
         get: operations["list_members_api_v1_studies__study_id__members_get"];
         put?: never;
-        /** Add Member */
+        /**
+         * Add Member
+         * @description Invite an existing researcher account onto the study team (PI only).
+         */
         post: operations["add_member_api_v1_studies__study_id__members_post"];
         delete?: never;
         options?: never;
@@ -1544,7 +1925,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Study Overview */
+        /**
+         * Get Study Overview
+         * @description Return aggregate participant counts, entry counts, adherence and alerts for a study.
+         */
         get: operations["get_study_overview_api_v1_studies__study_id__overview_get"];
         put?: never;
         post?: never;
@@ -1561,10 +1945,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Participants */
+        /**
+         * List Participants
+         * @description List study participants with pre-batched routes, metadata and recent adherence.
+         */
         get: operations["list_participants_api_v1_studies__study_id__participants_get"];
         put?: never;
-        /** Add Participant */
+        /**
+         * Add Participant
+         * @description Pre-register a participant and mint a one-time personal invite code.
+         */
         post: operations["add_participant_api_v1_studies__study_id__participants_post"];
         delete?: never;
         options?: never;
@@ -1579,7 +1969,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Participant */
+        /**
+         * Get Participant
+         * @description Fetch a single participant summary within the study.
+         */
         get: operations["get_participant_api_v1_studies__study_id__participants__participant_id__get"];
         put?: never;
         post?: never;
@@ -1596,7 +1989,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Adherence */
+        /**
+         * Adherence
+         * @description Per-day prompt/response adherence grid for one participant.
+         */
         get: operations["adherence_api_v1_studies__study_id__participants__participant_id__adherence_get"];
         put?: never;
         post?: never;
@@ -1641,7 +2037,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Participant Identity */
+        /**
+         * Read Participant Identity
+         * @description Read a participant's optional name/email (PI or admin only; audited in service).
+         */
         get: operations["read_participant_identity_api_v1_studies__study_id__participants__participant_id__identity_get"];
         put?: never;
         post?: never;
@@ -1660,7 +2059,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Issue Personal Code */
+        /**
+         * Issue Personal Code
+         * @description Re-issue a fresh personal invite code for an unconsented participant.
+         */
         post: operations["issue_personal_code_api_v1_studies__study_id__participants__participant_id__invite_code_post"];
         delete?: never;
         options?: never;
@@ -1677,7 +2079,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove Participant */
+        /**
+         * Remove Participant
+         * @description Remove an active or pending participant from the study.
+         */
         post: operations["remove_participant_api_v1_studies__study_id__participants__participant_id__remove_post"];
         delete?: never;
         options?: never;
@@ -1692,7 +2097,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Study Plan */
+        /**
+         * Get Study Plan
+         * @description Return the scheduler's planned/unplanned prompts and availability for a study date.
+         */
         get: operations["get_study_plan_api_v1_studies__study_id__plan_get"];
         put?: never;
         post?: never;
@@ -1711,7 +2119,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Count Pool Members */
+        /**
+         * Count Pool Members
+         * @description Return only the matching volunteer count so researchers never browse individual profiles.
+         */
         post: operations["count_pool_members_api_v1_studies__study_id__pool_count_post"];
         delete?: never;
         options?: never;
@@ -1743,10 +2154,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Prompt Requests */
+        /**
+         * List Prompt Requests
+         * @description List recent immediate prompt requests and their scheduling outcome for a study.
+         */
         get: operations["list_prompt_requests_api_v1_studies__study_id__prompt_requests_get"];
         put?: never;
-        /** Create Prompt Requests */
+        /**
+         * Create Prompt Requests
+         * @description Queue immediate prompt requests (202 Accepted; scheduled asynchronously by the scheduler).
+         */
         post: operations["create_prompt_requests_api_v1_studies__study_id__prompt_requests_post"];
         delete?: never;
         options?: never;
@@ -1780,7 +2197,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Reorder Questions */
+        /**
+         * Reorder Questions
+         * @description Persist a new display order for all onboarding questions in the study.
+         */
         put: operations["reorder_questions_api_v1_studies__study_id__questions_order_put"];
         post?: never;
         delete?: never;
@@ -1816,7 +2236,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start Study */
+        /**
+         * Start Study
+         * @description Transition a draft study to running (PI only).
+         */
         post: operations["start_study_api_v1_studies__study_id__start_post"];
         delete?: never;
         options?: never;
@@ -1866,10 +2289,161 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Timeline */
+        /**
+         * Timeline
+         * @description Participant lanes combining submitted entries and prompt markers over a time window.
+         */
         get: operations["timeline_api_v1_studies__study_id__timeline_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/diary/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Diary Changes
+         * @description Return all tabs and notes updated after ``since`` (including deleted) plus sync cursor.
+         */
+        get: operations["list_diary_changes_api_v1_team_diary_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/diary/media/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Team Upload Url
+         * @description Issue a phone-gateway presigned PUT URL for a diary note attachment.
+         */
+        post: operations["create_team_upload_url_api_v1_team_diary_media_upload_url_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/diary/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Team Note
+         * @description Create or update a diary note from the paired mobile device.
+         */
+        put: operations["put_team_note_api_v1_team_diary_notes__note_id__put"];
+        post?: never;
+        /**
+         * Delete Team Note
+         * @description Soft-delete a diary note from the paired mobile device.
+         */
+        delete: operations["delete_team_note_api_v1_team_diary_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/diary/tabs/{tab_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Team Tab
+         * @description Create or update a diary tab from the paired mobile device.
+         */
+        put: operations["put_team_tab_api_v1_team_diary_tabs__tab_id__put"];
+        post?: never;
+        /**
+         * Delete Team Tab
+         * @description Soft-delete an empty diary tab from the paired mobile device.
+         */
+        delete: operations["delete_team_tab_api_v1_team_diary_tabs__tab_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description Return device, study, researcher and team roster, creating the default tab if needed.
+         */
+        get: operations["get_me_api_v1_team_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/me/unpair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unpair Me
+         * @description Revoke the caller's paired device token.
+         */
+        post: operations["unpair_me_api_v1_team_me_unpair_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/team/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pair Phone
+         * @description Redeem a single-use QR pairing code for an opaque ``Team`` device token.
+         */
+        post: operations["pair_phone_api_v1_team_pair_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1904,7 +2478,10 @@ export interface components {
             /** Version */
             version: string;
         };
-        /** AccountConfirmRequest */
+        /**
+         * AccountConfirmRequest
+         * @description Payload for confirming a newly created recovery account.
+         */
         AccountConfirmRequest: {
             /** Device Tokens */
             device_tokens?: string[];
@@ -1960,7 +2537,10 @@ export interface components {
             /** Mail Sent */
             mail_sent: boolean;
         };
-        /** AccountLinkRequest */
+        /**
+         * AccountLinkRequest
+         * @description Device tokens and optional pool credential to attach to an account.
+         */
         AccountLinkRequest: {
             /** Device Tokens */
             device_tokens?: string[];
@@ -2001,7 +2581,10 @@ export interface components {
             name?: string | null;
             role?: components["schemas"]["UserRole"] | null;
         };
-        /** ActivityCreate */
+        /**
+         * ActivityCreate
+         * @description Payload for adding an activity and its daily prompt window to a study.
+         */
         ActivityCreate: {
             /**
              * Allow Free Entries
@@ -2062,7 +2645,10 @@ export interface components {
             /** Start Label */
             start_label?: string | null;
         };
-        /** ActivityOut */
+        /**
+         * ActivityOut
+         * @description Serialized study activity returned to the researcher dashboard.
+         */
         ActivityOut: {
             /** Allow Free Entries */
             allow_free_entries: boolean;
@@ -2106,7 +2692,10 @@ export interface components {
              */
             window_start: string;
         };
-        /** ActivityTemplateOut */
+        /**
+         * ActivityTemplateOut
+         * @description Summary fields shown in the researcher's template picker.
+         */
         ActivityTemplateOut: {
             /** Capture Location */
             capture_location: boolean;
@@ -2133,7 +2722,10 @@ export interface components {
             /** Track Route */
             track_route: boolean;
         };
-        /** ActivityUpdate */
+        /**
+         * ActivityUpdate
+         * @description Partial update payload; cross-field invariants are re-checked in services/activities.
+         */
         ActivityUpdate: {
             /** Allow Free Entries */
             allow_free_entries?: boolean | null;
@@ -2161,7 +2753,10 @@ export interface components {
             /** Window Start */
             window_start?: string | null;
         };
-        /** AdherenceCell */
+        /**
+         * AdherenceCell
+         * @description One scheduled slot cell in a participant's daily adherence matrix.
+         */
         AdherenceCell: {
             /** Occurrence */
             occurrence: number;
@@ -2220,7 +2815,10 @@ export interface components {
             shown_at: string | null;
             status: components["schemas"]["PromptStatus"];
         };
-        /** AdherenceResponse */
+        /**
+         * AdherenceResponse
+         * @description Complete adherence matrix and overall percentage summary for a participant.
+         */
         AdherenceResponse: {
             /** Days */
             days: components["schemas"]["AdherenceDay"][];
@@ -2295,7 +2893,10 @@ export interface components {
             /** Total Sent */
             total_sent: number;
         };
-        /** AdminPoolOverviewOut */
+        /**
+         * AdminPoolOverviewOut
+         * @description Aggregate pool recruitment statistics; never exposes individual volunteers.
+         */
         AdminPoolOverviewOut: {
             /** Concelhos */
             concelhos: components["schemas"]["AdminPoolConcelhoOut"][];
@@ -2315,7 +2916,10 @@ export interface components {
             /** Top Concelhos */
             top_concelhos: number | null;
         };
-        /** AdminStudyOut */
+        /**
+         * AdminStudyOut
+         * @description Cross-study overview row for administrators (no participant entries exposed).
+         */
         AdminStudyOut: {
             /** Active Participants */
             active_participants: number;
@@ -2369,7 +2973,10 @@ export interface components {
              */
             participant_id: string;
         };
-        /** ApprovalStatusOut */
+        /**
+         * ApprovalStatusOut
+         * @description Polling response for participants waiting on researcher approval.
+         */
         ApprovalStatusOut: {
             /** Alias */
             alias: string | null;
@@ -2419,7 +3026,10 @@ export interface components {
             /** Target Name */
             target_name?: string | null;
         };
-        /** AuditLogPage */
+        /**
+         * AuditLogPage
+         * @description Cursor-paginated slice of the audit log.
+         */
         AuditLogPage: {
             /** Items */
             items: components["schemas"]["AuditEventOut"][];
@@ -2430,7 +3040,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** AvailabilityIntervalIn */
+        /**
+         * AvailabilityIntervalIn
+         * @description A single recurring time window on one or more ISO weekdays.
+         */
         AvailabilityIntervalIn: {
             /**
              * End Time
@@ -2467,14 +3080,20 @@ export interface components {
             /** Intervals */
             intervals: components["schemas"]["AvailabilityIntervalOut"][];
         };
-        /** AvailabilitySummaryOut */
+        /**
+         * AvailabilitySummaryOut
+         * @description Read-only summary of a participant's declared availability windows.
+         */
         AvailabilitySummaryOut: {
             /** Any Time */
             any_time: boolean;
             /** Intervals */
             intervals: components["schemas"]["AvailabilityIntervalOut"][];
         };
-        /** AvailabilityUpdate */
+        /**
+         * AvailabilityUpdate
+         * @description Participant availability preference: either 'any time' or explicit intervals.
+         */
         AvailabilityUpdate: {
             /**
              * Any Time
@@ -2509,7 +3128,399 @@ export interface components {
             /** Study Title */
             study_title: string | null;
         };
-        /** EmailCodeRequest */
+        /**
+         * DiaryChangesOut
+         * @description Incremental sync delta containing all tabs and notes updated after ``since``.
+         */
+        DiaryChangesOut: {
+            /**
+             * Cursor
+             * Format: date-time
+             */
+            cursor: string;
+            /** Notes */
+            notes: components["schemas"]["DiaryNoteOut"][];
+            /** Tabs */
+            tabs: components["schemas"]["DiaryTabOut"][];
+        };
+        /**
+         * DiaryExportNoteOut
+         * @description Exported note including resolved tab name.
+         */
+        DiaryExportNoteOut: {
+            /** Accuracy M */
+            accuracy_m: number | null;
+            /** Author Name */
+            author_name: string | null;
+            /** Author User Id */
+            author_user_id: string | null;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "conversation";
+            /** Latitude */
+            latitude: number | null;
+            /** Longitude */
+            longitude: number | null;
+            /** Marks */
+            marks: components["schemas"]["DiaryMark"][];
+            /** Media */
+            media?: components["schemas"]["DiaryMediaOut"][];
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /**
+             * Tab Id
+             * Format: uuid
+             */
+            tab_id: string;
+            /** Tab Name */
+            tab_name?: string | null;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By Name */
+            updated_by_name: string | null;
+            /** Updated By User Id */
+            updated_by_user_id: string | null;
+            /** Version */
+            version: number;
+            /** Weather */
+            weather: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DiaryExportOut
+         * @description Structured JSON export of filtered team diary notes.
+         */
+        DiaryExportOut: {
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+            /** Notes */
+            notes: components["schemas"]["DiaryExportNoteOut"][];
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /** Study Title */
+            study_title: string;
+            /** Total */
+            total: number;
+        };
+        /**
+         * DiaryMark
+         * @description Timestamped line recorded during conversation mode.
+         */
+        DiaryMark: {
+            /** Media Id */
+            media_id?: string | null;
+            /** Offset Ms */
+            offset_ms: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * DiaryMediaOut
+         * @description Ordered media attachment metadata with optional presigned read/thumbnail URLs.
+         */
+        DiaryMediaOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Mime Type */
+            mime_type: string;
+            /** Position */
+            position: number;
+            /** Size Bytes */
+            size_bytes: number;
+            status: components["schemas"]["MediaStatus"];
+            /** Thumbnail Url */
+            thumbnail_url?: string | null;
+            /** Url */
+            url?: string | null;
+            /** Url Expires At */
+            url_expires_at?: string | null;
+        };
+        /**
+         * DiaryMemberOut
+         * @description Researcher member entry shown in member filters and device context.
+         */
+        DiaryMemberOut: {
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * DiaryNoteOut
+         * @description Full team diary note returned by portal reads, exports and phone sync.
+         */
+        DiaryNoteOut: {
+            /** Accuracy M */
+            accuracy_m: number | null;
+            /** Author Name */
+            author_name: string | null;
+            /** Author User Id */
+            author_user_id: string | null;
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "note" | "conversation";
+            /** Latitude */
+            latitude: number | null;
+            /** Longitude */
+            longitude: number | null;
+            /** Marks */
+            marks: components["schemas"]["DiaryMark"][];
+            /** Media */
+            media?: components["schemas"]["DiaryMediaOut"][];
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /**
+             * Tab Id
+             * Format: uuid
+             */
+            tab_id: string;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By Name */
+            updated_by_name: string | null;
+            /** Updated By User Id */
+            updated_by_user_id: string | null;
+            /** Version */
+            version: number;
+            /** Weather */
+            weather: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DiaryNoteWrite
+         * @description Upsert payload for creating or updating a team diary note.
+         */
+        DiaryNoteWrite: {
+            /** Accuracy M */
+            accuracy_m?: number | null;
+            /** Base Version */
+            base_version?: number | null;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /**
+             * Kind
+             * @default note
+             * @enum {string}
+             */
+            kind: "note" | "conversation";
+            /** Latitude */
+            latitude?: number | null;
+            /** Longitude */
+            longitude?: number | null;
+            /** Marks */
+            marks?: components["schemas"]["DiaryMark"][];
+            /** Media Ids */
+            media_ids?: string[];
+            /**
+             * Tab Id
+             * Format: uuid
+             */
+            tab_id: string;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Weather */
+            weather?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DiaryOut
+         * @description Portal diary listing with study members, tabs, filtered notes and total count.
+         */
+        DiaryOut: {
+            /** Members */
+            members: components["schemas"]["DiaryMemberOut"][];
+            /** Notes */
+            notes: components["schemas"]["DiaryNoteOut"][];
+            /** Tabs */
+            tabs: components["schemas"]["DiaryTabOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * DiaryTabOut
+         * @description Full diary tab returned by portal reads and phone sync.
+         */
+        DiaryTabOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Owner Name */
+            owner_name: string | null;
+            /** Owner User Id */
+            owner_user_id: string | null;
+            /** Position */
+            position: number;
+            /**
+             * Study Id
+             * Format: uuid
+             */
+            study_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * DiaryTabWrite
+         * @description Upsert payload for creating or updating a diary tab.
+         */
+        DiaryTabWrite: {
+            /** Base Version */
+            base_version?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Position
+             * @default 0
+             */
+            position: number;
+        };
+        /**
+         * DiaryUploadRequest
+         * @description Request for a presigned PUT URL to upload an image, audio or video for a diary note.
+         */
+        DiaryUploadRequest: {
+            /** Mime Type */
+            mime_type: string;
+            /**
+             * Note Id
+             * Format: uuid
+             */
+            note_id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /**
+         * DiaryUploadResponse
+         * @description Presigned upload details returned before sending media bytes to object storage.
+         */
+        DiaryUploadResponse: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            };
+            /**
+             * Media Object Id
+             * Format: uuid
+             */
+            media_object_id: string;
+            /**
+             * Method
+             * @default PUT
+             */
+            method: string;
+            /** Upload Url */
+            upload_url: string;
+        };
+        /**
+         * EmailCodeRequest
+         * @description Request a 6-digit verification code sent to an email address.
+         */
         EmailCodeRequest: {
             /** Email */
             email: string;
@@ -2530,7 +3541,10 @@ export interface components {
             /** Pool Credential */
             pool_credential?: string | null;
         };
-        /** EntryListResponse */
+        /**
+         * EntryListResponse
+         * @description Cursor-paginated entry list together with faceted filter counts.
+         */
         EntryListResponse: {
             /**
              * Free Total
@@ -2562,7 +3576,10 @@ export interface components {
                 [key: string]: number;
             };
         };
-        /** EntryOut */
+        /**
+         * EntryOut
+         * @description Full entry card including prompt timing, context, tags and signed media URLs.
+         */
         EntryOut: {
             /** Activity Id */
             activity_id: string | null;
@@ -2636,7 +3653,10 @@ export interface components {
             value: number | null;
             weather?: components["schemas"]["Weather"] | null;
         };
-        /** EntrySubmitRequest */
+        /**
+         * EntrySubmitRequest
+         * @description Client-generated entry payload; ``id`` and ``content_sha256`` make retries idempotent.
+         */
         EntrySubmitRequest: {
             /**
              * Activity Id
@@ -2685,7 +3705,10 @@ export interface components {
             value?: number | null;
             weather?: components["schemas"]["Weather"] | null;
         };
-        /** EntrySubmitResponse */
+        /**
+         * EntrySubmitResponse
+         * @description Acknowledgement returned to the app, flagging whether the entry was a resend.
+         */
         EntrySubmitResponse: {
             /** Duplicate */
             duplicate: boolean;
@@ -2725,7 +3748,10 @@ export interface components {
             /** Totp Code */
             totp_code?: string | null;
         };
-        /** ErasureListOut */
+        /**
+         * ErasureListOut
+         * @description Combined view of pending scheduled erasures and completed erasure records.
+         */
         ErasureListOut: {
             /** Completed */
             completed: components["schemas"]["CompletedErasureOut"][];
@@ -2734,12 +3760,18 @@ export interface components {
             /** Scheduled */
             scheduled: components["schemas"]["ScheduledErasureOut"][];
         };
-        /** ErasureRequest */
+        /**
+         * ErasureRequest
+         * @description Explicit confirmation string required to schedule self-erasure.
+         */
         ErasureRequest: {
             /** Confirmation */
             confirmation: string;
         };
-        /** ErasureRequestCountsOut */
+        /**
+         * ErasureRequestCountsOut
+         * @description Impact numbers shown to the admin before confirming an irreversible wipe.
+         */
         ErasureRequestCountsOut: {
             /** Entries */
             entries: number;
@@ -2756,7 +3788,10 @@ export interface components {
             /** Study Participants */
             study_participants: number;
         };
-        /** ErasureRequestCreate */
+        /**
+         * ErasureRequestCreate
+         * @description Payload from the research team when logging an external erasure request.
+         */
         ErasureRequestCreate: {
             /**
              * Received At
@@ -2764,7 +3799,10 @@ export interface components {
              */
             received_at: string;
         };
-        /** ErasureRequestSummaryOut */
+        /**
+         * ErasureRequestSummaryOut
+         * @description Compact view of a request kept in the study list even after erasure.
+         */
         ErasureRequestSummaryOut: {
             /**
              * Created At
@@ -2812,7 +3850,10 @@ export interface components {
              */
             participant_id: string;
         };
-        /** ExistingParticipationOut */
+        /**
+         * ExistingParticipationOut
+         * @description Prior participation state on the same device so the app can offer return or erasure.
+         */
         ExistingParticipationOut: {
             /** Alias */
             alias: string | null;
@@ -2832,12 +3873,18 @@ export interface components {
             left_at: string | null;
             status: components["schemas"]["ParticipantStatus"];
         };
-        /** ExportColumnsResponse */
+        /**
+         * ExportColumnsResponse
+         * @description Ordered list of CSV headers that will be generated for the chosen export options.
+         */
         ExportColumnsResponse: {
             /** Columns */
             columns?: string[];
         };
-        /** ExportHistoryItem */
+        /**
+         * ExportHistoryItem
+         * @description One past export reconstructed from the study's audit log.
+         */
         ExportHistoryItem: {
             /** Entry Count */
             entry_count?: number | null;
@@ -2882,12 +3929,18 @@ export interface components {
             /** Who */
             who: string;
         };
-        /** ExportHistoryResponse */
+        /**
+         * ExportHistoryResponse
+         * @description Recent export audit entries for the study.
+         */
         ExportHistoryResponse: {
             /** Items */
             items?: components["schemas"]["ExportHistoryItem"][];
         };
-        /** ExportTicketRequest */
+        /**
+         * ExportTicketRequest
+         * @description Parameters baked into a short-lived download ticket for the streaming endpoint.
+         */
         ExportTicketRequest: {
             /** Activity Id */
             activity_id?: string | null;
@@ -2951,7 +4004,10 @@ export interface components {
             /** Url */
             url: string;
         };
-        /** FieldNoteCreate */
+        /**
+         * FieldNoteCreate
+         * @description Client-assigned UUID and payload for creating a researcher field note.
+         */
         FieldNoteCreate: {
             /**
              * Body
@@ -2977,14 +4033,20 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** FieldNoteListResponse */
+        /**
+         * FieldNoteListResponse
+         * @description Paginated list of field notes owned by the current researcher.
+         */
         FieldNoteListResponse: {
             /** Items */
             items: components["schemas"]["FieldNoteOut"][];
             /** Total */
             total: number;
         };
-        /** FieldNoteMediaOut */
+        /**
+         * FieldNoteMediaOut
+         * @description Media attachment metadata with optional presigned download/thumbnail URLs.
+         */
         FieldNoteMediaOut: {
             /**
              * Id
@@ -3003,7 +4065,10 @@ export interface components {
             /** Url Expires At */
             url_expires_at?: string | null;
         };
-        /** FieldNoteOut */
+        /**
+         * FieldNoteOut
+         * @description Full field note returned to the researcher app/portal.
+         */
         FieldNoteOut: {
             /** Body */
             body: string;
@@ -3041,7 +4106,10 @@ export interface components {
              */
             updated_at: string;
         };
-        /** FieldNoteUpdate */
+        /**
+         * FieldNoteUpdate
+         * @description Partial update for a field note; omitted fields remain untouched.
+         */
         FieldNoteUpdate: {
             /** Body */
             body?: string | null;
@@ -3058,7 +4126,10 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** FieldNoteUploadRequest */
+        /**
+         * FieldNoteUploadRequest
+         * @description Request for a presigned PUT URL to upload an attachment for a note.
+         */
         FieldNoteUploadRequest: {
             /** Mime Type */
             mime_type: string;
@@ -3072,7 +4143,10 @@ export interface components {
             /** Size Bytes */
             size_bytes: number;
         };
-        /** FieldNoteUploadResponse */
+        /**
+         * FieldNoteUploadResponse
+         * @description Presigned upload details returned to the client before sending bytes to S3.
+         */
         FieldNoteUploadResponse: {
             /**
              * Expires At
@@ -3140,7 +4214,10 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
-        /** InvitationAcceptRequest */
+        /**
+         * InvitationAcceptRequest
+         * @description Payload submitted when the participant accepts consent and joins a study.
+         */
         InvitationAcceptRequest: {
             /** Android Id */
             android_id?: string | null;
@@ -3153,7 +4230,10 @@ export interface components {
             /** @default pt */
             locale: components["schemas"]["Locale"];
         };
-        /** InvitationAcceptResponse */
+        /**
+         * InvitationAcceptResponse
+         * @description Join outcome plus the freshly minted device token when access is granted.
+         */
         InvitationAcceptResponse: {
             /** Device Token */
             device_token: string | null;
@@ -3169,14 +4249,20 @@ export interface components {
              */
             token_type: string;
         };
-        /** InvitationLookupRequest */
+        /**
+         * InvitationLookupRequest
+         * @description Code lookup payload before accepting an invitation; android_id detects re-joins.
+         */
         InvitationLookupRequest: {
             /** Android Id */
             android_id?: string | null;
             /** Code */
             code: string;
         };
-        /** InvitationLookupResponse */
+        /**
+         * InvitationLookupResponse
+         * @description Everything the app needs to render the join flow for a given invite code.
+         */
         InvitationLookupResponse: {
             code_kind: components["schemas"]["InviteCodeKind"];
             /** Consent Version */
@@ -3200,7 +4286,10 @@ export interface components {
          * @enum {string}
          */
         Locale: "pt" | "en";
-        /** LoginRequest */
+        /**
+         * LoginRequest
+         * @description Email/password sign-in payload, plus optional 6-digit TOTP code on step two.
+         */
         LoginRequest: {
             /** Email */
             email: string;
@@ -3245,7 +4334,10 @@ export interface components {
          * @enum {string}
          */
         MediaStatus: "pending" | "uploaded" | "processed" | "failed";
-        /** MediaUploadRequest */
+        /**
+         * MediaUploadRequest
+         * @description Metadata sent by the phone to obtain a presigned S3 PUT URL before uploading.
+         */
         MediaUploadRequest: {
             /**
              * Entry Id
@@ -3288,7 +4380,10 @@ export interface components {
          * @enum {string}
          */
         Occupation: "student" | "employee" | "self_employed" | "unemployed" | "retired" | "other";
-        /** OpenPromptOut */
+        /**
+         * OpenPromptOut
+         * @description A prompt currently open or upcoming for the participant to answer.
+         */
         OpenPromptOut: {
             /**
              * Activity Id
@@ -3340,7 +4435,10 @@ export interface components {
             /** Prompts */
             prompts: components["schemas"]["OpenPromptOut"][];
         };
-        /** OverviewActivityEntries */
+        /**
+         * OverviewActivityEntries
+         * @description Entry volume per activity, split by free and late submissions.
+         */
         OverviewActivityEntries: {
             /**
              * Activity Id
@@ -3365,7 +4463,10 @@ export interface components {
              */
             total: number;
         };
-        /** OverviewAdherence */
+        /**
+         * OverviewAdherence
+         * @description Prompt funnel counts and response percentage for a window.
+         */
         OverviewAdherence: {
             /**
              * Answered
@@ -3403,7 +4504,10 @@ export interface components {
              */
             shown: number;
         };
-        /** OverviewAlert */
+        /**
+         * OverviewAlert
+         * @description Actionable warning card surfaced on the overview (e.g. silent participants, failing media).
+         */
         OverviewAlert: {
             /** Activity Title */
             activity_title?: string | null;
@@ -3431,7 +4535,10 @@ export interface components {
             /** Waiting Count */
             waiting_count?: number | null;
         };
-        /** OverviewDay */
+        /**
+         * OverviewDay
+         * @description Per-day breakdown used by the overview adherence chart.
+         */
         OverviewDay: {
             /**
              * Answered
@@ -3469,7 +4576,10 @@ export interface components {
              */
             unplanned: number;
         };
-        /** OverviewEntry */
+        /**
+         * OverviewEntry
+         * @description Minimal entry preview shown in the overview's recent activity feed.
+         */
         OverviewEntry: {
             /** Activity Id */
             activity_id: string | null;
@@ -3501,7 +4611,10 @@ export interface components {
              */
             recorded_at: string;
         };
-        /** OverviewEntryCounts */
+        /**
+         * OverviewEntryCounts
+         * @description Summary counters for submitted entries overall and on the current study day.
+         */
         OverviewEntryCounts: {
             /**
              * Today
@@ -3524,7 +4637,10 @@ export interface components {
              */
             total: number;
         };
-        /** OverviewParticipantCounts */
+        /**
+         * OverviewParticipantCounts
+         * @description Participant totals broken down by lifecycle status.
+         */
         OverviewParticipantCounts: {
             /**
              * Active
@@ -3557,7 +4673,25 @@ export interface components {
              */
             withdrawn: number;
         };
-        /** ParticipantAddedOut */
+        /**
+         * PairingOut
+         * @description One-time QR pairing code issued in the researcher portal.
+         */
+        PairingOut: {
+            /** Code */
+            code: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Qr Payload */
+            qr_payload: string;
+        };
+        /**
+         * ParticipantAddedOut
+         * @description Creation response carrying the plaintext personal invite code before hashing.
+         */
         ParticipantAddedOut: {
             /** Adherence Recent */
             adherence_recent?: components["schemas"]["RecentAdherenceDay"][];
@@ -3587,7 +4721,10 @@ export interface components {
             locale?: components["schemas"]["Locale"] | null;
             status: components["schemas"]["ParticipantStatus"];
         };
-        /** ParticipantCreate */
+        /**
+         * ParticipantCreate
+         * @description Optional alias and contact details when inviting a participant individually.
+         */
         ParticipantCreate: {
             /** Alias */
             alias?: string | null;
@@ -3596,14 +4733,20 @@ export interface components {
             /** Name */
             name?: string | null;
         };
-        /** ParticipantIdentityOut */
+        /**
+         * ParticipantIdentityOut
+         * @description Contact fields kept in the separate identity table.
+         */
         ParticipantIdentityOut: {
             /** Email */
             email: string | null;
             /** Name */
             name: string | null;
         };
-        /** ParticipantMeOut */
+        /**
+         * ParticipantMeOut
+         * @description Current participant state synced to the mobile app.
+         */
         ParticipantMeOut: {
             /** Alias */
             alias: string | null;
@@ -3631,7 +4774,10 @@ export interface components {
             status_before_erasure: components["schemas"]["ParticipantStatus"] | null;
             study: components["schemas"]["StudySummaryOut"];
         };
-        /** ParticipantOut */
+        /**
+         * ParticipantOut
+         * @description Pseudonymous participant row shown in the study roster.
+         */
         ParticipantOut: {
             /** Adherence Recent */
             adherence_recent?: components["schemas"]["RecentAdherenceDay"][];
@@ -3689,7 +4835,10 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** PendingErasureRequestOut */
+        /**
+         * PendingErasureRequestOut
+         * @description Admin queue item combining the request with study context and current counts.
+         */
         PendingErasureRequestOut: {
             /** Alias */
             alias: string | null;
@@ -3738,7 +4887,10 @@ export interface components {
             /** Study Title */
             study_title: string;
         };
-        /** PersonalInviteCodeOut */
+        /**
+         * PersonalInviteCodeOut
+         * @description Single-use personal code returned once at creation time.
+         */
         PersonalInviteCodeOut: {
             /** Code */
             code: string;
@@ -3748,7 +4900,10 @@ export interface components {
              */
             expires_at: string;
         };
-        /** PlanAvailabilityInterval */
+        /**
+         * PlanAvailabilityInterval
+         * @description Local time window when a participant can receive prompts on that weekday.
+         */
         PlanAvailabilityInterval: {
             /**
              * End Time
@@ -3761,7 +4916,10 @@ export interface components {
              */
             start_time: string;
         };
-        /** PlanParticipant */
+        /**
+         * PlanParticipant
+         * @description Participant row and availability displayed alongside the day's planned prompts.
+         */
         PlanParticipant: {
             /** Active */
             active: boolean;
@@ -3777,7 +4935,10 @@ export interface components {
              */
             participant_id: string;
         };
-        /** PlanPrompt */
+        /**
+         * PlanPrompt
+         * @description Single scheduled (or unplanned) prompt occurrence shown in the plan grid.
+         */
         PlanPrompt: {
             /**
              * Activity Id
@@ -3807,7 +4968,10 @@ export interface components {
             status: components["schemas"]["PromptStatus"];
             unplanned_reason: components["schemas"]["UnplannedReason"] | null;
         };
-        /** PlanRunOut */
+        /**
+         * PlanRunOut
+         * @description Solver telemetry from the scheduler run that produced this day's plan.
+         */
         PlanRunOut: {
             /**
              * Created At
@@ -3863,7 +5027,10 @@ export interface components {
             occupation?: components["schemas"]["Occupation"] | null;
             usual_transport?: components["schemas"]["TransportMode"] | null;
         };
-        /** PoolInvitationAcceptOut */
+        /**
+         * PoolInvitationAcceptOut
+         * @description Response with the new study device token once the pool invite is accepted.
+         */
         PoolInvitationAcceptOut: {
             /** Device Token */
             device_token: string;
@@ -3879,7 +5046,10 @@ export interface components {
              */
             token_type: string;
         };
-        /** PoolInvitationAcceptRequest */
+        /**
+         * PoolInvitationAcceptRequest
+         * @description Consent and onboarding answers sent when a pool member accepts an invitation.
+         */
         PoolInvitationAcceptRequest: {
             /** Android Id */
             android_id?: string | null;
@@ -3890,7 +5060,10 @@ export interface components {
             /** @default pt */
             locale: components["schemas"]["Locale"];
         };
-        /** PoolInvitationOut */
+        /**
+         * PoolInvitationOut
+         * @description Invitation card shown to a pool member inside the app.
+         */
         PoolInvitationOut: {
             /** Concelho */
             concelho: string;
@@ -3923,7 +5096,10 @@ export interface components {
          * @enum {string}
          */
         PoolInvitationStatus: "sent" | "accepted" | "declined" | "expired";
-        /** PoolJoinOut */
+        /**
+         * PoolJoinOut
+         * @description Initial join response carrying the secret pool credential once.
+         */
         PoolJoinOut: {
             /** Account Linked */
             account_linked: boolean;
@@ -3970,7 +5146,10 @@ export interface components {
             push_token?: string | null;
             usual_transport?: components["schemas"]["TransportMode"] | null;
         };
-        /** PoolJoinedParticipantOut */
+        /**
+         * PoolJoinedParticipantOut
+         * @description Participant record created after accepting a pool invitation.
+         */
         PoolJoinedParticipantOut: {
             /** Alias */
             alias: string | null;
@@ -3984,7 +5163,10 @@ export interface components {
             status: components["schemas"]["ParticipantStatus"];
             study: components["schemas"]["StudySummaryOut"];
         };
-        /** PoolMemberOut */
+        /**
+         * PoolMemberOut
+         * @description Volunteer profile returned to the pool owner themselves.
+         */
         PoolMemberOut: {
             /** Account Linked */
             account_linked: boolean;
@@ -4032,7 +5214,10 @@ export interface components {
             credential: string;
             member: components["schemas"]["PoolMemberOut"];
         };
-        /** PoolSendOut */
+        /**
+         * PoolSendOut
+         * @description Result of broadcasting study invitations to matching pool members.
+         */
         PoolSendOut: {
             /**
              * Expires At
@@ -4055,7 +5240,10 @@ export interface components {
             /** Shown At */
             shown_at?: string | null;
         };
-        /** PromptRequestCreate */
+        /**
+         * PromptRequestCreate
+         * @description Batch request to queue an immediate prompt for selected active participants.
+         */
         PromptRequestCreate: {
             /**
              * Activity Id
@@ -4065,7 +5253,10 @@ export interface components {
             /** Participant Ids */
             participant_ids: string[];
         };
-        /** PromptRequestOut */
+        /**
+         * PromptRequestOut
+         * @description Status and resulting prompt details of an immediate prompt request.
+         */
         PromptRequestOut: {
             /**
              * Activity Id
@@ -4117,7 +5308,10 @@ export interface components {
          * @enum {string}
          */
         PromptStatus: "planned" | "unplanned" | "sent" | "answered" | "expired";
-        /** PushTokenUpdate */
+        /**
+         * PushTokenUpdate
+         * @description Push token registration body; null clears the token on sign-out.
+         */
         PushTokenUpdate: {
             /** Push Token */
             push_token?: string | null;
@@ -4127,7 +5321,10 @@ export interface components {
          * @enum {string}
          */
         QuestionKind: "single_choice" | "multiple_choice" | "yes_no" | "short_text";
-        /** RecentAdherenceDay */
+        /**
+         * RecentAdherenceDay
+         * @description One day's answered/sent totals for the mini adherence sparkline.
+         */
         RecentAdherenceDay: {
             /** Answered */
             answered: number;
@@ -4156,7 +5353,10 @@ export interface components {
              */
             token_type: string;
         };
-        /** RecoverySignInRequest */
+        /**
+         * RecoverySignInRequest
+         * @description Recovery-code sign-in payload, optionally linking current device tokens.
+         */
         RecoverySignInRequest: {
             /** Code */
             code: string;
@@ -4165,7 +5365,25 @@ export interface components {
             /** Pool Credential */
             pool_credential?: string | null;
         };
-        /** RoutePoint */
+        /** ResearcherQuestionOut */
+        ResearcherQuestionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["QuestionKind"];
+            /** Options */
+            options: string[];
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * RoutePoint
+         * @description One GPS sample along a participant's recorded route.
+         */
         RoutePoint: {
             /** Acc */
             acc: number | null;
@@ -4208,7 +5426,10 @@ export interface components {
             /** Study Title */
             study_title: string | null;
         };
-        /** SignInOut */
+        /**
+         * SignInOut
+         * @description Session token and freshly rotated device/pool credentials after sign-in.
+         */
         SignInOut: {
             /** Account Token */
             account_token: string;
@@ -4226,7 +5447,10 @@ export interface components {
              */
             token_type: string;
         };
-        /** StudyAdherenceOut */
+        /**
+         * StudyAdherenceOut
+         * @description Simple answered/sent ratio for study list cards.
+         */
         StudyAdherenceOut: {
             /**
              * Answered
@@ -4244,7 +5468,10 @@ export interface components {
              */
             percentage: number;
         };
-        /** StudyAnswerIn */
+        /**
+         * StudyAnswerIn
+         * @description Answer to one onboarding study question.
+         */
         StudyAnswerIn: {
             /** Answer */
             answer: string | string[];
@@ -4254,7 +5481,10 @@ export interface components {
              */
             question_id: string;
         };
-        /** StudyCardOut */
+        /**
+         * StudyCardOut
+         * @description Study metadata shown on the consent/join screen.
+         */
         StudyCardOut: {
             /** Captures Location */
             captures_location: boolean;
@@ -4285,7 +5515,10 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** StudyCodeCreate */
+        /**
+         * StudyCodeCreate
+         * @description Configuration for a new study-wide invite code (poster/QR/link).
+         */
         StudyCodeCreate: {
             /**
              * End Date
@@ -4309,7 +5542,10 @@ export interface components {
              */
             requires_approval: boolean;
         };
-        /** StudyCodeOut */
+        /**
+         * StudyCodeOut
+         * @description Study invite code with derived lifecycle state and approval counters.
+         */
         StudyCodeOut: {
             /** Active */
             active: boolean;
@@ -4383,7 +5619,10 @@ export interface components {
             /** Version */
             version: string;
         };
-        /** StudyCreate */
+        /**
+         * StudyCreate
+         * @description Initial study configuration when a researcher creates a study.
+         */
         StudyCreate: {
             /** Collaborators */
             collaborators?: string[];
@@ -4393,19 +5632,26 @@ export interface components {
             description?: string | null;
             /** Ends On */
             ends_on?: string | null;
+            /** @default participants */
+            kind: components["schemas"]["StudyKind"];
             /** Max Prompts Per Day */
-            max_prompts_per_day: number;
+            max_prompts_per_day?: number | null;
             /** Max Prompts Per Slot */
-            max_prompts_per_slot: number;
-            schedule_style: components["schemas"]["ScheduleStyle"];
+            max_prompts_per_slot?: number | null;
+            schedule_style?: components["schemas"]["ScheduleStyle"] | null;
             /** Starts On */
             starts_on?: string | null;
             /** Timezone */
-            timezone: string;
+            timezone?: string | null;
             /** Title */
             title: string;
             today_free_entry_display?: components["schemas"]["TodayFreeEntryDisplay"] | null;
         };
+        /**
+         * StudyKind
+         * @enum {string}
+         */
+        StudyKind: "participants" | "team";
         /**
          * StudyListItemOut
          * @description A study on the dashboard list, with the counts the cards show.
@@ -4426,6 +5672,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            kind: components["schemas"]["StudyKind"];
             /** Max Prompts Per Day */
             max_prompts_per_day: number;
             /** Max Prompts Per Slot */
@@ -4443,13 +5690,19 @@ export interface components {
             title: string;
             today_free_entry_display: components["schemas"]["TodayFreeEntryDisplay"];
         };
-        /** StudyMemberCreate */
+        /**
+         * StudyMemberCreate
+         * @description Invite an existing researcher account to the study team.
+         */
         StudyMemberCreate: {
             /** Email */
             email: string;
             role: components["schemas"]["StudyRole"];
         };
-        /** StudyMemberOut */
+        /**
+         * StudyMemberOut
+         * @description Researcher team member row.
+         */
         StudyMemberOut: {
             /** Email */
             email: string;
@@ -4466,7 +5719,10 @@ export interface components {
         StudyMemberUpdate: {
             role: components["schemas"]["StudyRole"];
         };
-        /** StudyOut */
+        /**
+         * StudyOut
+         * @description Full study configuration returned by detail and mutation endpoints.
+         */
         StudyOut: {
             /** Consent Text */
             consent_text?: string | null;
@@ -4479,6 +5735,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            kind: components["schemas"]["StudyKind"];
             /** Max Prompts Per Day */
             max_prompts_per_day: number;
             /** Max Prompts Per Slot */
@@ -4493,7 +5750,10 @@ export interface components {
             title: string;
             today_free_entry_display: components["schemas"]["TodayFreeEntryDisplay"];
         };
-        /** StudyOverviewOut */
+        /**
+         * StudyOverviewOut
+         * @description Top-level payload for the study overview dashboard.
+         */
         StudyOverviewOut: {
             adherence_study: components["schemas"]["OverviewAdherence"];
             adherence_today: components["schemas"]["OverviewAdherence"];
@@ -4529,7 +5789,10 @@ export interface components {
             /** Timezone */
             timezone: string;
         };
-        /** StudyPlanOut */
+        /**
+         * StudyPlanOut
+         * @description Full day plan response for a study date.
+         */
         StudyPlanOut: {
             /**
              * Date
@@ -4544,7 +5807,10 @@ export interface components {
             /** Weekday */
             weekday: number;
         };
-        /** StudyQuestionCreate */
+        /**
+         * StudyQuestionCreate
+         * @description New onboarding question attached to a study.
+         */
         StudyQuestionCreate: {
             kind: components["schemas"]["QuestionKind"];
             /** Options */
@@ -4552,12 +5818,18 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** StudyQuestionOrder */
+        /**
+         * StudyQuestionOrder
+         * @description Full ordered list of question UUIDs used to persist drag-and-drop reordering.
+         */
         StudyQuestionOrder: {
             /** Question Ids */
             question_ids: string[];
         };
-        /** StudyQuestionOut */
+        /**
+         * StudyQuestionOut
+         * @description Onboarding question presented to prospective participants.
+         */
         StudyQuestionOut: {
             /**
              * Id
@@ -4572,7 +5844,10 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** StudyQuestionUpdate */
+        /**
+         * StudyQuestionUpdate
+         * @description Partial update for a question; explicit nulls are blocked because fields are required.
+         */
         StudyQuestionUpdate: {
             kind?: components["schemas"]["QuestionKind"] | null;
             /** Options */
@@ -4603,7 +5878,10 @@ export interface components {
          * @enum {string}
          */
         StudyStatus: "draft" | "running" | "closed";
-        /** StudySummaryOut */
+        /**
+         * StudySummaryOut
+         * @description Compact study settings kept on the active participant session.
+         */
         StudySummaryOut: {
             /** Consent Text */
             consent_text: string | null;
@@ -4639,7 +5917,10 @@ export interface components {
             /** Name */
             name: string | null;
         };
-        /** StudyUpdate */
+        /**
+         * StudyUpdate
+         * @description Partial study patch; cross-field checks run after merging with the stored row in the service.
+         */
         StudyUpdate: {
             /** Consent Text */
             consent_text?: string | null;
@@ -4660,7 +5941,10 @@ export interface components {
             title?: string | null;
             today_free_entry_display?: components["schemas"]["TodayFreeEntryDisplay"] | null;
         };
-        /** TagCreate */
+        /**
+         * TagCreate
+         * @description New researcher tag within a study.
+         */
         TagCreate: {
             /** Name */
             name: string;
@@ -4675,7 +5959,106 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** TemplateFromRequest */
+        /**
+         * TeamDeviceOut
+         * @description Paired researcher device listed in the portal.
+         */
+        TeamDeviceOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+            /** User Name */
+            user_name: string;
+        };
+        /**
+         * TeamMeOut
+         * @description Current paired device, study, user and team roster.
+         */
+        TeamMeOut: {
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /** Members */
+            members: components["schemas"]["DiaryMemberOut"][];
+            study: components["schemas"]["TeamStudySummaryOut"];
+            user: components["schemas"]["TeamUserSummaryOut"];
+        };
+        /**
+         * TeamPairOut
+         * @description Credentials and initial context returned after pairing a researcher phone.
+         */
+        TeamPairOut: {
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /** Device Token */
+            device_token: string;
+            study: components["schemas"]["TeamStudySummaryOut"];
+            user: components["schemas"]["TeamUserSummaryOut"];
+        };
+        /**
+         * TeamPairRequest
+         * @description Payload submitted by the mobile app to redeem a pairing code.
+         */
+        TeamPairRequest: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * TeamStudySummaryOut
+         * @description Compact team study metadata returned to the mobile app.
+         */
+        TeamStudySummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["StudyStatus"];
+            /** Title */
+            title: string;
+        };
+        /**
+         * TeamUserSummaryOut
+         * @description Authenticated researcher summary returned to the paired mobile app.
+         */
+        TeamUserSummaryOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * TemplateFromRequest
+         * @description Template reference and optional title override when creating a new activity.
+         */
         TemplateFromRequest: {
             /**
              * Template Id
@@ -4685,7 +6068,10 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** TemplateSaveRequest */
+        /**
+         * TemplateSaveRequest
+         * @description Name chosen by the researcher when saving an activity as a template.
+         */
         TemplateSaveRequest: {
             /** Name */
             name: string;
@@ -4720,7 +6106,10 @@ export interface components {
             /** Tag Ids */
             tag_ids?: string[];
         };
-        /** TimelineLane */
+        /**
+         * TimelineLane
+         * @description One participant row in the study timeline view.
+         */
         TimelineLane: {
             /** Alias */
             alias: string | null;
@@ -4734,7 +6123,10 @@ export interface components {
              */
             participant_id: string;
         };
-        /** TimelineMarker */
+        /**
+         * TimelineMarker
+         * @description Prompt lifecycle marker rendered on a participant's timeline lane.
+         */
         TimelineMarker: {
             /**
              * Activity Id
@@ -4782,7 +6174,10 @@ export interface components {
          * @enum {string}
          */
         TodayFreeEntryDisplay: "both" | "request_only" | "notice";
-        /** TokenResponse */
+        /**
+         * TokenResponse
+         * @description Short-lived JWT access token returned alongside the HttpOnly refresh cookie.
+         */
         TokenResponse: {
             /** Access Token */
             access_token: string;
@@ -4811,7 +6206,10 @@ export interface components {
             /** Password */
             password: string;
         };
-        /** TotpEnrolmentResponse */
+        /**
+         * TotpEnrolmentResponse
+         * @description Base32 TOTP secret and otpauth URI shown once during admin 2FA setup.
+         */
         TotpEnrolmentResponse: {
             /** Otpauth Uri */
             otpauth_uri: string;
@@ -4859,7 +6257,10 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /** Weather */
+        /**
+         * Weather
+         * @description Weather snapshot attached at entry recording time (Open-Meteo only).
+         */
         Weather: {
             /**
              * Fetched At
@@ -4880,7 +6281,10 @@ export interface components {
             /** Wind Kmh */
             wind_kmh: number;
         };
-        /** AccountOut */
+        /**
+         * AccountOut
+         * @description Current account status, configured methods and linked participations.
+         */
         app__schemas__account__AccountOut: {
             /** Confirmed */
             confirmed: boolean;
@@ -4895,7 +6299,10 @@ export interface components {
             /** Pool Linked */
             pool_linked: boolean;
         };
-        /** AccountOut */
+        /**
+         * AccountOut
+         * @description Researcher or administrator account summary shown in the admin table.
+         */
         app__schemas__admin__AccountOut: {
             /**
              * Created At
@@ -7507,6 +8914,427 @@ export interface operations {
             };
         };
     };
+    get_diary_api_v1_studies__study_id__diary_get: {
+        parameters: {
+            query?: {
+                author_user_id?: string | null;
+                tab_id?: string | null;
+                q?: string | null;
+                include_deleted?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_api_v1_studies__study_id__diary_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamDeviceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_device_api_v1_studies__study_id__diary_devices__device_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_diary_csv_api_v1_studies__study_id__diary_export_csv_get: {
+        parameters: {
+            query?: {
+                author_user_id?: string | null;
+                tab_id?: string | null;
+                q?: string | null;
+                include_deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_diary_json_api_v1_studies__study_id__diary_export_json_get: {
+        parameters: {
+            query?: {
+                author_user_id?: string | null;
+                tab_id?: string | null;
+                q?: string | null;
+                include_deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryExportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_diary_upload_url_api_v1_studies__study_id__diary_media_upload_url_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_diary_note_api_v1_studies__study_id__diary_notes__note_id__get: {
+        parameters: {
+            query?: {
+                include_deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                study_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_diary_note_api_v1_studies__study_id__diary_notes__note_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryNoteWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryNoteOut"];
+                };
+            };
+            /** @description Note created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_diary_note_api_v1_studies__study_id__diary_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_pairing_api_v1_studies__study_id__diary_pairings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                tab_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryTabWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryTabOut"];
+                };
+            };
+            /** @description Tab created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryTabOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                study_id: string;
+                tab_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_entries_api_v1_studies__study_id__entries_get: {
         parameters: {
             query?: {
@@ -8672,7 +10500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudyQuestionOut"][];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"][];
                 };
             };
             /** @description Validation Error */
@@ -8707,7 +10535,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudyQuestionOut"];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"];
                 };
             };
             /** @description Validation Error */
@@ -8742,7 +10570,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudyQuestionOut"][];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"][];
                 };
             };
             /** @description Validation Error */
@@ -8808,7 +10636,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudyQuestionOut"];
+                    "application/json": components["schemas"]["ResearcherQuestionOut"];
                 };
             };
             /** @description Validation Error */
@@ -8975,6 +10803,321 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TimelineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_diary_changes_api_v1_team_diary_changes_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryChangesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_team_upload_url_api_v1_team_diary_media_upload_url_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryUploadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_note_api_v1_team_diary_notes__note_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryNoteWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryNoteOut"];
+                };
+            };
+            /** @description Note created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryNoteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_team_note_api_v1_team_diary_notes__note_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_team_tab_api_v1_team_diary_tabs__tab_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                tab_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiaryTabWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryTabOut"];
+                };
+            };
+            /** @description Tab created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiaryTabOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_team_tab_api_v1_team_diary_tabs__tab_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path: {
+                tab_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_me_api_v1_team_me_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unpair_me_api_v1_team_me_unpair_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pair_phone_api_v1_team_pair_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamPairRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPairOut"];
                 };
             };
             /** @description Validation Error */

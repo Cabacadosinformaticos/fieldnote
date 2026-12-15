@@ -10,6 +10,7 @@ from app.db import get_session
 from app.models import UserAccount
 from app.models.enums import StudyRole
 from app.schemas.studies import (
+    ResearcherQuestionOut,
     StudyAdherenceOut,
     StudyConsentOut,
     StudyCreate,
@@ -20,7 +21,6 @@ from app.schemas.studies import (
     StudyOut,
     StudyQuestionCreate,
     StudyQuestionOrder,
-    StudyQuestionOut,
     StudyQuestionUpdate,
     StudyUpdate,
     TagCreate,
@@ -169,44 +169,44 @@ def remove_member(
     studies.remove_member(session, access.user, study_id, user_id)
 
 
-@router.get("/{study_id}/questions", response_model=list[StudyQuestionOut])
+@router.get("/{study_id}/questions", response_model=list[ResearcherQuestionOut])
 def list_questions(
     study_id: uuid.UUID,
     access: AnyMember,
     session: SessionDep,
-) -> list[StudyQuestionOut]:
+) -> list[ResearcherQuestionOut]:
     return studies.list_questions(session, study_id)
 
 
-@router.post("/{study_id}/questions", response_model=StudyQuestionOut, status_code=201)
+@router.post("/{study_id}/questions", response_model=ResearcherQuestionOut, status_code=201)
 def create_question(
     study_id: uuid.UUID,
     payload: StudyQuestionCreate,
     access: Designer,
     session: SessionDep,
-) -> StudyQuestionOut:
+) -> ResearcherQuestionOut:
     return studies.create_question(session, access.user, study_id, payload)
 
 
-@router.put("/{study_id}/questions/order", response_model=list[StudyQuestionOut])
+@router.put("/{study_id}/questions/order", response_model=list[ResearcherQuestionOut])
 def reorder_questions(
     study_id: uuid.UUID,
     payload: StudyQuestionOrder,
     access: Designer,
     session: SessionDep,
-) -> list[StudyQuestionOut]:
+) -> list[ResearcherQuestionOut]:
     """Persist a new display order for all onboarding questions in the study."""
     return studies.reorder_questions(session, access.user, study_id, payload.question_ids)
 
 
-@router.patch("/{study_id}/questions/{question_id}", response_model=StudyQuestionOut)
+@router.patch("/{study_id}/questions/{question_id}", response_model=ResearcherQuestionOut)
 def update_question(
     study_id: uuid.UUID,
     question_id: uuid.UUID,
     payload: StudyQuestionUpdate,
     access: Designer,
     session: SessionDep,
-) -> StudyQuestionOut:
+) -> ResearcherQuestionOut:
     return studies.update_question(session, access.user, study_id, question_id, payload)
 
 

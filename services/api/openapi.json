@@ -4831,7 +4831,7 @@
           },
           "questions": {
             "items": {
-              "$ref": "#/components/schemas/app__schemas__participation__StudyQuestionOut"
+              "$ref": "#/components/schemas/StudyQuestionOut"
             },
             "title": "Questions",
             "type": "array"
@@ -7696,6 +7696,42 @@
         "title": "RecoverySignInRequest",
         "type": "object"
       },
+      "ResearcherQuestionOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "text",
+          "options"
+        ],
+        "title": "ResearcherQuestionOut",
+        "type": "object"
+      },
       "RoutePoint": {
         "description": "One GPS sample along a participant's recorded route.",
         "properties": {
@@ -8928,6 +8964,43 @@
         "title": "StudyQuestionOrder",
         "type": "object"
       },
+      "StudyQuestionOut": {
+        "description": "Onboarding question presented to prospective participants.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "text",
+          "options"
+        ],
+        "title": "StudyQuestionOut",
+        "type": "object"
+      },
       "StudyQuestionUpdate": {
         "description": "Partial update for a question; explicit nulls are blocked because fields are required.",
         "properties": {
@@ -10121,79 +10194,6 @@
           "created_at"
         ],
         "title": "AccountOut",
-        "type": "object"
-      },
-      "app__schemas__participation__StudyQuestionOut": {
-        "description": "Onboarding question presented to prospective participants.",
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/QuestionKind"
-          },
-          "options": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "position": {
-            "title": "Position",
-            "type": "integer"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "kind",
-          "text",
-          "options"
-        ],
-        "title": "StudyQuestionOut",
-        "type": "object"
-      },
-      "app__schemas__studies__StudyQuestionOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/QuestionKind"
-          },
-          "options": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "position": {
-            "title": "Position",
-            "type": "integer"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "kind",
-          "text",
-          "options"
-        ],
-        "title": "StudyQuestionOut",
         "type": "object"
       }
     },
@@ -17711,7 +17711,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
+                    "$ref": "#/components/schemas/ResearcherQuestionOut"
                   },
                   "title": "Response List Questions Api V1 Studies  Study Id  Questions Get",
                   "type": "array"
@@ -17770,7 +17770,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
+                  "$ref": "#/components/schemas/ResearcherQuestionOut"
                 }
               }
             },
@@ -17830,7 +17830,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
+                    "$ref": "#/components/schemas/ResearcherQuestionOut"
                   },
                   "title": "Response Reorder Questions Api V1 Studies  Study Id  Questions Order Put",
                   "type": "array"
@@ -17950,7 +17950,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
+                  "$ref": "#/components/schemas/ResearcherQuestionOut"
                 }
               }
             },
