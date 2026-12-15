@@ -47,6 +47,7 @@ import {
   zonedParts,
 } from '../../components/entries/entryMeta'
 import { t, type EntriesKey } from '../../i18n/entries'
+import DiaryExportPage from '../diary/DiaryExportPage'
 import '../../styles/entries.css'
 
 type OptionId = 'location' | 'media' | 'identity'
@@ -380,8 +381,40 @@ function historyFormat(record: ExportHistoryItem): string {
   return record.include_csv ? t('export.format.csvMedia') : t('export.format.media')
 }
 
-// Main export page: binds scope, privacy toggles, live column preview, and export history.
+// Study kind router: delegates team studies to DiaryExportPage and keeps participant export intact.
 export default function ExportPage() {
+  const params = useParams<{ studyId: string }>()
+  const studyId = params.studyId ?? ''
+  const studyQuery = useStudy(studyId)
+
+  if (studyQuery.isLoading) {
+    return (
+      <div className="en-page">
+        <EntryLoadingState />
+      </div>
+    )
+  }
+
+  if (studyQuery.isError) {
+    return (
+      <div className="en-page">
+        <EntryErrorState
+          error={studyQuery.error}
+          onRetry={() => void studyQuery.refetch()}
+        />
+      </div>
+    )
+  }
+
+  if (studyQuery.data?.kind === 'team') {
+    return <DiaryExportPage />
+  }
+
+  return <ParticipantExportPage />
+}
+
+// Main export page: binds scope, privacy toggles, live column preview, and export history.
+function ParticipantExportPage() {
   const params = useParams<{ studyId: string }>()
   const studyId = params.studyId ?? ''
   const base = `/estudos/${studyId}`

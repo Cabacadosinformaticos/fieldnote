@@ -24,6 +24,7 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
   SignOutIcon,
+  SmartphoneIcon,
   UpDownIcon,
 } from '../components/icons'
 import { t, type TranslationKey } from '../i18n'
@@ -128,22 +129,73 @@ export default function AppLayout() {
   const studyTitle =
     currentStudy?.title ?? (studiesQuery.isLoading ? t('study.switcherLoading') : t('study.switcherEmpty'))
   const studyStatus = currentStudy ? t(statusKeys[statusFromApi(currentStudy.status)]) : ''
+  const subPath = studyId ? location.pathname.slice(`/estudos/${studyId}`.length) : ''
+  const isTeamStudy =
+    currentStudy?.kind === 'team' ||
+    (!currentStudy && (subPath === '/diario' || subPath.startsWith('/diario/') || subPath === '/telemoveis'))
+  const studyHomePath = studyId
+    ? isTeamStudy
+      ? `/estudos/${studyId}/diario`
+      : `/estudos/${studyId}/visao-geral`
+    : homePath
 
-  const researcherNav: NavItem[] = studyId
+  // Guard study sub-routes by study kind and role once study metadata is loaded.
+  useEffect(() => {
+    if (!studyId || !currentStudy) {
+      return
+    }
+    const diarySubRoute = subPath === '/diario' || subPath.startsWith('/diario/')
+    const teamOnlySubRoute = diarySubRoute || subPath === '/telemoveis'
+    if (currentStudy.kind === 'team') {
+      if (isAdmin) {
+        if (!diarySubRoute) {
+          navigate(`/estudos/${studyId}/diario`, { replace: true })
+        }
+        return
+      }
+      const allowedTeamRoute =
+        diarySubRoute ||
+        subPath === '/telemoveis' ||
+        subPath === '/exportar' ||
+        subPath === '/definicoes'
+      if (!allowedTeamRoute) {
+        navigate(`/estudos/${studyId}/diario`, { replace: true })
+      }
+      return
+    }
+    if (teamOnlySubRoute) {
+      navigate(`/estudos/${studyId}/visao-geral`, { replace: true })
+    }
+  }, [currentStudy, isAdmin, navigate, studyId, subPath])
+
+  const teamNav: NavItem[] = studyId
     ? [
-        { key: 'nav.overview', to: `/estudos/${studyId}/visao-geral`, icon: OverviewIcon },
-        { key: 'nav.plan', to: `/estudos/${studyId}/plano`, icon: PlanIcon },
-        { key: 'nav.activities', to: `/estudos/${studyId}/atividades`, icon: ActivitiesIcon },
-        { key: 'nav.participants', to: `/estudos/${studyId}/participantes`, icon: ParticipantsIcon },
-        { key: 'nav.entries', to: `/estudos/${studyId}/registos`, icon: EntriesIcon },
-        { key: 'nav.fieldNotes', to: '/caderno', icon: NotebookIcon },
+        { key: 'nav.diary', to: `/estudos/${studyId}/diario`, icon: NotebookIcon },
+        { key: 'nav.teamDevices', to: `/estudos/${studyId}/telemoveis`, icon: SmartphoneIcon },
         { key: 'nav.export', to: `/estudos/${studyId}/exportar`, icon: ExportIcon },
         { key: 'nav.settings', to: `/estudos/${studyId}/definicoes`, icon: SettingsIcon },
       ]
     : []
 
+  const researcherNav: NavItem[] = studyId
+    ? isTeamStudy
+      ? teamNav
+      : [
+          { key: 'nav.overview', to: `/estudos/${studyId}/visao-geral`, icon: OverviewIcon },
+          { key: 'nav.plan', to: `/estudos/${studyId}/plano`, icon: PlanIcon },
+          { key: 'nav.activities', to: `/estudos/${studyId}/atividades`, icon: ActivitiesIcon },
+          { key: 'nav.participants', to: `/estudos/${studyId}/participantes`, icon: ParticipantsIcon },
+          { key: 'nav.entries', to: `/estudos/${studyId}/registos`, icon: EntriesIcon },
+          { key: 'nav.fieldNotes', to: '/caderno', icon: NotebookIcon },
+          { key: 'nav.export', to: `/estudos/${studyId}/exportar`, icon: ExportIcon },
+          { key: 'nav.settings', to: `/estudos/${studyId}/definicoes`, icon: SettingsIcon },
+        ]
+    : []
+
   // Administrators inspect a study in read-only mode (PT-021); Export and Settings remain researcher-only.
-  const adminStudyNav = researcherNav.filter((item) => adminStudyNavKeys.has(item.key))
+  const adminStudyNav = isTeamStudy
+    ? teamNav.filter((item) => item.key === 'nav.diary')
+    : researcherNav.filter((item) => adminStudyNavKeys.has(item.key))
   const navItems = inStudy
     ? isAdmin
       ? adminStudyNav
@@ -195,10 +247,15 @@ export default function AppLayout() {
     navigate('/entrar', { replace: true })
   }
 
-  // Navigate to the selected study's overview and collapse the dropdown menu.
+  // Navigate to the selected study's landing screen and collapse the dropdown menu.
   function switchStudy(nextId: string) {
     setSwitcherOpen(false)
-    navigate(`/estudos/${nextId}/visao-geral`)
+    const nextStudy = studies.find((study) => study.id === nextId)
+    navigate(
+      nextStudy?.kind === 'team'
+        ? `/estudos/${nextId}/diario`
+        : `/estudos/${nextId}/visao-geral`,
+    )
   }
 
   // Accessibility: switcher uses menu/menuitemradio roles, active links carry aria-current="page",
@@ -368,7 +425,7 @@ export default function AppLayout() {
                   {t('nav.admin.studies')}
                 </Link>
                 <ChevronRightIcon width={14} height={14} />
-                <Link className="breadcrumb-link" to={`/estudos/${studyId}/visao-geral`}>
+                <Link className="breadcrumb-link" to={studyHomePath}>
                   {studyTitle}
                 </Link>
                 <ChevronRightIcon width={14} height={14} />
@@ -382,7 +439,7 @@ export default function AppLayout() {
                   {t('breadcrumb.studies')}
                 </Link>
                 <span aria-hidden="true">/</span>
-                <Link className="breadcrumb-link" to={`/estudos/${studyId}/visao-geral`}>
+                <Link className="breadcrumb-link" to={studyHomePath}>
                   {studyTitle}
                 </Link>
                 <span aria-hidden="true">/</span>

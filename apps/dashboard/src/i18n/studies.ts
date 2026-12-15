@@ -38,10 +38,14 @@ const pt = {
   'list.metric.adherenceFinalNote': 'nos {days} dias',
   'list.metric.adherenceNotStarted': 'ainda não começou',
   'list.openOverview': 'Abrir visão geral',
+  'list.openDiary': 'Abrir diário',
+  'list.teamDevices': 'Telemóveis',
   'list.viewEntries': 'Ver registos',
   'list.continueEditing': 'Continuar a editar',
   'list.viewResults': 'Ver resultados',
   'list.exportData': 'Exportar dados',
+  'list.kind.team': 'Diário de equipa',
+  'list.kind.teamMeta': 'Diário de campo partilhado pela equipa de investigação',
   'list.empty': 'Não há estudos com este estado.',
   'list.emptyAll': 'Ainda não há estudos.',
 
@@ -50,6 +54,20 @@ const pt = {
   'new.title': 'Novo estudo',
   'new.subtitle':
     'Preencha o essencial e guarde como rascunho. Só começa a pedir registos quando clicar em Iniciar estudo.',
+  'new.subtitleTeam':
+    'Crie um diário de campo partilhado para a equipa de investigação registar notas, fotografias, áudio e vídeo.',
+  'new.section.kind': 'Tipo de estudo',
+  'new.section.kindHint': 'Escolha como os dados vão ser recolhidos neste estudo.',
+  'new.kind.participants.name': 'Com participantes',
+  'new.kind.participants.description':
+    'Participantes convidados respondem a pedidos e atividades na aplicação móvel.',
+  'new.kind.team.name': 'Diário de equipa',
+  'new.kind.team.description':
+    'Os investigadores registam eles próprios, num diário de campo partilhado.',
+  'new.createTeam': 'Criar diário de equipa',
+  'new.teamAside.title': 'Pronto a usar',
+  'new.teamAside.body':
+    'Um diário de equipa fica logo em curso após a criação. Não precisa de participantes, consentimento nem calendário de pedidos.',
   'new.section.info': 'Informação do estudo',
   'new.section.calendar': 'Calendário dos pedidos',
   'new.section.calendarHint':

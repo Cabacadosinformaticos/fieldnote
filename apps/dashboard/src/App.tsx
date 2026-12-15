@@ -1,6 +1,7 @@
 // Top-level router for the researcher and admin web portal.
 // Public auth pages sit outside RequireAuth; researcher and admin trees are split by role guards.
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { useStudy } from './api/studies'
 import RequireAuth from './auth/RequireAuth'
 import { useAuth } from './auth/useAuth'
 import TotpEnrolPage from './auth/TotpEnrolPage'
@@ -19,6 +20,9 @@ import AdminStudiesPage from './pages/admin/AdminStudiesPage'
 import EntriesPage from './pages/entries/EntriesPage'
 import EntriesTimelinePage from './pages/entries/EntriesTimelinePage'
 import ExportPage from './pages/entries/ExportPage'
+import DiaryNotePage from './pages/diary/DiaryNotePage'
+import DiaryPage from './pages/diary/DiaryPage'
+import TeamDevicesPage from './pages/diary/TeamDevicesPage'
 import FieldNotesPage from './pages/fieldnotes/FieldNotesPage'
 import FieldNoteEditPage from './pages/fieldnotes/FieldNoteEditPage'
 import InviteCodeNewPage from './pages/participants/InviteCodeNewPage'
@@ -56,6 +60,17 @@ function HomeRedirect() {
   return <Navigate to={user.role === 'admin' ? '/admin/contas' : '/estudos'} replace />
 }
 
+// Redirects /estudos/:studyId to Diário for team studies or Visão geral for participants studies.
+function StudyIndexRedirect() {
+  const { studyId } = useParams<{ studyId: string }>()
+  const studyQuery = useStudy(studyId)
+  if (studyQuery.isLoading) {
+    return null
+  }
+  const target = studyQuery.data?.kind === 'team' ? 'diario' : 'visao-geral'
+  return <Navigate to={target} replace />
+}
+
 // Main route table; nested layouts keep the sidebar mounted while switching study sub-pages.
 export default function App() {
   return (
@@ -87,7 +102,11 @@ export default function App() {
         </Route>
 
         <Route path="/estudos/:studyId" element={<AppLayout />}>
-          <Route index element={<Navigate to="visao-geral" replace />} />
+          <Route index element={<StudyIndexRedirect />} />
+          <Route path="diario" element={<DiaryPage />} />
+          <Route path="diario/nova" element={<DiaryNotePage />} />
+          <Route path="diario/:noteId" element={<DiaryNotePage />} />
+          <Route path="telemoveis" element={<TeamDevicesPage />} />
           <Route path="visao-geral" element={<StudyOverviewPage />} />
           <Route path="plano" element={<StudyPlanPage />} />
           <Route path="atividades" element={<ActivitiesListPage />} />

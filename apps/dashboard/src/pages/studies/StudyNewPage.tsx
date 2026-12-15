@@ -16,6 +16,7 @@ import {
   useStudyMembers,
   useUpdateStudy,
   type Study,
+  type StudyKind,
   type StudyUpdate,
 } from '../../api/studies'
 import { useAuth } from '../../auth/useAuth'
@@ -254,6 +255,7 @@ function StylePreview({ style }: { style: CalendarStyle }) {
 export default function StudyNewPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
+  const [kind, setKind] = useState<StudyKind>('participants')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [start, setStart] = useState(todayIso())
@@ -373,11 +375,29 @@ export default function StudyNewPage() {
     setTeamError('')
   }
 
-  /** Validates required fields and either creates the draft or patches only changed fields. */
+  const isTeam = kind === 'team'
+
+  /** Validates required fields and either creates the draft/team diary or patches only changed fields. */
   function saveDraft() {
     setFormError('')
     if (!title.trim()) {
       setFormError(t('new.error.title'))
+      return
+    }
+    if (isTeam) {
+      createStudy.mutate(
+        {
+          kind: 'team',
+          title: title.trim(),
+          description: description.trim() || null,
+          collaborators,
+        },
+        {
+          onSuccess: (study) => {
+            navigate(`/estudos/${study.id}/diario`)
+          },
+        },
+      )
       return
     }
     if (!start || !end || end < start) {
@@ -398,6 +418,7 @@ export default function StudyNewPage() {
     }
     createStudy.mutate(
       {
+        kind: 'participants',
         title: title.trim(),
         description: description.trim() || null,
         starts_on: start,
@@ -461,12 +482,56 @@ export default function StudyNewPage() {
       <header className="st-page-header">
         <div className="st-header-copy">
           <h1 className="st-title">{t('new.title')}</h1>
-          <p className="st-subtitle">{t('new.subtitle')}</p>
+          <p className="st-subtitle">{isTeam ? t('new.subtitleTeam') : t('new.subtitle')}</p>
         </div>
       </header>
 
       <div className="st-new-layout">
         <div className="st-new-form">
+          {!created ? (
+            <section className="card st-section" aria-labelledby="new-kind">
+              <div className="st-section-heading">
+                <div className="st-section-heading-copy">
+                  <h2 className="h2" id="new-kind">
+                    {t('new.section.kind')}
+                  </h2>
+                  <p className="st-section-hint">{t('new.section.kindHint')}</p>
+                </div>
+              </div>
+              <div
+                className="st-kind-options"
+                role="radiogroup"
+                aria-labelledby="new-kind"
+              >
+                {(['participants', 'team'] as const).map((optionKind) => {
+                  const active = kind === optionKind
+                  return (
+                    <label
+                      key={optionKind}
+                      className={active ? 'st-style-card st-style-card-active' : 'st-style-card'}
+                    >
+                      <input
+                        type="radio"
+                        name="study-kind"
+                        value={optionKind}
+                        checked={active}
+                        onChange={() => {
+                          setKind(optionKind)
+                          setFormError('')
+                        }}
+                        className="st-radio"
+                      />
+                      <span className="st-style-name">{t(`new.kind.${optionKind}.name`)}</span>
+                      <span className="st-kind-description">
+                        {t(`new.kind.${optionKind}.description`)}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </section>
+          ) : null}
+
           <section className="card st-section" aria-labelledby="new-info">
             <SectionHeading id="new-info" step={1} title={t('new.section.info')} />
             <div className="st-field">
@@ -488,51 +553,57 @@ export default function StudyNewPage() {
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
-            <div className="st-grid-3">
-              <div className="st-field">
-                <label htmlFor="study-start">{t('new.field.start')}</label>
-                <input
-                  id="study-start"
-                  className="st-input"
-                  type="date"
-                  value={start}
-                  onChange={(event) => setStart(event.target.value)}
-                />
-              </div>
-              <div className="st-field">
-                <label htmlFor="study-end">{t('new.field.end')}</label>
-                <input
-                  id="study-end"
-                  className="st-input"
-                  type="date"
-                  value={end}
-                  onChange={(event) => setEnd(event.target.value)}
-                />
-              </div>
-              <div className="st-field">
-                <label htmlFor="study-timezone">{t('new.field.timezone')}</label>
-                <select
-                  id="study-timezone"
-                  className="st-input"
-                  value={timezone}
-                  onChange={(event) => setTimezone(event.target.value)}
-                >
-                  {STUDY_TIMEZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <span className="st-field-help">
-              {studyDays === null
-                ? t('new.daysNoteUnknown')
-                : t('new.daysNote', { days: studyDays })}
-            </span>
+            {!isTeam ? (
+              <>
+                <div className="st-grid-3">
+                  <div className="st-field">
+                    <label htmlFor="study-start">{t('new.field.start')}</label>
+                    <input
+                      id="study-start"
+                      className="st-input"
+                      type="date"
+                      value={start}
+                      onChange={(event) => setStart(event.target.value)}
+                    />
+                  </div>
+                  <div className="st-field">
+                    <label htmlFor="study-end">{t('new.field.end')}</label>
+                    <input
+                      id="study-end"
+                      className="st-input"
+                      type="date"
+                      value={end}
+                      onChange={(event) => setEnd(event.target.value)}
+                    />
+                  </div>
+                  <div className="st-field">
+                    <label htmlFor="study-timezone">{t('new.field.timezone')}</label>
+                    <select
+                      id="study-timezone"
+                      className="st-input"
+                      value={timezone}
+                      onChange={(event) => setTimezone(event.target.value)}
+                    >
+                      {STUDY_TIMEZONES.map((zone) => (
+                        <option key={zone} value={zone}>
+                          {zone}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <span className="st-field-help">
+                  {studyDays === null
+                    ? t('new.daysNoteUnknown')
+                    : t('new.daysNote', { days: studyDays })}
+                </span>
+              </>
+            ) : null}
           </section>
 
-          <section className="card st-section" aria-labelledby="new-calendar">
+          {!isTeam ? (
+            <>
+              <section className="card st-section" aria-labelledby="new-calendar">
             <SectionHeading
               id="new-calendar"
               step={2}
@@ -647,11 +718,13 @@ export default function StudyNewPage() {
               </span>
             </div>
           </section>
+            </>
+          ) : null}
 
           <section className="card st-section" aria-labelledby="new-team">
             <SectionHeading
               id="new-team"
-              step={5}
+              step={isTeam ? 2 : 5}
               title={t('new.section.team')}
               hint={t('new.section.teamHint')}
             />
@@ -777,19 +850,26 @@ export default function StudyNewPage() {
           </section>
         </div>
 
-        <aside className="st-new-aside" aria-label={t('new.checklist.title')}>
-          <StartChecklist
-            title={title}
-            startsOn={start || null}
-            endsOn={end || null}
-            today={today}
-            scheduleStyle={calendarStyle}
-            maxPerDay={maxPerDay}
-            activityCount={activityCount}
-            activitiesLoading={activitiesLoading}
-            consentText={consentText || null}
-            studyId={created?.id}
-          />
+        <aside className="st-new-aside" aria-label={isTeam ? t('new.teamAside.title') : t('new.checklist.title')}>
+          {!isTeam ? (
+            <StartChecklist
+              title={title}
+              startsOn={start || null}
+              endsOn={end || null}
+              today={today}
+              scheduleStyle={calendarStyle}
+              maxPerDay={maxPerDay}
+              activityCount={activityCount}
+              activitiesLoading={activitiesLoading}
+              consentText={consentText || null}
+              studyId={created?.id}
+            />
+          ) : (
+            <section className="card st-checklist-card">
+              <h2 className="h2">{t('new.teamAside.title')}</h2>
+              <p className="st-section-hint">{t('new.teamAside.body')}</p>
+            </section>
+          )}
 
           <section className="card st-save-card">
             {formError ? (
@@ -814,37 +894,47 @@ export default function StudyNewPage() {
             ) : null}
             <button
               type="button"
-              className={created ? 'st-btn st-btn-primary st-btn-lg' : 'st-btn st-btn-outline st-btn-lg'}
+              className={
+                isTeam || created
+                  ? 'st-btn st-btn-primary st-btn-lg'
+                  : 'st-btn st-btn-outline st-btn-lg'
+              }
               onClick={saveDraft}
-              disabled={saving || (created !== null && !hasChanges)}
+              disabled={saving || (!isTeam && created !== null && !hasChanges)}
             >
               {saving
                 ? t('new.saving')
-                : created
-                  ? t('new.saveChanges')
-                  : t('new.saveDraft')}
+                : isTeam
+                  ? t('new.createTeam')
+                  : created
+                    ? t('new.saveChanges')
+                    : t('new.saveDraft')}
             </button>
-            <button
-              type="button"
-              className={canStart ? 'st-btn st-btn-primary st-btn-lg' : 'st-btn st-btn-off st-btn-lg'}
-              disabled={!canStart || starting}
-              // Read the blocking reason (startNote) when focusing the disabled/ready Start button.
-              aria-describedby="start-study-note"
-              onClick={startCreatedStudy}
-            >
-              {starting ? t('new.starting') : t('new.start')}
-            </button>
-            <span id="start-study-note" className="st-field-help">
-              {startNote}
-            </span>
-            <span
-              className="st-saved"
-              // Polite live region announces "Saved" / "Unsaved changes" without stealing focus.
-              role="status"
-              aria-live="polite"
-            >
-              {savedStatusText}
-            </span>
+            {!isTeam ? (
+              <>
+                <button
+                  type="button"
+                  className={canStart ? 'st-btn st-btn-primary st-btn-lg' : 'st-btn st-btn-off st-btn-lg'}
+                  disabled={!canStart || starting}
+                  // Read the blocking reason (startNote) when focusing the disabled/ready Start button.
+                  aria-describedby="start-study-note"
+                  onClick={startCreatedStudy}
+                >
+                  {starting ? t('new.starting') : t('new.start')}
+                </button>
+                <span id="start-study-note" className="st-field-help">
+                  {startNote}
+                </span>
+                <span
+                  className="st-saved"
+                  // Polite live region announces "Saved" / "Unsaved changes" without stealing focus.
+                  role="status"
+                  aria-live="polite"
+                >
+                  {savedStatusText}
+                </span>
+              </>
+            ) : null}
             {created ? (
               <div className="st-saved-links">
                 <Link className="st-link" to={`/estudos/${created.id}/atividades`}>

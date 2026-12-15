@@ -37,12 +37,16 @@ const metricLabel: Record<StudyMetricKind, StudiesKey> = {
 /** Renders a single study card with derived schedule/metric summary and phase actions. */
 function StudyCard({ study }: { study: StudyListItem }) {
   const summary = useStudyCard(study)
+  const isTeam = summary.kind === 'team'
 
   return (
-    <article className="st-study-card">
+    <article className={isTeam ? 'st-study-card st-study-card-team' : 'st-study-card'}>
       <div className="st-study-main">
         <div className="st-pill-row">
           <StudyStatusPill phase={summary.phase} />
+          {isTeam ? (
+            <span className="st-tag st-tag-team">{t('list.kind.team')}</span>
+          ) : null}
           {summary.role ? (
             <span className="st-tag">{t(`role.${summary.role}`)}</span>
           ) : null}
@@ -50,56 +54,79 @@ function StudyCard({ study }: { study: StudyListItem }) {
         <h2 className="st-study-title">{summary.title}</h2>
         <p className="st-study-description">{summary.description}</p>
         <div className="st-study-meta">
-          <span>
-            {study.starts_on || study.ends_on
-              ? formatDateRange(study.starts_on, study.ends_on)
-              : summary.period}
-          </span>
+          {!isTeam ? (
+            <span>
+              {study.starts_on || study.ends_on
+                ? formatDateRange(study.starts_on, study.ends_on)
+                : summary.period}
+            </span>
+          ) : null}
           <span>{summary.schedule}</span>
         </div>
       </div>
 
-      <div className="st-study-metrics">
-        {summary.metrics.map((metric) => (
-          <div className="st-study-metric" key={metric.kind}>
-            <span className="st-metric-label">{t(metricLabel[metric.kind])}</span>
-            <span className="st-metric-value">{metric.value}</span>
-            <span className="st-metric-note">{metric.note}</span>
-          </div>
-        ))}
-      </div>
+      {!isTeam ? (
+        <div className="st-study-metrics">
+          {summary.metrics.map((metric) => (
+            <div className="st-study-metric" key={metric.kind}>
+              <span className="st-metric-label">{t(metricLabel[metric.kind])}</span>
+              <span className="st-metric-value">{metric.value}</span>
+              <span className="st-metric-note">{metric.note}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="st-study-actions">
-        {summary.phase === 'running' ||
-        summary.phase === 'upcoming' ||
-        summary.phase === 'overdue' ? (
-          // Upcoming and overdue studies still live in overview/entries until explicitly closed.
+        {isTeam ? (
           <>
-            <Link className="st-btn st-btn-primary" to={`/estudos/${summary.id}/visao-geral`}>
-              {t('list.openOverview')}
+            <Link className="st-btn st-btn-primary" to={`/estudos/${summary.id}/diario`}>
+              {t('list.openDiary')}
             </Link>
-            <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/registos`}>
-              {t('list.viewEntries')}
-            </Link>
+            {summary.phase === 'closed' ? (
+              <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/exportar`}>
+                {t('list.exportData')}
+              </Link>
+            ) : (
+              <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/telemoveis`}>
+                {t('list.teamDevices')}
+              </Link>
+            )}
           </>
-        ) : null}
-
-        {summary.phase === 'draft' ? (
-          <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/definicoes`}>
-            {t('list.continueEditing')}
-          </Link>
-        ) : null}
-
-        {summary.phase === 'closed' ? (
+        ) : (
           <>
-            <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/visao-geral`}>
-              {t('list.viewResults')}
-            </Link>
-            <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/exportar`}>
-              {t('list.exportData')}
-            </Link>
+            {summary.phase === 'running' ||
+            summary.phase === 'upcoming' ||
+            summary.phase === 'overdue' ? (
+              // Upcoming and overdue studies still live in overview/entries until explicitly closed.
+              <>
+                <Link className="st-btn st-btn-primary" to={`/estudos/${summary.id}/visao-geral`}>
+                  {t('list.openOverview')}
+                </Link>
+                <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/registos`}>
+                  {t('list.viewEntries')}
+                </Link>
+              </>
+            ) : null}
+
+            {summary.phase === 'draft' ? (
+              <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/definicoes`}>
+                {t('list.continueEditing')}
+              </Link>
+            ) : null}
+
+            {summary.phase === 'closed' ? (
+              <>
+                <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/visao-geral`}>
+                  {t('list.viewResults')}
+                </Link>
+                <Link className="st-btn st-btn-ghost" to={`/estudos/${summary.id}/exportar`}>
+                  {t('list.exportData')}
+                </Link>
+              </>
+            ) : null}
           </>
-        ) : null}
+        )}
       </div>
     </article>
   )

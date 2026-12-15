@@ -230,3 +230,13 @@ export function EyeIcon(props: IconProps) {
     </svg>
   )
 }
+
+/** Smartphone icon for paired team diary devices. */
+export function SmartphoneIcon(props: IconProps) {
+  return (
+    <svg width={20} height={20} {...stroke} {...props}>
+      <rect x="6" y="2" width="12" height="20" rx="2" />
+      <path d="M12 18h.01" />
+    </svg>
+  )
+}

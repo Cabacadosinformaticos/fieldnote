@@ -13,6 +13,7 @@ export type StudyListItem = components['schemas']['StudyListItemOut'] & {
 }
 export type StudyMember = components['schemas']['StudyMemberOut']
 export type StudyRole = components['schemas']['StudyRole']
+export type StudyKind = components['schemas']['StudyKind']
 export type StudyStatusApi = components['schemas']['StudyStatus']
 export type Participant = components['schemas']['ParticipantOut']
 export type Approval = components['schemas']['ApprovalOut']
@@ -73,7 +74,7 @@ export type StudyOverview = Omit<
 export type StudyPlan = components['schemas']['StudyPlanOut']
 export type PlanParticipant = components['schemas']['PlanParticipant']
 export type PlanPrompt = components['schemas']['PlanPrompt']
-export type StudyQuestion = components['schemas']['StudyQuestionOut']
+export type StudyQuestion = components['schemas']['app__schemas__studies__StudyQuestionOut']
 export type QuestionKind = components['schemas']['QuestionKind']
 export type StudyConsent = components['schemas']['StudyConsentOut']
 export type StudyUpdate = components['schemas']['StudyUpdate']
@@ -99,6 +100,7 @@ export type StudySummary = {
   id: string
   title: string
   description: string
+  kind: StudyKind
   status: StudyStatus
   phase: StudyPhase
   role: StudyRole | null
@@ -498,27 +500,34 @@ export function useStudyCard(study: StudyListItem): StudySummary {
     id: study.id,
     title: study.title,
     description: study.description ?? t('list.noDescription'),
+    kind: study.kind,
     status,
     phase,
     role,
     period: studyRange(study),
-    schedule: t('list.schedule', {
-      style: styleLabel(study.schedule_style),
-      max: study.max_prompts_per_day,
-    }),
-    metrics: [
-      {
-        kind: 'participants',
-        value: String(study.participant_count),
-        note: '',
-      },
-      {
-        kind: 'entries',
-        value: String(study.entry_count),
-        note: '',
-      },
-      adherenceMetric,
-    ],
+    schedule:
+      study.kind === 'team'
+        ? t('list.kind.teamMeta')
+        : t('list.schedule', {
+            style: styleLabel(study.schedule_style),
+            max: study.max_prompts_per_day,
+          }),
+    metrics:
+      study.kind === 'team'
+        ? []
+        : [
+            {
+              kind: 'participants',
+              value: String(study.participant_count),
+              note: '',
+            },
+            {
+              kind: 'entries',
+              value: String(study.entry_count),
+              note: '',
+            },
+            adherenceMetric,
+          ],
   }
 }
 

@@ -267,13 +267,14 @@ export default function StudySettingsPage() {
   const { user } = useAuth()
 
   const studyQuery = useStudy(studyId)
-  const activitiesQuery = useActivities(studyId)
+  const isParticipantsStudy = studyQuery.data?.kind === 'participants'
+  const activitiesQuery = useActivities(isParticipantsStudy ? studyId : undefined)
   // só o investigador principal pode mexer nas definições de gestão
   const manageWrite = useStudyWritable(studyId, 'manage')
   const designWrite = useStudyWritable(studyId, 'design')
   const membersQuery = useStudyMembers(studyId)
-  const questionsQuery = useStudyQuestions(studyId)
-  const consentQuery = useStudyConsent(studyId)
+  const questionsQuery = useStudyQuestions(isParticipantsStudy ? studyId : undefined)
+  const consentQuery = useStudyConsent(isParticipantsStudy ? studyId : undefined)
 
   // Two separate useUpdateStudy instances so saving consent in its modal doesn't trigger
   // the topbar Save button's pending spinner.
@@ -290,6 +291,7 @@ export default function StudySettingsPage() {
   const closeStudy = useCloseStudy(studyId)
 
   const study = studyQuery.data
+  const isTeam = study?.kind === 'team'
   const questions = questionsQuery.data ?? []
   const members = membersQuery.data ?? []
   const today = study ? todayInTimezone(study.timezone) : ''
@@ -347,6 +349,28 @@ export default function StudySettingsPage() {
   // Validate and persist study settings; `starts_on` and `timezone` are locked after draft.
   function saveStudy() {
     if (!draft || !canManage) {
+      return
+    }
+    if (isTeam) {
+      if (!draft.title.trim()) {
+        setSaveError(t('settings.field.titleMissing'))
+        return
+      }
+      updateStudy.mutate(
+        {
+          title: draft.title.trim(),
+          description: draft.description.trim() || null,
+        },
+        {
+          onSuccess: (updatedStudy) => {
+            const next = draftFromStudy(updatedStudy)
+            serverSnapshotRef.current = { studyId: updatedStudy.id, draft: next }
+            setDraft(next)
+            setSaved(true)
+            setSaveError('')
+          },
+        },
+      )
       return
     }
     const errors = validateStudyDraft(draft)
@@ -616,7 +640,11 @@ export default function StudySettingsPage() {
     (total, activity) => total + activity.prompts_per_day,
     0,
   )
-  const fieldErrors = validateStudyDraft(draft)
+  const fieldErrors = isTeam
+    ? draft.title.trim()
+      ? {}
+      : { title: t('settings.field.titleMissing') }
+    : validateStudyDraft(draft)
   const hasFieldErrors = Object.keys(fieldErrors).length > 0
   const principalCount = members.filter((member) => member.role === 'principal_investigator').length
   const questionValidation = questionEditor ? validateQuestionEditor(questionEditor) : null
@@ -652,7 +680,7 @@ export default function StudySettingsPage() {
           </p>
         </div>
         <div className="ac-header-actions">
-          <Link className="btn" to={`/estudos/${studyId}/visao-geral`}>
+          <Link className="btn" to={isTeam ? `/estudos/${studyId}/diario` : `/estudos/${studyId}/visao-geral`}>
             {t('settings.cancel')}
           </Link>
           <button
@@ -725,7 +753,9 @@ export default function StudySettingsPage() {
               <span className="ac-sub">{t('settings.field.descriptionHint')}</span>
             </div>
 
-            <div className="ac-two-col">
+            {!isTeam ? (
+              <>
+                <div className="ac-two-col">
               <div className="ac-field">
                 {isDraft ? (
                   <>
@@ -807,8 +837,12 @@ export default function StudySettingsPage() {
                 </>
               )}
             </div>
+              </>
+            ) : null}
           </section>
 
+          {!isTeam ? (
+            <>
           <section className="card ac-section" aria-label={t('settings.section.plan')}>
             <div className="ac-section-heading">
               <h2 className="h2">{t('settings.section.plan')}</h2>
@@ -1173,10 +1207,12 @@ export default function StudySettingsPage() {
               ))}
             </div>
           </section>
+            </>
+          ) : null}
         </div>
 
         <div className="ac-column">
-          {phase === 'draft' ? (
+          {!isTeam && phase === 'draft' ? (
             <StartChecklist
               title={study.title}
               startsOn={study.starts_on}

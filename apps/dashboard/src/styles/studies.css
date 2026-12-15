@@ -304,6 +304,12 @@
   font-size: var(--fn-text-11);
 }
 
+.st-tag-team {
+  border-color: var(--fn-color-primary-border);
+  background: var(--fn-color-primary-soft);
+  color: var(--fn-color-primary-strong);
+}
+
 .st-pill-row {
   display: flex;
   align-items: center;
@@ -439,6 +445,10 @@
   border-radius: var(--fn-radius-card);
   background: var(--fn-color-surface);
   box-shadow: var(--fn-shadow-card);
+}
+
+.st-study-card-team {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .st-study-main {
@@ -646,6 +656,18 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--fn-space-12);
+}
+
+.st-kind-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--fn-space-12);
+}
+
+.st-kind-description {
+  color: var(--fn-color-text-muted);
+  font-size: var(--fn-text-12);
+  line-height: var(--fn-leading-relaxed);
 }
 
 .st-style-card {
@@ -3216,6 +3238,7 @@
   .st-grid-2,
   .st-grid-3,
   .st-style-options,
+  .st-kind-options,
   .st-plan-how-grid,
   .st-plan-stats {
     grid-template-columns: minmax(0, 1fr);
