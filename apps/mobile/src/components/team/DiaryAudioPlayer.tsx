@@ -19,6 +19,7 @@ type DiaryAudioPlayerProps = {
   label?: string;
   seekRequest?: SeekRequest | null;
   compact?: boolean;
+  onProgress?: (positionMs: number, active: boolean) => void;
 };
 
 /** Renders an accessible play/pause bar with progress and external seek-to-mark support. */
@@ -27,12 +28,18 @@ export function DiaryAudioPlayer({
   label,
   seekRequest = null,
   compact = false,
+  onProgress,
 }: DiaryAudioPlayerProps) {
   const player = useAudioPlayer(sourceUri ? { uri: sourceUri } : null, {
     updateInterval: 200,
   });
   const status = useAudioPlayerStatus(player);
   const lastSeekNonce = useRef<number>(0);
+  const onProgressRef = useRef(onProgress);
+
+  useEffect(() => {
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
 
   useEffect(() => {
     if (!seekRequest || !sourceUri || seekRequest.nonce === lastSeekNonce.current) {
@@ -73,6 +80,12 @@ export function DiaryAudioPlayer({
 
   const currentMs = Math.max(0, Math.round(status.currentTime * 1000));
   const durationMs = Math.max(0, Math.round(status.duration * 1000));
+  const isActive = status.playing || (currentMs > 0 && !status.didJustFinish);
+
+  useEffect(() => {
+    onProgressRef.current?.(currentMs, isActive);
+  }, [currentMs, isActive]);
+
   const progressPct =
     durationMs > 0 ? Math.min(100, Math.round((currentMs / durationMs) * 100)) : 0;
 

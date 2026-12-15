@@ -45,6 +45,7 @@ export function Pill({ children, tone = 'neutral', icon }: PillProps) {
 const styles = StyleSheet.create({
   pill: {
     minHeight: 40,
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -54,6 +55,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   label: {
+    flexShrink: 1,
     fontFamily: fonts.semibold,
     fontSize: 14,
     lineHeight: 19,

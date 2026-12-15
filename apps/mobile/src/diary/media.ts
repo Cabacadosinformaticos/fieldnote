@@ -11,6 +11,7 @@ import {
   validateDiaryMedia,
   type MediaValidationErrorCode,
 } from './mediaLimits';
+import { formatDiaryBytes } from './format';
 import {
   deleteLocalDiaryMediaRow,
   getLocalNote,
@@ -19,7 +20,7 @@ import {
   removeServerMediaFromLocalNote,
   touchLocalNoteDirty,
 } from './repo';
-import type { LocalDiaryMedia } from './types';
+import type { DiaryAttachmentKind, LocalDiaryMedia } from './types';
 
 const DIARY_MEDIA_DIRECTORY = 'fieldnote-diary';
 
@@ -163,15 +164,19 @@ export function discardDiaryMediaFile(uri: string): void {
   }
 }
 
-/** Formats byte counts into compact KB / MB labels using Portuguese decimal comma. */
-export function formatDiaryBytes(sizeBytes: number): string {
-  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
-    return '0 KB';
+export { formatDiaryBytes };
+
+function inferAttachmentKind(mimeType: string): DiaryAttachmentKind {
+  if (mimeType.startsWith('audio/')) {
+    return 'audio';
   }
-  if (sizeBytes < 1024 * 1024) {
-    return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  if (mimeType.startsWith('video/')) {
+    return 'video';
   }
-  return `${(sizeBytes / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+  if (mimeType === 'image/png') {
+    return 'drawing';
+  }
+  return 'photo';
 }
 
 export type StageDiaryMediaInput = {
@@ -179,6 +184,7 @@ export type StageDiaryMediaInput = {
   noteId: string;
   sourceUri: string;
   mimeType: string;
+  kind?: DiaryAttachmentKind;
   updatedByName?: string | null;
 };
 
@@ -256,6 +262,7 @@ export async function stageDiaryMedia(
       sha256,
       state: 'local',
       mediaObjectId: null,
+      kind: input.kind ?? inferAttachmentKind(validation.mimeType),
     };
 
     await insertLocalDiaryMedia(record, input.studyId);
@@ -290,5 +297,8 @@ export async function removeServerDiaryMedia(
   mediaId: string,
   updatedByName?: string | null,
 ): Promise<void> {
-  await removeServerMediaFromLocalNote(noteId, mediaId, updatedByName);
+  const removedUris = await removeServerMediaFromLocalNote(noteId, mediaId, updatedByName);
+  for (const uri of removedUris) {
+    discardDiaryMediaFile(uri);
+  }
 }

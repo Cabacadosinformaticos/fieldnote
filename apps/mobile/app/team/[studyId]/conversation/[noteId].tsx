@@ -100,6 +100,7 @@ export default function ConversationRecordScreen() {
   const [markDraft, setMarkDraft] = useState('');
   const [marks, setMarks] = useState<DiaryMark[]>([]);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
+  const [finishedDurationMs, setFinishedDurationMs] = useState<number | null>(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [titleInput, setTitleInput] = useState(() => defaultConversationTitle());
   const [saving, setSaving] = useState(false);
@@ -109,6 +110,7 @@ export default function ConversationRecordScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const phaseRef = useRef<Phase>('idle');
+  const lastDurationMsRef = useRef(0);
   const tempUriRef = useRef<string | null>(null);
   const allowLeaveRef = useRef(false);
   const startedAtIsoRef = useRef(new Date().toISOString());
@@ -117,6 +119,16 @@ export default function ConversationRecordScreen() {
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
+
+  useEffect(() => {
+    if (
+      (phase === 'recording' || phase === 'paused') &&
+      Number.isFinite(recorderState.durationMillis) &&
+      recorderState.durationMillis > lastDurationMsRef.current
+    ) {
+      lastDurationMsRef.current = Math.round(recorderState.durationMillis);
+    }
+  }, [phase, recorderState.durationMillis]);
 
   useEffect(() => {
     let active = true;
@@ -238,6 +250,8 @@ export default function ConversationRecordScreen() {
       });
       await recorder.prepareToRecordAsync();
       startedAtIsoRef.current = new Date().toISOString();
+      lastDurationMsRef.current = 0;
+      setFinishedDurationMs(null);
       recorder.record();
       setPhase('recording');
     } catch {
@@ -263,6 +277,14 @@ export default function ConversationRecordScreen() {
     if (phase !== 'recording' && phase !== 'paused') {
       return;
     }
+    const capturedDuration = Math.max(
+      lastDurationMsRef.current,
+      Number.isFinite(recorderState.durationMillis)
+        ? Math.round(recorderState.durationMillis)
+        : 0,
+    );
+    lastDurationMsRef.current = capturedDuration;
+    setFinishedDurationMs(capturedDuration);
     setPhase('stopping');
     setError(null);
     try {
@@ -277,6 +299,7 @@ export default function ConversationRecordScreen() {
       setPhase('finishing');
       setSaveModalOpen(true);
     } catch {
+      setFinishedDurationMs(null);
       setError(td('record.audio.captureError'));
       setPhase('idle');
     } finally {
@@ -355,7 +378,7 @@ export default function ConversationRecordScreen() {
               accuracyM = Math.round(pos.coords.accuracy);
             }
             const net = await NetInfo.fetch().catch(() => null);
-            if (net?.isConnected && net.isInternetReachable !== false) {
+            if (net === null || net.isConnected !== false) {
               weather = await fetchCurrentWeather(latitude, longitude);
             }
           }
@@ -388,6 +411,7 @@ export default function ConversationRecordScreen() {
         noteId,
         sourceUri: recordedUri,
         mimeType: mimeTypeForDiaryUri(recordedUri, 'audio'),
+        kind: 'audio',
         updatedByName: session.user.name,
       });
 
@@ -419,9 +443,13 @@ export default function ConversationRecordScreen() {
 
   const granted = permission?.granted === true;
   const isRecordingOrPaused = phase === 'recording' || phase === 'paused';
-  const elapsedText = formatMarkOffset(
-    phase === 'idle' ? 0 : recorderState.durationMillis,
-  );
+  const displayDurationMs =
+    phase === 'idle'
+      ? 0
+      : phase === 'stopping' || phase === 'finishing'
+        ? (finishedDurationMs ?? 0)
+        : recorderState.durationMillis;
+  const elapsedText = formatMarkOffset(displayDurationMs);
 
   return (
     <Screen contentStyle={styles.content} scroll={false}>
@@ -482,7 +510,9 @@ export default function ConversationRecordScreen() {
                     ? styles.dotRecording
                     : phase === 'paused'
                       ? styles.dotPaused
-                      : styles.dotIdle,
+                      : phase === 'finishing' || phase === 'stopping'
+                        ? styles.dotFinished
+                        : styles.dotIdle,
                 ]}
               />
               <Text style={styles.statusLabel}>
@@ -490,7 +520,11 @@ export default function ConversationRecordScreen() {
                   ? tt('conversation.recording')
                   : phase === 'paused'
                     ? tt('conversation.paused')
-                    : tt('conversation.ready')}
+                    : phase === 'stopping'
+                      ? tt('conversation.finishing')
+                      : phase === 'finishing'
+                        ? tt('conversation.finished')
+                        : tt('conversation.ready')}
               </Text>
             </View>
 
@@ -504,6 +538,13 @@ export default function ConversationRecordScreen() {
                   onPress={() => {
                     void handleStartOrResume();
                   }}
+                  style={styles.controlButton}
+                />
+              ) : phase === 'finishing' ? (
+                <Button
+                  icon={<Ionicons name="checkmark-circle" size={18} color={colors.white} />}
+                  label={tt('conversation.saveTitle')}
+                  onPress={() => setSaveModalOpen(true)}
                   style={styles.controlButton}
                 />
               ) : (
@@ -527,7 +568,7 @@ export default function ConversationRecordScreen() {
                     />
                   )}
                   <Button
-                    disabled={phase === 'stopping' || phase === 'finishing'}
+                    disabled={phase === 'stopping'}
                     icon={<Ionicons name="square" size={16} color={colors.white} />}
                     label={tt('conversation.finish')}
                     onPress={() => {
@@ -800,6 +841,9 @@ const styles = StyleSheet.create({
   },
   dotPaused: {
     backgroundColor: colors.accent,
+  },
+  dotFinished: {
+    backgroundColor: colors.primary,
   },
   dotIdle: {
     backgroundColor: colors.textMuted,

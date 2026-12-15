@@ -6,7 +6,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
-import { formatRecorded } from '@/components/daily/entryFormat';
+import { formatDiarySyncTime } from '@/diary';
 import { tt } from '@/i18n/tt';
 import { unpairTeamStudy } from '@/team/pairing';
 import type { TeamSession } from '@/team/session';
@@ -104,7 +104,7 @@ export function DeviceInfoSheet({
                 <Text style={styles.infoLabel}>{tt('team.device.lastSync')}</Text>
                 <Text style={styles.infoValue}>
                   {lastSyncedAt
-                    ? formatRecorded(lastSyncedAt)
+                    ? formatDiarySyncTime(lastSyncedAt)
                     : tt('team.neverSynced')}
                 </Text>
               </View>

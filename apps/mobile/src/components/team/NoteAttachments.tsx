@@ -17,6 +17,7 @@ import { Card } from '@/components/Card';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import {
   formatDiaryBytes,
+  type DiaryAttachmentKind,
   type DiaryMediaItem,
   type LocalDiaryMedia,
 } from '@/diary';
@@ -51,6 +52,7 @@ type DisplayAttachment =
       source: 'server';
       id: string;
       mimeType: string;
+      kind: DiaryAttachmentKind | null;
       sizeBytes: number;
       uri: string | null;
       thumbnailUri: string | null;
@@ -61,20 +63,27 @@ type DisplayAttachment =
       source: 'local';
       id: string;
       mimeType: string;
+      kind: DiaryAttachmentKind | null;
       sizeBytes: number;
       uri: string;
       thumbnailUri: string | null;
       pendingUpload: boolean;
     };
 
-function attachmentLabel(mimeType: string): { icon: IoniconName; label: string } {
-  if (mimeType.startsWith('image/')) {
+function attachmentLabel(
+  mimeType: string,
+  kind: DiaryAttachmentKind | null,
+): { icon: IoniconName; label: string } {
+  if (kind === 'drawing' || (!kind && mimeType === 'image/png')) {
+    return { icon: 'brush-outline', label: tt('note.attachmentDrawing') };
+  }
+  if (kind === 'photo' || mimeType.startsWith('image/')) {
     return { icon: 'image-outline', label: tt('note.attachmentImage') };
   }
-  if (mimeType.startsWith('audio/')) {
+  if (kind === 'audio' || mimeType.startsWith('audio/')) {
     return { icon: 'mic-outline', label: tt('note.attachmentAudio') };
   }
-  if (mimeType.startsWith('video/')) {
+  if (kind === 'video' || mimeType.startsWith('video/')) {
     return { icon: 'videocam-outline', label: tt('note.attachmentVideo') };
   }
   return { icon: 'document-outline', label: tt('note.attachmentFile') };
@@ -99,31 +108,42 @@ export function NoteAttachments({
   const [playbackError, setPlaybackError] = useState<string | null>(null);
 
   const orderedServer = [...media].sort((a, b) => a.position - b.position);
-  const serverIds = new Set(orderedServer.map((item) => item.id));
-  const stagedLocal = localMedia.filter(
-    (item) => !item.mediaObjectId || !serverIds.has(item.mediaObjectId),
-  );
+  const localByServerId = new Map<string, LocalDiaryMedia>();
+  for (const item of localMedia) {
+    if (item.mediaObjectId) {
+      localByServerId.set(item.mediaObjectId, item);
+    }
+  }
+  const stagedLocal = localMedia.filter((item) => item.state === 'local');
 
   const items: DisplayAttachment[] = [
-    ...orderedServer.map((item) => ({
-      key: `server-${item.id}`,
-      source: 'server' as const,
-      id: item.id,
-      mimeType: item.mime_type,
-      sizeBytes: item.size_bytes,
-      uri: item.url ?? null,
-      thumbnailUri: item.thumbnail_url ?? item.url ?? null,
-      pendingUpload: false,
-    })),
+    ...orderedServer.map((item) => {
+      const localMatch = localByServerId.get(item.id);
+      const isImageItem = item.mime_type.startsWith('image/');
+      return {
+        key: `server-${item.id}`,
+        source: 'server' as const,
+        id: item.id,
+        mimeType: item.mime_type,
+        kind: localMatch?.kind ?? null,
+        sizeBytes: item.size_bytes,
+        uri: localMatch?.localUri ?? item.url ?? null,
+        thumbnailUri: isImageItem
+          ? (localMatch?.localUri ?? item.thumbnail_url ?? item.url ?? null)
+          : (item.thumbnail_url ?? null),
+        pendingUpload: false,
+      };
+    }),
     ...stagedLocal.map((item) => ({
       key: `local-${item.id}`,
       source: 'local' as const,
       id: item.id,
       mimeType: item.mimeType,
+      kind: item.kind ?? null,
       sizeBytes: item.sizeBytes,
       uri: item.localUri,
       thumbnailUri: item.mimeType.startsWith('image/') ? item.localUri : null,
-      pendingUpload: item.state === 'local',
+      pendingUpload: true,
     })),
   ];
 
@@ -236,7 +256,7 @@ export function NoteAttachments({
       ) : (
         <View style={styles.list}>
           {items.map((item) => {
-            const info = attachmentLabel(item.mimeType);
+            const info = attachmentLabel(item.mimeType, item.kind);
             const isImage = item.mimeType.startsWith('image/');
             const isAudio = item.mimeType.startsWith('audio/');
             const isVideo = item.mimeType.startsWith('video/');
@@ -264,7 +284,11 @@ export function NoteAttachments({
                       onPress={() => {
                         void openVideo(item);
                       }}
-                      style={({ pressed }) => [styles.thumbWrap, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.thumbWrap,
+                        styles.videoThumbWrap,
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <Image
                         contentFit="cover"
@@ -293,7 +317,7 @@ export function NoteAttachments({
                       ) : null}
                     </View>
                     <Text style={styles.rowMeta}>
-                      {formatDiaryBytes(item.sizeBytes)} · {item.mimeType}
+                      {formatDiaryBytes(item.sizeBytes)}
                     </Text>
                   </View>
 
@@ -301,10 +325,15 @@ export function NoteAttachments({
                     <Pressable
                       accessibilityLabel={tt('note.media.playVideo')}
                       accessibilityRole="button"
+                      disabled={!item.uri}
                       onPress={() => {
                         void openVideo(item);
                       }}
-                      style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.actionButton,
+                        !item.uri && styles.disabled,
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <Ionicons name="play" size={18} color={colors.primaryDark} />
                     </Pressable>
@@ -448,14 +477,20 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.divider,
     overflow: 'hidden',
-    backgroundColor: colors.scanBackground,
+    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  videoThumbWrap: {
+    borderWidth: 0,
+    backgroundColor: colors.scanBackground,
+  },
   thumbImage: {
-    width: '100%',
-    height: '100%',
+    width: 52,
+    height: 52,
   },
   videoPlayBadge: {
     position: 'absolute',

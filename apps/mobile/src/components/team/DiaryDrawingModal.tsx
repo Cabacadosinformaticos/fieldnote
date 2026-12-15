@@ -1,4 +1,4 @@
-// Modal for creating a freehand drawing (blank canvas or over a photo) and exporting a PNG.
+// Modal for creating a freehand drawing (blank canvas or over a photo) and exporting a compact JPEG.
 
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -61,7 +61,7 @@ type DiaryDrawingModalProps = {
   onAttach: (uri: string, mimeType: string, isTempFile: boolean) => Promise<void>;
 };
 
-/** Drawing sheet reusing DrawingCanvas + DrawingToolbar and exporting a flat PNG attachment. */
+/** Drawing sheet reusing DrawingCanvas + DrawingToolbar and exporting a sharp JPEG attachment. */
 export function DiaryDrawingModal({ visible, onClose, onAttach }: DiaryDrawingModalProps) {
   const insets = useSafeAreaInsets();
   const dimensions = useWindowDimensions();
@@ -196,7 +196,8 @@ export function DiaryDrawingModal({ visible, onClose, onAttach }: DiaryDrawingMo
     try {
       const output = captureDimensions(aspectRatio);
       drawingUri = await captureRef(targetRef, {
-        format: 'png',
+        format: 'jpg',
+        quality: 0.85,
         result: 'tmpfile',
         width: output.width,
         height: output.height,
@@ -205,7 +206,7 @@ export function DiaryDrawingModal({ visible, onClose, onAttach }: DiaryDrawingMo
       if (!drawingFile.exists || (drawingFile.info().size ?? drawingFile.size) <= 0) {
         throw new Error('drawing_image_empty');
       }
-      await onAttach(drawingUri, 'image/png', true);
+      await onAttach(drawingUri, 'image/jpeg', true);
       resetAll();
       onClose();
     } catch (cause) {

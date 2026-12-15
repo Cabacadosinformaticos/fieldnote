@@ -68,14 +68,6 @@ export default function TeamScanScreen() {
     >
       <StatusBar style="light" />
 
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        <View style={styles.backgroundDeep} />
-        <View style={styles.backgroundBand} />
-        <View style={styles.backgroundBlobLeft} />
-        <View style={styles.backgroundBlobRight} />
-        <View style={styles.backgroundPill} />
-      </View>
-
       <View style={styles.header}>
         <BackButton onDark onPress={() => router.back()} />
         <Text style={styles.headerTitle}>{tt('team.scan.title')}</Text>
@@ -182,52 +174,6 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
     gap: 20,
-  },
-  backgroundDeep: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '39%',
-    backgroundColor: colors.scanSurface,
-  },
-  backgroundBand: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: '39%',
-    height: 70,
-    backgroundColor: colors.scanHighlight,
-  },
-  backgroundBlobLeft: {
-    position: 'absolute',
-    left: 0,
-    top: '36%',
-    width: 150,
-    height: 220,
-    borderTopRightRadius: 110,
-    borderBottomRightRadius: 110,
-    backgroundColor: '#21342A',
-  },
-  backgroundBlobRight: {
-    position: 'absolute',
-    right: 0,
-    top: '33%',
-    width: 150,
-    height: 240,
-    borderTopLeftRadius: 120,
-    borderBottomLeftRadius: 120,
-    backgroundColor: '#1C2C23',
-  },
-  backgroundPill: {
-    position: 'absolute',
-    left: 150,
-    right: 0,
-    bottom: '32%',
-    height: 50,
-    borderTopLeftRadius: 25,
-    borderBottomLeftRadius: 25,
-    backgroundColor: '#2B3D31',
   },
   header: {
     height: 48,

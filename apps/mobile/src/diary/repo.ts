@@ -10,6 +10,7 @@ import {
   type MergeDeltaPlan,
 } from './merge';
 import type {
+  DiaryAttachmentKind,
   DiaryMark,
   DiaryMediaItem,
   DiaryNoteRemote,
@@ -69,6 +70,7 @@ type LocalMediaRow = {
   sha256: string;
   state: 'local' | 'uploaded';
   media_object_id: string | null;
+  kind: string | null;
 };
 
 type SyncStateRow = {
@@ -152,6 +154,13 @@ function toLocalNote(row: NoteRow): LocalDiaryNote {
   };
 }
 
+function toAttachmentKind(value: string | null): DiaryAttachmentKind | null {
+  if (value === 'photo' || value === 'video' || value === 'audio' || value === 'drawing') {
+    return value;
+  }
+  return null;
+}
+
 function toLocalMedia(row: LocalMediaRow): LocalDiaryMedia {
   return {
     id: row.id,
@@ -162,6 +171,7 @@ function toLocalMedia(row: LocalMediaRow): LocalDiaryMedia {
     sha256: row.sha256,
     state: row.state === 'uploaded' ? 'uploaded' : 'local',
     mediaObjectId: row.media_object_id,
+    kind: toAttachmentKind(row.kind),
   };
 }
 
@@ -359,7 +369,7 @@ export async function listLocalMediaCountsByStudy(
     `SELECT m.note_id AS note_id, COUNT(*) AS total
      FROM diary_media_local m
      INNER JOIN diary_notes n ON n.id = m.note_id
-     WHERE n.study_id = ?
+     WHERE n.study_id = ? AND m.state = 'local'
      GROUP BY m.note_id`,
     [studyId],
   );
@@ -632,8 +642,8 @@ export async function insertLocalDiaryMedia(
   const db = await queueDatabase();
   await db.runAsync(
     `INSERT INTO diary_media_local
-       (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id, kind)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       item.id,
       item.noteId,
@@ -643,6 +653,7 @@ export async function insertLocalDiaryMedia(
       item.sha256,
       item.state,
       item.mediaObjectId,
+      item.kind ?? null,
     ],
   );
   if (studyId) {
@@ -695,31 +706,42 @@ export async function touchLocalNoteDirty(
   notifyDiary(existing.studyId);
 }
 
-/** Removes a synced server attachment reference from a local note and marks it dirty. */
+/** Removes a synced server attachment reference from a local note, drops any local cache row, and marks the note dirty. */
 export async function removeServerMediaFromLocalNote(
   noteId: string,
   mediaId: string,
   updatedByName?: string | null,
-): Promise<void> {
+): Promise<string[]> {
   const db = await queueDatabase();
   const row = await db.getFirstAsync<NoteRow>(
     'SELECT * FROM diary_notes WHERE id = ?',
     [noteId],
   );
   if (!row) {
-    return;
+    return [];
   }
   const existing = toLocalNote(row);
   const nextMedia = existing.media.filter((item) => item.id !== mediaId);
   const nextBase = nextBaseVersionForEdit(existing);
   const now = new Date().toISOString();
-  await db.runAsync(
-    `UPDATE diary_notes
-     SET media = ?, dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
-     WHERE id = ?`,
-    [JSON.stringify(nextMedia), now, updatedByName ?? existing.updatedByName, nextBase, noteId],
+  const cachedRows = await db.getAllAsync<{ local_uri: string }>(
+    'SELECT local_uri FROM diary_media_local WHERE note_id = ? AND media_object_id = ?',
+    [noteId, mediaId],
   );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE diary_notes
+       SET media = ?, dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
+       WHERE id = ?`,
+      [JSON.stringify(nextMedia), now, updatedByName ?? existing.updatedByName, nextBase, noteId],
+    );
+    await db.runAsync(
+      'DELETE FROM diary_media_local WHERE note_id = ? AND media_object_id = ?',
+      [noteId, mediaId],
+    );
+  });
   notifyDiary(existing.studyId);
+  return cachedRows.map((item) => item.local_uri);
 }
 
 /** Updates a note's marks JSON (used to backfill uploaded audio media_id before pushing). */
@@ -811,15 +833,29 @@ export async function applySyncedTab(remote: DiaryTabRemote): Promise<void> {
   notifyDiary(remote.study_id);
 }
 
-/** Persists a server-returned note as clean and clears uploaded local media rows. */
+async function pruneOrphanedUploadedMedia(
+  db: Awaited<ReturnType<typeof queueDatabase>>,
+  noteId: string,
+  remoteMedia: readonly DiaryMediaItem[],
+): Promise<void> {
+  const activeIds = new Set(remoteMedia.map((item) => item.id));
+  const uploadedRows = await db.getAllAsync<{ id: string; media_object_id: string | null }>(
+    "SELECT id, media_object_id FROM diary_media_local WHERE note_id = ? AND state = 'uploaded'",
+    [noteId],
+  );
+  for (const row of uploadedRows) {
+    if (!row.media_object_id || !activeIds.has(row.media_object_id)) {
+      await db.runAsync('DELETE FROM diary_media_local WHERE id = ?', [row.id]);
+    }
+  }
+}
+
+/** Persists a server-returned note as clean while retaining local file caches still referenced by the note. */
 export async function applySyncedNote(remote: DiaryNoteRemote): Promise<void> {
   const db = await queueDatabase();
   await db.withTransactionAsync(async () => {
     await db.runAsync(UPSERT_NOTE_SQL, noteParams(remoteNoteToLocal(remote)));
-    await db.runAsync(
-      "DELETE FROM diary_media_local WHERE note_id = ? AND state = 'uploaded'",
-      [remote.id],
-    );
+    await pruneOrphanedUploadedMedia(db, remote.id, remote.media ?? []);
   });
   notifyDiary(remote.study_id);
 }
@@ -904,6 +940,7 @@ export async function applyServerDelta(
     }
     for (const note of plan.upsertNotes) {
       await db.runAsync(UPSERT_NOTE_SQL, noteParams(note));
+      await pruneOrphanedUploadedMedia(db, note.id, note.media);
     }
     await db.runAsync(
       `INSERT INTO diary_sync_state (study_id, cursor, last_synced_at)

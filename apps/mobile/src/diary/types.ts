@@ -68,6 +68,8 @@ export type LocalDiaryNote = {
   baseVersion: number | null;
 };
 
+export type DiaryAttachmentKind = 'photo' | 'video' | 'audio' | 'drawing';
+
 export type LocalDiaryMedia = {
   id: string;
   noteId: string;
@@ -77,6 +79,7 @@ export type LocalDiaryMedia = {
   sha256: string;
   state: 'local' | 'uploaded';
   mediaObjectId: string | null;
+  kind?: DiaryAttachmentKind | null;
 };
 
 export type DiarySyncState = {

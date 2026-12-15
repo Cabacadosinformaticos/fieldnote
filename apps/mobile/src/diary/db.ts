@@ -65,7 +65,8 @@ const CREATE_DIARY_MEDIA_LOCAL = `
     size_bytes INTEGER NOT NULL,
     sha256 TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'local',
-    media_object_id TEXT
+    media_object_id TEXT,
+    kind TEXT
   );
 `;
 
@@ -104,6 +105,7 @@ export async function ensureDiaryTables(db: SQLite.SQLiteDatabase): Promise<void
   await db.execAsync(CREATE_DIARY_NOTES_INDEX);
 
   await db.execAsync(CREATE_DIARY_MEDIA_LOCAL);
+  await ensureColumn(db, 'diary_media_local', 'kind', 'TEXT');
   await db.execAsync(CREATE_DIARY_MEDIA_LOCAL_INDEX);
 
   await db.execAsync(CREATE_DIARY_SYNC_STATE);

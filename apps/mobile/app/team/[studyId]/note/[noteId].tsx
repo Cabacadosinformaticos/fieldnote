@@ -35,14 +35,17 @@ import { DiaryVideoModal } from '@/components/team/DiaryVideoModal';
 import { NoteAttachments } from '@/components/team/NoteAttachments';
 import {
   DiaryMediaError,
+  activeMarkIndex,
   discardDiaryMediaFile,
   ensureDefaultLocalTab,
+  formatDiaryCoordinates,
   formatDiaryWeather,
   formatMarkOffset,
   getLocalNote,
   listLocalMediaForNote,
   listStudyTabs,
   markLocalNoteDeleted,
+  markNoteSavedToast,
   removeLocalDiaryMedia,
   removeMark,
   removeServerDiaryMedia,
@@ -51,6 +54,7 @@ import {
   subscribeDiary,
   syncStudy,
   updateMarkText,
+  type DiaryAttachmentKind,
   type DiaryMark,
   type DiaryMediaItem,
   type LocalDiaryMedia,
@@ -189,6 +193,7 @@ export default function TeamNoteEditorScreen() {
   const [hasPersisted, setHasPersisted] = useState<boolean>(!isNewInitial);
 
   const [locating, setLocating] = useState(false);
+  const [fetchingWeather, setFetchingWeather] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationNeedsSettings, setLocationNeedsSettings] = useState(false);
 
@@ -201,12 +206,17 @@ export default function TeamNoteEditorScreen() {
 
   const [seekRequest, setSeekRequest] = useState<SeekRequest | null>(null);
   const seekNonceRef = useRef(0);
+  const [playbackPositionMs, setPlaybackPositionMs] = useState(0);
+  const [playbackActive, setPlaybackActive] = useState(false);
   const [editingMarkIndex, setEditingMarkIndex] = useState<number | null>(null);
   const [editingMarkText, setEditingMarkText] = useState('');
 
   const savedSnapshotRef = useRef<string>('');
   const hasPersistedRef = useRef<boolean>(!isNewInitial);
   const deletedRef = useRef<boolean>(false);
+  const skipPreventRemoveRef = useRef<boolean>(false);
+  const weatherPromiseRef = useRef<Promise<Record<string, unknown> | null> | null>(null);
+  const locationNonceRef = useRef(0);
   const draftRef = useRef<DraftSnapshot>({
     title: '',
     body: '',
@@ -379,6 +389,10 @@ export default function TeamNoteEditorScreen() {
         return false;
       }
 
+      if (weatherPromiseRef.current) {
+        await weatherPromiseRef.current.catch(() => null);
+      }
+
       const current = draftRef.current;
       const key = snapshotKey(current);
       const hasChanges = key !== savedSnapshotRef.current;
@@ -470,7 +484,7 @@ export default function TeamNoteEditorScreen() {
     shouldAutosaveOnLeave,
     useCallback(
       ({ repeat }) => {
-        if (deletedRef.current) {
+        if (deletedRef.current || skipPreventRemoveRef.current) {
           repeat();
           return;
         }
@@ -486,8 +500,13 @@ export default function TeamNoteEditorScreen() {
     setSaving(true);
     try {
       await persistDraft(true);
-      setSavedNotice(true);
-      setTimeout(() => setSavedNotice(false), 1800);
+      skipPreventRemoveRef.current = true;
+      markNoteSavedToast();
+      if (router.canGoBack()) {
+        router.back();
+      } else if (studyId) {
+        router.replace(teamHref(`/team/${encodeURIComponent(studyId)}`));
+      }
     } finally {
       setSaving(false);
     }
@@ -568,15 +587,45 @@ export default function TeamNoteEditorScreen() {
           ? Math.round(accuracy)
           : null;
 
+      const nonce = ++locationNonceRef.current;
       setSavedNotice(false);
       setLatitude(lat);
       setLongitude(lon);
       setAccuracyM(safeAccuracy);
+      setWeather(null);
+      draftRef.current = {
+        ...draftRef.current,
+        latitude: lat,
+        longitude: lon,
+        accuracyM: safeAccuracy,
+        weather: null,
+      };
 
       const net = await NetInfo.fetch().catch(() => null);
-      if (net?.isConnected && net.isInternetReachable !== false) {
-        const fetchedWeather = await fetchCurrentWeather(lat, lon);
-        setWeather(fetchedWeather);
+      if (net === null || net.isConnected !== false) {
+        setFetchingWeather(true);
+        const task = fetchCurrentWeather(lat, lon)
+          .then((fetchedWeather) => {
+            if (locationNonceRef.current !== nonce) {
+              return null;
+            }
+            draftRef.current = {
+              ...draftRef.current,
+              weather: fetchedWeather,
+            };
+            setWeather(fetchedWeather);
+            return fetchedWeather;
+          })
+          .finally(() => {
+            if (weatherPromiseRef.current === task) {
+              weatherPromiseRef.current = null;
+            }
+            if (locationNonceRef.current === nonce) {
+              setFetchingWeather(false);
+            }
+          });
+        weatherPromiseRef.current = task;
+        await task;
       }
     } catch {
       setLocationError(tt('note.locationError'));
@@ -586,6 +635,9 @@ export default function TeamNoteEditorScreen() {
   };
 
   const handleRemoveLocation = () => {
+    locationNonceRef.current += 1;
+    weatherPromiseRef.current = null;
+    setFetchingWeather(false);
     setSavedNotice(false);
     setLatitude(null);
     setLongitude(null);
@@ -599,6 +651,7 @@ export default function TeamNoteEditorScreen() {
     uri: string,
     mimeType: string,
     isTempFile: boolean,
+    kind?: DiaryAttachmentKind,
   ) => {
     if (!studyId || !noteId || !session) {
       return;
@@ -614,6 +667,7 @@ export default function TeamNoteEditorScreen() {
         noteId,
         sourceUri: uri,
         mimeType,
+        kind,
         updatedByName: session.user.name,
       });
       if (isTempFile) {
@@ -656,8 +710,20 @@ export default function TeamNoteEditorScreen() {
 
   const handleSeekMark = (offsetMs: number) => {
     seekNonceRef.current += 1;
+    setPlaybackPositionMs(offsetMs);
+    setPlaybackActive(true);
     setSeekRequest({ offsetMs, nonce: seekNonceRef.current });
   };
+
+  const handlePlaybackProgress = useCallback((positionMs: number, active: boolean) => {
+    setPlaybackPositionMs(positionMs);
+    setPlaybackActive(active);
+  }, []);
+
+  const playingMarkIndex = useMemo(
+    () => (playbackActive ? activeMarkIndex(marks, playbackPositionMs) : -1),
+    [marks, playbackActive, playbackPositionMs],
+  );
 
   const currentTabName = useMemo(() => {
     return tabs.find((tab) => tab.id === tabId)?.name ?? tt('diary.defaultTab');
@@ -741,13 +807,16 @@ export default function TeamNoteEditorScreen() {
       <TextInput
         accessibilityLabel={tt('note.titleLabel')}
         maxLength={200}
+        multiline
         onChangeText={(value) => {
           setSavedNotice(false);
-          setTitle(value);
+          setTitle(value.replace(/[\r\n]+/g, ' '));
         }}
         placeholder={tt('note.titlePlaceholder')}
         placeholderTextColor={colors.textMuted}
+        returnKeyType="done"
         style={styles.titleInput}
+        submitBehavior="blurAndSubmit"
         value={title}
       />
 
@@ -766,29 +835,31 @@ export default function TeamNoteEditorScreen() {
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         </Pressable>
 
-        <View style={[styles.metaRow, styles.metaDivider]}>
-          <Ionicons name="time-outline" size={18} color={colors.textMuted} />
-          <Text style={styles.metaLabel}>{tt('note.dateTimeLabel')}</Text>
-          <Text numberOfLines={1} style={styles.metaValue}>
-            {formatFullRecorded(takenAt)}
-          </Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setSavedNotice(false);
-              setTakenAt(new Date().toISOString());
-            }}
-            style={styles.inlineChip}
-          >
-            <Text style={styles.inlineChipLabel}>{tt('note.dateTimeNow')}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={openDateEditor}
-            style={styles.inlineChip}
-          >
-            <Text style={styles.inlineChipLabel}>{tt('note.dateTimeEdit')}</Text>
-          </Pressable>
+        <View style={[styles.dateTimeBlock, styles.metaDivider]}>
+          <View style={styles.dateTimeTopRow}>
+            <Ionicons name="time-outline" size={18} color={colors.textMuted} />
+            <Text style={styles.metaLabel}>{tt('note.dateTimeLabel')}</Text>
+            <View style={styles.dateTimeActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setSavedNotice(false);
+                  setTakenAt(new Date().toISOString());
+                }}
+                style={styles.inlineChip}
+              >
+                <Text style={styles.inlineChipLabel}>{tt('note.dateTimeNow')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={openDateEditor}
+                style={styles.inlineChip}
+              >
+                <Text style={styles.inlineChipLabel}>{tt('note.dateTimeEdit')}</Text>
+              </Pressable>
+            </View>
+          </View>
+          <Text style={styles.dateTimeValue}>{formatFullRecorded(takenAt)}</Text>
         </View>
 
         <View style={styles.locationBlock}>
@@ -799,15 +870,12 @@ export default function TeamNoteEditorScreen() {
             {latitude !== null && longitude !== null ? (
               <>
                 <View style={styles.locationValues}>
-                  <Text numberOfLines={1} style={styles.locationCoords}>
-                    {latitude.toFixed(4)}, {longitude.toFixed(4)}
+                  <Text numberOfLines={2} style={styles.locationCoords}>
+                    {formatDiaryCoordinates(latitude, longitude, accuracyM)}
                   </Text>
-                  {accuracyM !== null ? (
-                    <Text style={styles.locationSub}>
-                      {tt('note.locationAccuracy', { meters: accuracyM })}
-                    </Text>
-                  ) : null}
-                  {weatherLine ? (
+                  {fetchingWeather ? (
+                    <Text style={styles.locationSub}>{tt('note.weatherLoading')}</Text>
+                  ) : weatherLine ? (
                     <Text style={styles.weatherLine}>{weatherLine}</Text>
                   ) : null}
                 </View>
@@ -863,6 +931,7 @@ export default function TeamNoteEditorScreen() {
           <Text style={styles.sectionHeading}>{tt('conversation.audioPlayerTitle')}</Text>
           {conversationAudioUri ? (
             <DiaryAudioPlayer
+              onProgress={handlePlaybackProgress}
               seekRequest={seekRequest}
               sourceUri={conversationAudioUri}
             />
@@ -873,45 +942,68 @@ export default function TeamNoteEditorScreen() {
           {marks.length > 0 ? (
             <View style={styles.marksBlock}>
               <Text style={styles.marksHint}>{tt('conversation.tapMarkHint')}</Text>
-              {marks.map((mark, index) => (
-                <View key={`${mark.offset_ms}-${index}`} style={styles.markRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={!conversationAudioUri}
-                    onPress={() => handleSeekMark(mark.offset_ms)}
-                    style={({ pressed }) => [styles.markSeekArea, pressed && styles.pressed]}
+              {marks.map((mark, index) => {
+                const isPlayingMark = index === playingMarkIndex;
+                return (
+                  <View
+                    key={`${mark.offset_ms}-${index}`}
+                    style={[styles.markRow, isPlayingMark && styles.markRowActive]}
                   >
-                    <View style={styles.markTimeBadge}>
-                      <Text style={styles.markTimeText}>
-                        {formatMarkOffset(mark.offset_ms)}
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={!conversationAudioUri}
+                      onPress={() => handleSeekMark(mark.offset_ms)}
+                      style={({ pressed }) => [styles.markSeekArea, pressed && styles.pressed]}
+                    >
+                      <View
+                        style={[
+                          styles.markTimeBadge,
+                          isPlayingMark && styles.markTimeBadgeActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.markTimeText,
+                            isPlayingMark && styles.markTimeTextActive,
+                          ]}
+                        >
+                          {formatMarkOffset(mark.offset_ms)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.markText,
+                          isPlayingMark && styles.markTextActive,
+                        ]}
+                      >
+                        {mark.text}
                       </Text>
-                    </View>
-                    <Text style={styles.markText}>{mark.text}</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={tt('conversation.editMarkLabel')}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setEditingMarkIndex(index);
-                      setEditingMarkText(mark.text);
-                    }}
-                    style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="pencil-outline" size={16} color={colors.textMuted} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={tt('conversation.deleteMarkLabel')}
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setSavedNotice(false);
-                      setMarks((prev) => removeMark(prev, index));
-                    }}
-                    style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="trash-outline" size={16} color="#9B1C1C" />
-                  </Pressable>
-                </View>
-              ))}
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={tt('conversation.editMarkLabel')}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setEditingMarkIndex(index);
+                        setEditingMarkText(mark.text);
+                      }}
+                      style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="pencil-outline" size={16} color={colors.textMuted} />
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={tt('conversation.deleteMarkLabel')}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setSavedNotice(false);
+                        setMarks((prev) => removeMark(prev, index));
+                      }}
+                      style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons name="trash-outline" size={16} color="#9B1C1C" />
+                    </Pressable>
+                  </View>
+                );
+              })}
             </View>
           ) : null}
         </Card>
@@ -1114,22 +1206,30 @@ export default function TeamNoteEditorScreen() {
       </Modal>
 
       <DiaryPhotoModal
-        onAttach={handleStageMedia}
+        onAttach={(uri, mimeType, isTempFile) =>
+          handleStageMedia(uri, mimeType, isTempFile, 'photo')
+        }
         onClose={() => setPhotoModalOpen(false)}
         visible={photoModalOpen}
       />
       <DiaryVideoModal
-        onAttach={handleStageMedia}
+        onAttach={(uri, mimeType, isTempFile) =>
+          handleStageMedia(uri, mimeType, isTempFile, 'video')
+        }
         onClose={() => setVideoModalOpen(false)}
         visible={videoModalOpen}
       />
       <DiaryAudioModal
-        onAttach={handleStageMedia}
+        onAttach={(uri, mimeType, isTempFile) =>
+          handleStageMedia(uri, mimeType, isTempFile, 'audio')
+        }
         onClose={() => setAudioModalOpen(false)}
         visible={audioModalOpen}
       />
       <DiaryDrawingModal
-        onAttach={handleStageMedia}
+        onAttach={(uri, mimeType, isTempFile) =>
+          handleStageMedia(uri, mimeType, isTempFile, 'drawing')
+        }
         onClose={() => setDrawingModalOpen(false)}
         visible={drawingModalOpen}
       />
@@ -1211,6 +1311,7 @@ const styles = StyleSheet.create({
     lineHeight: 30,
     color: colors.text,
     paddingVertical: spacing.xs,
+    textAlignVertical: 'top',
   },
   metaCard: {
     borderRadius: radii.xl,
@@ -1236,6 +1337,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: colors.textMuted,
+  },
+  dateTimeBlock: {
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  dateTimeTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  dateTimeActions: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.xs,
+  },
+  dateTimeValue: {
+    paddingLeft: 18 + spacing.sm,
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.text,
   },
   metaValue: {
     flex: 1,
@@ -1273,8 +1397,9 @@ const styles = StyleSheet.create({
   locationCoords: {
     fontFamily: fonts.mono,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
     color: colors.text,
+    textAlign: 'right',
   },
   locationSub: {
     fontFamily: fonts.regular,
@@ -1359,6 +1484,10 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     paddingHorizontal: spacing.sm,
   },
+  markRowActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
   markSeekArea: {
     flex: 1,
     flexDirection: 'row',
@@ -1372,11 +1501,17 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     backgroundColor: colors.primarySoft,
   },
+  markTimeBadgeActive: {
+    backgroundColor: colors.primary,
+  },
   markTimeText: {
     fontFamily: fonts.mono,
     fontSize: 12,
     lineHeight: 16,
     color: colors.primaryDark,
+  },
+  markTimeTextActive: {
+    color: colors.white,
   },
   markText: {
     flex: 1,
@@ -1384,6 +1519,10 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: colors.text,
+  },
+  markTextActive: {
+    fontFamily: fonts.bold,
+    color: colors.primaryDark,
   },
   markIconBtn: {
     width: 34,

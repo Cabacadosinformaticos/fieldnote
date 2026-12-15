@@ -1,6 +1,7 @@
 // Public entrypoint for the offline team field diary repository, sync engine, and React hooks.
 
 export {
+  activeMarkIndex,
   addMark,
   assignMarksMediaId,
   createMark,
@@ -11,11 +12,19 @@ export {
   updateMarkText,
 } from './conversation';
 export { TEAM_FEATURES } from './features';
+export {
+  formatDiaryBytes,
+  formatDiaryCoordinates,
+  formatDiaryNoteDate,
+  formatDiarySyncStatusLabel,
+  formatDiarySyncTime,
+  formatNotePreview,
+  truncateDiaryExcerpt,
+} from './format';
 export { useDiary, type UseDiaryResult } from './hooks';
 export {
   DiaryMediaError,
   discardDiaryMediaFile,
-  formatDiaryBytes,
   mimeTypeForDiaryUri,
   removeLocalDiaryMedia,
   removeServerDiaryMedia,
@@ -41,6 +50,7 @@ export {
   type SaveLocalNoteInput,
   type SaveLocalTabInput,
 } from './repo';
+export { consumeNoteSavedToast, markNoteSavedToast } from './toast';
 export { formatDiaryWeather } from './weather';
 export {
   isNetworkOnline,
@@ -51,6 +61,7 @@ export {
   type SyncStudyResult,
 } from './sync';
 export type {
+  DiaryAttachmentKind,
   DiaryChangesRemote,
   DiaryMark,
   DiaryMediaItem,

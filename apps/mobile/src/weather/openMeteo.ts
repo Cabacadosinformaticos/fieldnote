@@ -5,8 +5,8 @@ import type { WeatherPayload } from '@/queue/types';
 
 import { parseOpenMeteo } from './parse';
 
-// 3 s cap so flaky mobile data never stalls submitting an entry.
-const REQUEST_TIMEOUT_MS = 3_000;
+// 5 s cap so cold emulator/mobile TLS never prematurely drops weather while still failing fast offline.
+const REQUEST_TIMEOUT_MS = 5_000;
 
 // Queries Open-Meteo for current conditions at (lat, lon); returns null on bad coords, timeout or parse failure.
 export async function fetchCurrentWeather(

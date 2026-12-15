@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { tt } from '@/i18n/tt';
+import { team } from '@/i18n/team';
 
+import { formatDiarySyncStatusLabel } from './format';
 import {
   countDirtyChanges,
   getSyncState,
@@ -35,18 +36,15 @@ export type UseDiaryResult = {
 };
 
 function statusLabelFor(status: DiarySyncStatus, dirtyCount: number): string {
-  switch (status) {
-    case 'syncing':
-      return tt('diary.sync.syncing');
-    case 'offline':
-      return tt('diary.sync.offline');
-    case 'pending':
-      return dirtyCount === 1
-        ? tt('diary.sync.pendingOne')
-        : tt('diary.sync.pending', { count: dirtyCount });
-    case 'synced':
-      return tt('diary.sync.synced');
-  }
+  return formatDiarySyncStatusLabel(status, dirtyCount, {
+    synced: team['diary.sync.synced'],
+    syncing: team['diary.sync.syncing'],
+    offline: team['diary.sync.offline'],
+    offlinePendingOne: team['diary.sync.offlinePendingOne'],
+    offlinePending: team['diary.sync.offlinePending'],
+    pendingOne: team['diary.sync.pendingOne'],
+    pending: team['diary.sync.pending'],
+  });
 }
 
 /**

@@ -126,3 +126,23 @@ export function assignMarksMediaId(
     mark.media_id ? { ...mark } : { ...mark, media_id: mediaId },
   );
 }
+
+/** Returns the index of the last mark whose `offset_ms` is at or before `positionMs`, or -1. */
+export function activeMarkIndex(
+  marks: readonly DiaryMark[],
+  positionMs: number,
+): number {
+  if (!Number.isFinite(positionMs) || positionMs < 0 || marks.length === 0) {
+    return -1;
+  }
+  let bestIndex = -1;
+  let bestOffset = -1;
+  for (let index = 0; index < marks.length; index += 1) {
+    const offset = marks[index].offset_ms;
+    if (offset <= positionMs && offset >= bestOffset) {
+      bestOffset = offset;
+      bestIndex = index;
+    }
+  }
+  return bestIndex;
+}

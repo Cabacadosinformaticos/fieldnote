@@ -11,10 +11,10 @@ import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Pill } from '@/components/Pill';
 import { Screen } from '@/components/Screen';
-import { formatRecorded } from '@/components/daily/entryFormat';
 import { DeviceInfoSheet } from '@/components/team/DeviceInfoSheet';
 import {
   countDirtyChangesByStudy,
+  formatDiarySyncTime,
   listSyncStates,
   subscribeDiary,
   syncAllTeamStudies,
@@ -133,7 +133,7 @@ export default function TeamStudiesScreen() {
         <View style={styles.list}>
           {rows.map(({ session, syncState, dirtyCount }) => {
             const lastSyncLabel = syncState?.lastSyncedAt
-              ? tt('team.lastSync', { when: formatRecorded(syncState.lastSyncedAt) })
+              ? tt('team.lastSync', { when: formatDiarySyncTime(syncState.lastSyncedAt) })
               : tt('team.neverSynced');
 
             return (
