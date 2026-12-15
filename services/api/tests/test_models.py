@@ -111,6 +111,12 @@ DOCUMENT_TABLES = {
     "tag",
     "activity_template",
     "user_account",
+    # Team field diary (migration 0015).
+    "team_device",
+    "team_pairing",
+    "diary_tab",
+    "diary_note",
+    "diary_note_media",
 }
 
 # The document uses a bigint sequence for the outbox and the audit log, and the lease name as key.
