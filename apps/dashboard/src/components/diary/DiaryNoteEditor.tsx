@@ -396,7 +396,7 @@ export default function DiaryNoteEditor({
       return
     }
     const coords = parseCoordinates()
-    if (!coords.ok) {
+    if (coords.ok === false) {
       setErrorMessage(coords.message)
       return
     }
@@ -477,7 +477,7 @@ export default function DiaryNoteEditor({
       return
     }
     const coords = parseCoordinates()
-    if (!coords.ok) {
+    if (coords.ok === false) {
       setErrorMessage(coords.message)
       setSavingCopy(false)
       return
