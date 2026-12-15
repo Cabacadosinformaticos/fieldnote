@@ -26,6 +26,11 @@ class StudyStatus(StrEnum):
     CLOSED = "closed"
 
 
+class StudyKind(StrEnum):
+    PARTICIPANTS = "participants"
+    TEAM = "team"
+
+
 class ScheduleStyle(StrEnum):
     FIXED = "fixed"
     BALANCED = "balanced"
@@ -162,6 +167,7 @@ def _enum(enum_cls: type[StrEnum], name: str) -> ENUM:
 user_role = _enum(UserRole, "user_role")
 study_role = _enum(StudyRole, "study_role")
 study_status = _enum(StudyStatus, "study_status")
+study_kind = _enum(StudyKind, "study_kind")
 schedule_style = _enum(ScheduleStyle, "schedule_style")
 today_free_entry_display = _enum(TodayFreeEntryDisplay, "today_free_entry_display")
 participant_status = _enum(ParticipantStatus, "participant_status")

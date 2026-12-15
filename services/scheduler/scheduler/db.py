@@ -210,7 +210,7 @@ def load_running_studies(conn: Connection) -> list[StudyRow]:
         SELECT id, status, timezone, max_prompts_per_day, max_prompts_per_slot,
                schedule_style, starts_on, ends_on
         FROM study
-        WHERE status = 'running'
+        WHERE status = 'running' AND kind = 'participants'
         ORDER BY id
         """
     ).fetchall()

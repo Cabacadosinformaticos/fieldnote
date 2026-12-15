@@ -24,6 +24,7 @@ DOWNLOAD_URL_TTL_SECONDS = 10 * 60
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 OBJECT_KEY_PREFIX = "entries"
 FIELD_NOTE_KEY_PREFIX = "field-notes"
+DIARY_KEY_PREFIX = "diary"
 # The media worker writes the JPEG preview next to the original (media_worker/storage.py).
 THUMBNAIL_SUFFIX = ".thumb.jpg"
 _NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NoSuchObject", "NotFound"})
@@ -139,6 +140,16 @@ def field_note_object_key(owner_id: uuid.UUID, note_id: uuid.UUID, media_id: uui
 def field_note_object_prefix(owner_id: uuid.UUID, note_id: uuid.UUID) -> str:
     """Key prefix used to enforce field-note ownership on uploaded media."""
     return f"{FIELD_NOTE_KEY_PREFIX}/{owner_id}/{note_id}/"
+
+
+def diary_object_key(study_id: uuid.UUID, note_id: uuid.UUID, media_id: uuid.UUID) -> str:
+    """Object key for team diary attachments, scoped by study and note."""
+    return f"{DIARY_KEY_PREFIX}/{study_id}/{note_id}/{media_id}"
+
+
+def diary_object_prefix(study_id: uuid.UUID, note_id: uuid.UUID) -> str:
+    """Key prefix used to enforce study and note ownership on team diary media."""
+    return f"{DIARY_KEY_PREFIX}/{study_id}/{note_id}/"
 
 
 @lru_cache(maxsize=8)

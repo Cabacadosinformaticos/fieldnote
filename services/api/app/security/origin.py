@@ -18,8 +18,8 @@ APP_IOS = "app_ios"
 SCHEDULED_TASK = "scheduled_task"
 AUTOMATIC_TASK = "automatic_task"
 
-_APP_PATHS = ("/api/v1/participation", "/api/v1/account", "/api/v1/pool")
-_APP_SCHEMES = frozenset({"device", "account"})
+_APP_PATHS = ("/api/v1/participation", "/api/v1/account", "/api/v1/pool", "/api/v1/team")
+_APP_SCHEMES = frozenset({"device", "account", "team"})
 
 # A forwarded chain is a handful of addresses; anything longer is not a value Traefik produced.
 _MAX_FORWARDED_FOR_LENGTH = 512

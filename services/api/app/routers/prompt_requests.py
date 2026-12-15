@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models.enums import StudyRole
+from app.models.enums import StudyKind, StudyRole
 from app.schemas.prompt_requests import PromptRequestCreate, PromptRequestOut
 from app.security.deps import StudyAccess, require_study_role
 from app.services import prompt_requests
+from app.services.studies import ensure_kind, get_study
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["prompt-requests"])
 
@@ -37,6 +38,7 @@ def create_prompt_requests(
 ) -> list[PromptRequestOut]:
     """Queue immediate prompt requests (202 Accepted; scheduled asynchronously by the scheduler)."""
     # 202 and not 200: the work is not done when we answer. The portal polls the GET below.
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return prompt_requests.create_prompt_requests(session, access.user, study_id, payload)
 
 
@@ -50,6 +52,7 @@ def list_prompt_requests(
 ) -> list[PromptRequestOut]:
     """List recent immediate prompt requests and their scheduling outcome for a study."""
     # The outcome (status and reason) comes from the scheduler, not from the API.
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return prompt_requests.list_prompt_requests(
         session,
         study_id,

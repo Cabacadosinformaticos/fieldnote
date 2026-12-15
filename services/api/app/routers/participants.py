@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.errors import ApiError
 from app.models import Participant, Study
-from app.models.enums import ParticipantStatus, StudyRole
+from app.models.enums import ParticipantStatus, StudyKind, StudyRole
 from app.schemas.participants import (
     ApprovalOut,
     AvailabilityIntervalOut,
@@ -25,6 +25,7 @@ from app.schemas.participants import (
 from app.security.deps import StudyAccess, require_study_role
 from app.services import participants as service
 from app.services.push_notice import notify_participation_decided
+from app.services.studies import ensure_kind
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["participants"])
 
@@ -39,6 +40,7 @@ def _study(session: Session, study_id: uuid.UUID) -> Study:
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     return study
 
 

@@ -8,9 +8,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_session
+from app.models.enums import StudyKind
 from app.schemas.plan import StudyPlanOut
 from app.security.deps import StudyAccess, require_study_role
 from app.services import plan
+from app.services.studies import ensure_kind, get_study
 
 router = APIRouter(prefix="/studies/{study_id}", tags=["plan"])
 
@@ -28,4 +30,5 @@ def get_study_plan(
 ) -> dict[str, object]:
     """Return the scheduler's planned/unplanned prompts and availability for a study date."""
     # The date is a query parameter named "date" because the page shows one day at a time.
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return plan.study_plan(session, study_id, plan_date)

@@ -27,11 +27,13 @@ from app.models.base import Base
 from app.models.enums import (
     QuestionKind,
     ScheduleStyle,
+    StudyKind,
     StudyRole,
     StudyStatus,
     TodayFreeEntryDisplay,
     question_kind,
     schedule_style,
+    study_kind,
     study_role,
     study_status,
     today_free_entry_display,
@@ -47,6 +49,9 @@ class Study(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(Text)
     description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[StudyKind] = mapped_column(
+        study_kind, server_default=sa_text("'participants'"), default=StudyKind.PARTICIPANTS
+    )
     status: Mapped[StudyStatus] = mapped_column(study_status, server_default=sa_text("'draft'"))
     starts_on: Mapped[date | None] = mapped_column(Date)
     ends_on: Mapped[date | None] = mapped_column(Date)

@@ -33,7 +33,13 @@ from app.config import settings  # noqa: E402
 from app.db import get_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Participant, Study, UserAccount  # noqa: E402
-from app.models.enums import ParticipantStatus, ScheduleStyle, UserRole  # noqa: E402
+from app.models.enums import (  # noqa: E402
+    ParticipantStatus,
+    ScheduleStyle,
+    StudyKind,
+    StudyStatus,
+    UserRole,
+)
 from app.security.passwords import hash_password  # noqa: E402
 from app.security.tokens import create_access_token, hash_token  # noqa: E402
 
@@ -145,9 +151,16 @@ def make_user(session: Session) -> Callable[..., UserAccount]:
 @pytest.fixture
 def make_study(session: Session) -> Callable[..., Study]:
     """Factory fixture that creates a balanced Lisbon-timezone study with a random device salt."""
-    def _make_study(title: str = "A study") -> Study:
+    def _make_study(
+        title: str = "A study",
+        *,
+        kind: StudyKind = StudyKind.PARTICIPANTS,
+        status: StudyStatus = StudyStatus.DRAFT,
+    ) -> Study:
         study = Study(
             title=title,
+            kind=kind,
+            status=status,
             timezone="Europe/Lisbon",
             max_prompts_per_day=4,
             max_prompts_per_slot=2,

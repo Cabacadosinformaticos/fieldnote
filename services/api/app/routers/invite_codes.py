@@ -9,9 +9,11 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.errors import ApiError
 from app.models import InviteCode, Study
+from app.models.enums import StudyKind
 from app.schemas.invite_codes import StudyCodeCreate, StudyCodeOut, StudyCodeUpdate
 from app.security.deps import StudyAccess, require_study_role
 from app.services import invite_codes as service
+from app.services.studies import ensure_kind
 
 router = APIRouter(prefix="/studies/{study_id}/invite-codes", tags=["invite-codes"])
 
@@ -23,6 +25,7 @@ def _study(session: Session, study_id: uuid.UUID) -> Study:
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     return study
 
 

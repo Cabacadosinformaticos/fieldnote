@@ -6,6 +6,7 @@ outbox pipeline from entry uploads so thumbnails and processing work the same wa
 
 import logging
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import delete, func, select, update
@@ -227,6 +228,82 @@ def delete_note(session: Session, owner: UserAccount, note_id: uuid.UUID) -> Non
     session.commit()
 
 
+def stage_media_upload(
+    session: Session,
+    *,
+    object_key_builder: Callable[[uuid.UUID], str],
+    mime_type: str,
+    size_bytes: int,
+    sha256: str,
+    endpoint: str,
+    allow_video: bool,
+) -> tuple[MediaObject, str, datetime]:
+    """Validate MIME/size limits, stage a PENDING MediaObject row, and return a presigned PUT."""
+    normalized_mime = mime_type.strip().lower()
+    max_bytes = entries_upload.MEDIA_LIMITS.get(normalized_mime)
+    prefixes = ("image/", "audio/", "video/") if allow_video else ("image/", "audio/")
+    if max_bytes is None or not normalized_mime.startswith(prefixes):
+        raise ApiError(422, "unsupported_media_type", MEDIA_ERROR_MESSAGE)
+    if size_bytes > max_bytes:
+        raise ApiError(422, "media_too_large", MEDIA_TOO_LARGE_MESSAGE)
+
+    media_id = uuid.uuid4()
+    key = object_key_builder(media_id)
+    upload_url, expires_at = storage.presign_put(
+        key, normalized_mime, size_bytes, endpoint=endpoint
+    )
+    media = MediaObject(
+        id=media_id,
+        entry_id=None,
+        object_key=key,
+        mime_type=normalized_mime,
+        size_bytes=size_bytes,
+        sha256=sha256.lower(),
+        status=MediaStatus.PENDING,
+    )
+    session.add(media)
+    return media, upload_url, expires_at
+
+
+def delete_removed_media_objects(session: Session, removed_ids: set[uuid.UUID]) -> None:
+    """Delete unlinked MediaObject rows and best-effort remove their objects from S3."""
+    for media_id in removed_ids:
+        media = session.get(MediaObject, media_id)
+        if media is not None:
+            try:
+                storage.delete_object(media.object_key)
+            except Exception:
+                logger.exception(
+                    "cannot delete removed field note media object %s; removing its database row",
+                    media.id,
+                )
+            session.delete(media)
+
+
+def mark_media_uploaded_and_enqueue(session: Session, media: MediaObject) -> None:
+    """Flip a pending media row to UPLOADED and enqueue media worker processing."""
+    session.execute(
+        update(MediaObject)
+        .where(MediaObject.id == media.id)
+        .values(status=MediaStatus.UPLOADED)
+    )
+    media.status = MediaStatus.UPLOADED
+    outbox.enqueue_media_process(session, media)
+
+
+def presign_media_urls(
+    media: MediaObject, endpoint: str | None = None
+) -> tuple[str | None, datetime | None, str | None]:
+    """Return presigned GET and thumbnail URLs once the media worker finishes processing."""
+    if media.status != MediaStatus.PROCESSED:
+        return None, None, None
+    url, expires_at = storage.presign_get(media.object_key, endpoint=endpoint)
+    thumbnail_url, _ = storage.presign_get(
+        media.object_key + storage.THUMBNAIL_SUFFIX, endpoint=endpoint
+    )
+    return url, expires_at, thumbnail_url
+
+
 def request_upload(
     session: Session,
     owner: UserAccount,
@@ -237,36 +314,24 @@ def request_upload(
 
     ``endpoint`` is the dashboard gateway the request came through; None means the default one.
     """
-    mime_type = payload.mime_type.strip().lower()
-    max_bytes = entries_upload.MEDIA_LIMITS.get(mime_type)
-    # Field notes only take images and audio, even though the shared error text mentions video.
-    if max_bytes is None or not mime_type.startswith(("image/", "audio/")):
-        raise ApiError(422, "unsupported_media_type", MEDIA_ERROR_MESSAGE)
-    if payload.size_bytes > max_bytes:
-        raise ApiError(422, "media_too_large", MEDIA_TOO_LARGE_MESSAGE)
-
-    media_id = uuid.uuid4()
-    key = storage.field_note_object_key(owner.id, payload.note_id, media_id)
-    # Signed on a dashboard gateway because field notes are uploaded from the browser, not mobile.
-    upload_url, expires_at = storage.presign_put(
-        key, mime_type, payload.size_bytes, endpoint=endpoint or storage.dashboard_endpoint()
-    )
-    media = MediaObject(
-        id=media_id,
-        entry_id=None,
-        object_key=key,
-        mime_type=mime_type,
+    media, upload_url, expires_at = stage_media_upload(
+        session,
+        object_key_builder=lambda media_id: storage.field_note_object_key(
+            owner.id, payload.note_id, media_id
+        ),
+        mime_type=payload.mime_type,
         size_bytes=payload.size_bytes,
-        sha256=payload.sha256.lower(),
-        status=MediaStatus.PENDING,
+        sha256=payload.sha256,
+        endpoint=endpoint or storage.dashboard_endpoint(),
+        # Field notes only take images and audio, even though the shared error text mentions video.
+        allow_video=False,
     )
-    session.add(media)
     session.commit()
     return FieldNoteUploadResponse(
         media_object_id=media.id,
         upload_url=upload_url,
         method="PUT",
-        headers={"Content-Type": mime_type, "Content-Length": str(media.size_bytes)},
+        headers={"Content-Type": media.mime_type, "Content-Length": str(media.size_bytes)},
         expires_at=expires_at,
     )
 
@@ -340,17 +405,7 @@ def _replace_media(
     ).all()
     existing_ids = {link.media_object_id for link in existing_links}
     removed_ids = existing_ids - set(requested_ids)
-    for media_id in removed_ids:
-        media = session.get(MediaObject, media_id)
-        if media is not None:
-            try:
-                storage.delete_object(media.object_key)
-            except Exception:
-                logger.exception(
-                    "cannot delete removed field note media object %s; removing its database row",
-                    media.id,
-                )
-            session.delete(media)
+    delete_removed_media_objects(session, removed_ids)
     session.execute(delete(FieldNoteMedia).where(FieldNoteMedia.field_note_id == note.id))
     for position, media in enumerate(media_rows):
         session.add(
@@ -358,13 +413,7 @@ def _replace_media(
         )
         # On updates we only re-enqueue newly attached media so untouched files are not reprocessed.
         if enqueue_all or media.id not in existing_ids:
-            session.execute(
-                update(MediaObject)
-                .where(MediaObject.id == media.id)
-                .values(status=MediaStatus.UPLOADED)
-            )
-            media.status = MediaStatus.UPLOADED
-            outbox.enqueue_media_process(session, media)
+            mark_media_uploaded_and_enqueue(session, media)
 
 
 def _note_out(session: Session, note: FieldNote, endpoint: str | None = None) -> FieldNoteOut:
@@ -394,12 +443,7 @@ def _note_out(session: Session, note: FieldNote, endpoint: str | None = None) ->
 
 def _media_out(media: MediaObject, endpoint: str | None = None) -> FieldNoteMediaOut:
     """Expose presigned read URLs only after the media worker finishes processing."""
-    url = expires_at = thumbnail_url = None
-    if media.status == MediaStatus.PROCESSED:
-        url, expires_at = storage.presign_get(media.object_key, endpoint=endpoint)
-        thumbnail_url, _ = storage.presign_get(
-            media.object_key + storage.THUMBNAIL_SUFFIX, endpoint=endpoint
-        )
+    url, expires_at, thumbnail_url = presign_media_urls(media, endpoint=endpoint)
     return FieldNoteMediaOut(
         id=media.id,
         mime_type=media.mime_type,

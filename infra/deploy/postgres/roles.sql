@@ -137,7 +137,7 @@ $$;
 -- ---------------------------------------------------------------------------
 
 GRANT SELECT (
-    id, status, timezone, max_prompts_per_day, max_prompts_per_slot,
+    id, status, kind, timezone, max_prompts_per_day, max_prompts_per_slot,
     schedule_style, starts_on, ends_on
 ) ON TABLE public.study TO fieldnote_scheduler;
 

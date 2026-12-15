@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from app.models.enums import (
     QuestionKind,
     ScheduleStyle,
+    StudyKind,
     StudyRole,
     StudyStatus,
     TodayFreeEntryDisplay,
@@ -54,16 +55,17 @@ def validate_question(kind: QuestionKind, text: str, options: list[str]) -> tupl
 
 
 class StudyCreate(BaseModel):
-    """Initial study configuration when a researcher creates a draft study."""
+    """Initial study configuration when a researcher creates a study."""
 
     title: str = Field(min_length=1)
     description: str | None = None
+    kind: StudyKind = StudyKind.PARTICIPANTS
     starts_on: date | None = None
     ends_on: date | None = None
-    timezone: str = Field(min_length=1)
-    max_prompts_per_day: int = Field(ge=1)
-    max_prompts_per_slot: int = Field(ge=1)
-    schedule_style: ScheduleStyle
+    timezone: str | None = None
+    max_prompts_per_day: int | None = Field(default=None, ge=1)
+    max_prompts_per_slot: int | None = Field(default=None, ge=1)
+    schedule_style: ScheduleStyle | None = None
     today_free_entry_display: TodayFreeEntryDisplay | None = None
     consent_text: str | None = None
     collaborators: list[str] = Field(default_factory=list)
@@ -75,13 +77,39 @@ class StudyCreate(BaseModel):
 
     @field_validator("timezone")
     @classmethod
-    def _validate_timezone(cls, value: str) -> str:
+    def _validate_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         return _timezone(value)
 
     @model_validator(mode="after")
-    def _validate_dates(self) -> "StudyCreate":
+    def _validate_dates_and_kind(self) -> "StudyCreate":
         if self.starts_on and self.ends_on and self.starts_on > self.ends_on:
             raise ValueError("starts_on must not be after ends_on")
+        if self.kind == StudyKind.PARTICIPANTS:
+            missing = [
+                field
+                for field in (
+                    "timezone",
+                    "max_prompts_per_day",
+                    "max_prompts_per_slot",
+                    "schedule_style",
+                )
+                if getattr(self, field) is None
+            ]
+            if missing:
+                raise ValueError(
+                    f"missing required fields for participants study: {', '.join(missing)}"
+                )
+        else:
+            if self.timezone is None:
+                self.timezone = "UTC"
+            if self.max_prompts_per_day is None:
+                self.max_prompts_per_day = 1
+            if self.max_prompts_per_slot is None:
+                self.max_prompts_per_slot = 1
+            if self.schedule_style is None:
+                self.schedule_style = ScheduleStyle.BALANCED
         return self
 
 
@@ -108,6 +136,7 @@ class StudyOut(BaseModel):
     id: uuid.UUID
     title: str
     description: str | None
+    kind: StudyKind
     status: StudyStatus
     starts_on: date | None
     ends_on: date | None

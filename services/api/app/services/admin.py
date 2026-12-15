@@ -35,7 +35,14 @@ from app.models import (
     StudyMember,
     UserAccount,
 )
-from app.models.enums import AuditActorType, ParticipantStatus, StudyRole, StudyStatus, UserRole
+from app.models.enums import (
+    AuditActorType,
+    ParticipantStatus,
+    StudyKind,
+    StudyRole,
+    StudyStatus,
+    UserRole,
+)
 from app.security.audit import record
 from app.security.passwords import hash_password
 from app.services import account_links
@@ -350,9 +357,9 @@ def unlock_account(session: Session, actor: UserAccount, user_id: uuid.UUID) -> 
 def _study_adherence(session: Session, study: Study) -> tuple[float | None, str | None]:
     """The percentage the study overview shows, and the period it covers.
 
-    A draft has no data yet, so the list shows a dash instead of a zero.
+    A draft or team study has no participant prompt adherence, so the list shows a dash.
     """
-    if study.status == StudyStatus.DRAFT:
+    if study.status == StudyStatus.DRAFT or study.kind == StudyKind.TEAM:
         return None, None
     detail = overview_service.study_overview(session, study.id)
     key, period = (

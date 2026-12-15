@@ -9,6 +9,7 @@ from app.models.account import (
 from app.models.activity_template import ActivityTemplate
 from app.models.audit import AuditLog
 from app.models.base import Base
+from app.models.diary import DiaryNote, DiaryNoteMedia, DiaryTab, TeamDevice, TeamPairing
 from app.models.entry import Entry, EntryTag, MediaObject
 from app.models.erasure import ErasureFileDeletion, ErasureRequest
 from app.models.field_note import FieldNote, FieldNoteMedia
@@ -37,6 +38,9 @@ __all__ = [
     "Availability",
     "Base",
     "Consent",
+    "DiaryNote",
+    "DiaryNoteMedia",
+    "DiaryTab",
     "Entry",
     "EntryTag",
     "ErasureFileDeletion",
@@ -63,5 +67,7 @@ __all__ = [
     "StudyMember",
     "StudyQuestion",
     "Tag",
+    "TeamDevice",
+    "TeamPairing",
     "UserAccount",
 ]

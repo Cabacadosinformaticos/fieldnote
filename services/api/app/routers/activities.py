@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.db import get_session
-from app.models.enums import StudyRole
+from app.models.enums import StudyKind, StudyRole
 from app.schemas.activities import ActivityCreate, ActivityOut, ActivityUpdate
 from app.security.deps import StudyAccess, require_study_role
 from app.services import activities
+from app.services.studies import ensure_kind, get_study
 
 router = APIRouter(tags=["activities"])
 
@@ -33,6 +34,7 @@ def list_activities(
     session: SessionDep,
 ) -> list[ActivityOut]:
     """List all activities configured for a study."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return activities.list_activities(session, study_id)
 
 
@@ -44,6 +46,7 @@ def create_activity(
     session: SessionDep,
 ) -> ActivityOut:
     """Add a new activity to a draft or running study (PI / co-investigator only)."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return activities.create_activity(session, access.user, study_id, payload)
 
 
@@ -55,6 +58,7 @@ def get_activity(
     session: SessionDep,
 ) -> ActivityOut:
     """Fetch a single activity within the study."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return activities.get_activity(session, study_id, activity_id)
 
 
@@ -67,6 +71,7 @@ def update_activity(
     session: SessionDep,
 ) -> ActivityOut:
     """Partially update an activity's settings or schedule window."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     return activities.update_activity(session, access.user, study_id, activity_id, payload)
 
 
@@ -78,4 +83,5 @@ def delete_activity(
     session: SessionDep,
 ) -> None:
     """Delete an activity from a study."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     activities.delete_activity(session, access.user, study_id, activity_id)

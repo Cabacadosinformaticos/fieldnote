@@ -3,7 +3,7 @@
 import hmac
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import Depends, Header
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.errors import ApiError
-from app.models import Participant, StudyMember, UserAccount
+from app.models import Participant, Study, StudyMember, TeamDevice, UserAccount
 from app.models.enums import StudyRole, UserRole
 from app.security import tokens
 
@@ -117,3 +117,41 @@ def current_participant(
     if not hmac.compare_digest(participant.device_token_hash, digest):
         raise ApiError(401, "invalid_device_token", "The device token is invalid.")
     return participant
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def current_team_device(
+    session: Annotated[Session, Depends(get_session)],
+    authorization: Annotated[str | None, Header(alias="Authorization")] = None,
+) -> TeamDevice:
+    """Authenticate a researcher phone via ``Authorization: Team <token>``."""
+    scheme, _, raw = (authorization or "").partition(" ")
+    token = raw.strip()
+    if scheme.lower() != "team" or not token:
+        raise ApiError(401, "not_authenticated", "A team device token is required.")
+
+    digest = tokens.hash_token(token)
+    device = session.scalar(select(TeamDevice).where(TeamDevice.token_hash == digest))
+    if (
+        device is None
+        or not hmac.compare_digest(device.token_hash, digest)
+        or device.revoked_at is not None
+    ):
+        raise ApiError(401, "invalid_team_token", "The team device token is invalid.")
+
+    now = datetime.now(UTC)
+    user = session.get(UserAccount, device.user_id)
+    if user is None or (user.locked_until is not None and _aware(user.locked_until) > now):
+        raise ApiError(401, "invalid_team_token", "The team device token is invalid.")
+    if session.get(StudyMember, (device.study_id, device.user_id)) is None:
+        raise ApiError(401, "invalid_team_token", "The team device token is invalid.")
+    if session.get(Study, device.study_id) is None:
+        raise ApiError(401, "invalid_team_token", "The team device token is invalid.")
+
+    if device.last_seen_at is None or (now - _aware(device.last_seen_at)) >= timedelta(minutes=1):
+        device.last_seen_at = now
+        session.commit()
+    return device

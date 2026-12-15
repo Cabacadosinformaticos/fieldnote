@@ -120,14 +120,16 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> Respon
         and (page := _dashboard_response(request.url.path))
     ):
         return page
+    error_body: dict[str, object] = {
+        "code": getattr(exc, "code", _error_code(exc.status_code)),
+        "message": getattr(exc, "message", str(exc.detail)),
+    }
+    details = getattr(exc, "details", None)
+    if details is not None:
+        error_body["details"] = details
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            "error": {
-                "code": getattr(exc, "code", _error_code(exc.status_code)),
-                "message": getattr(exc, "message", str(exc.detail)),
-            }
-        },
+        content={"error": error_body},
         headers=exc.headers,
     )
 

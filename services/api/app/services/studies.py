@@ -27,6 +27,8 @@ from app.models import (
 from app.models.enums import (
     ParticipantStatus,
     PromptStatus,
+    ScheduleStyle,
+    StudyKind,
     StudyRole,
     StudyStatus,
     TodayFreeEntryDisplay,
@@ -60,6 +62,16 @@ def ensure_writable(study: Study) -> None:
     """Guard mutations that are forbidden once a study is closed."""
     if study.status == StudyStatus.CLOSED:
         raise ApiError(409, "study_closed", STUDY_CLOSED)
+
+
+def ensure_kind(study: Study, kind: StudyKind) -> None:
+    """Guard routes that apply only to participants studies or only to team studies."""
+    if study.kind != kind:
+        raise ApiError(
+            409,
+            "study_kind_mismatch",
+            f"This action is only valid for {kind.value} studies.",
+        )
 
 
 # Prompt statuses that count towards adherence: a prompt that went out and was answered, is
@@ -215,18 +227,19 @@ def _resolve_collaborators(session: Session, emails: list[str]) -> list[UserAcco
 
 
 def create_study(session: Session, user: UserAccount, payload: StudyCreate) -> Study:
-    """Create a draft study with a fresh per-study device salt and add its initial team."""
+    """Create a study (draft for participants, running for team) and add its initial team."""
     collaborators = _resolve_collaborators(session, payload.collaborators)
     study = Study(
         title=payload.title,
         description=payload.description,
-        status=StudyStatus.DRAFT,
+        kind=payload.kind,
+        status=StudyStatus.RUNNING if payload.kind == StudyKind.TEAM else StudyStatus.DRAFT,
         starts_on=payload.starts_on,
         ends_on=payload.ends_on,
-        timezone=payload.timezone,
-        max_prompts_per_day=payload.max_prompts_per_day,
-        max_prompts_per_slot=payload.max_prompts_per_slot,
-        schedule_style=payload.schedule_style,
+        timezone=payload.timezone or "UTC",
+        max_prompts_per_day=payload.max_prompts_per_day or 1,
+        max_prompts_per_slot=payload.max_prompts_per_slot or 1,
+        schedule_style=payload.schedule_style or ScheduleStyle.BALANCED,
         today_free_entry_display=payload.today_free_entry_display or TodayFreeEntryDisplay.BOTH,
         # Random 32-byte salt isolates device hashes between studies (FR-105).
         device_salt=secrets.token_bytes(32),
@@ -277,6 +290,7 @@ def update_study(
 
     # Merging onto current fields and feeding it back to StudyCreate saves duplicating all the cross-field checks.
     merged = {
+        "kind": study.kind,
         "title": study.title,
         "description": study.description,
         "starts_on": study.starts_on,
@@ -303,7 +317,8 @@ def update_study(
     consent_changed = previous_consent != next_consent
 
     for field in merged:
-        setattr(study, field, getattr(validated, field))
+        if field != "kind":
+            setattr(study, field, getattr(validated, field))
     details: dict[str, object] = {"fields": sorted(changes)}
     if consent_changed:
         # Bump only on real text changes, ignoring whitespace-only edits.
@@ -346,6 +361,7 @@ def _missing_start_requirements(session: Session, study: Study, now: datetime) -
 def start_study(session: Session, user: UserAccount, study_id: uuid.UUID) -> Study:
     """Move a draft study to RUNNING once activity, consent text and valid dates are present."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     if study.status != StudyStatus.DRAFT:
         raise ApiError(409, "invalid_status_transition", "Only a draft study can start.")
     missing = _missing_start_requirements(session, study, datetime.now(UTC))
@@ -517,6 +533,7 @@ def remove_member(
 
 def list_questions(session: Session, study_id: uuid.UUID) -> list[StudyQuestion]:
     """List onboarding questions for a study in display order."""
+    ensure_kind(get_study(session, study_id), StudyKind.PARTICIPANTS)
     statement = (
         select(StudyQuestion)
         .where(StudyQuestion.study_id == study_id)
@@ -537,6 +554,7 @@ def create_question(
 ) -> StudyQuestion:
     """Append a new onboarding question at the end of the study's list."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     ensure_writable(study)
     last = session.scalar(
         select(func.max(StudyQuestion.position)).where(StudyQuestion.study_id == study_id)
@@ -570,6 +588,7 @@ def update_question(
 ) -> StudyQuestion:
     """Edit an onboarding question, revalidating text and options together when kind changes."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     ensure_writable(study)
     question = _get_question(session, study_id, question_id)
 
@@ -601,6 +620,7 @@ def delete_question(
 ) -> None:
     """Delete an onboarding question (existing StudyAnswer rows keep their text snapshot)."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     ensure_writable(study)
     question = _get_question(session, study_id, question_id)
     session.delete(question)
@@ -619,6 +639,7 @@ def reorder_questions(
 ) -> list[StudyQuestion]:
     """Renumber all onboarding questions 1..N; requires an exact permutation of existing IDs."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     ensure_writable(study)
     questions = list_questions(session, study_id)
     existing = {question.id for question in questions}
@@ -646,6 +667,7 @@ def reorder_questions(
 def consent_summary(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     """Count distinct active participants who accepted the study's current consent version."""
     study = get_study(session, study_id)
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     version = consent_version_label(study)
     accepted = session.scalar(
         select(func.count(func.distinct(Consent.participant_id)))
