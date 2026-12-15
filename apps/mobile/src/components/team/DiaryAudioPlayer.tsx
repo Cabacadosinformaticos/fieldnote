@@ -1,0 +1,184 @@
+// Inline expo-audio playback control supporting seek requests for diary audio and conversations.
+
+import { Ionicons } from '@expo/vector-icons';
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { useEffect, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { formatMarkOffset } from '@/diary/conversation';
+import { tt } from '@/i18n/tt';
+import { colors, fonts, radii, spacing } from '@/theme';
+
+export type SeekRequest = {
+  offsetMs: number;
+  nonce: number;
+};
+
+type DiaryAudioPlayerProps = {
+  sourceUri: string | null;
+  label?: string;
+  seekRequest?: SeekRequest | null;
+  compact?: boolean;
+};
+
+/** Renders an accessible play/pause bar with progress and external seek-to-mark support. */
+export function DiaryAudioPlayer({
+  sourceUri,
+  label,
+  seekRequest = null,
+  compact = false,
+}: DiaryAudioPlayerProps) {
+  const player = useAudioPlayer(sourceUri ? { uri: sourceUri } : null, {
+    updateInterval: 200,
+  });
+  const status = useAudioPlayerStatus(player);
+  const lastSeekNonce = useRef<number>(0);
+
+  useEffect(() => {
+    if (!seekRequest || !sourceUri || seekRequest.nonce === lastSeekNonce.current) {
+      return;
+    }
+    lastSeekNonce.current = seekRequest.nonce;
+    const targetSeconds = Math.max(0, seekRequest.offsetMs / 1000);
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
+      .catch(() => undefined)
+      .then(() => player.seekTo(targetSeconds))
+      .then(() => {
+        player.play();
+      })
+      .catch(() => undefined);
+  }, [player, seekRequest, sourceUri]);
+
+  const togglePlay = async () => {
+    if (!sourceUri) {
+      return;
+    }
+    if (status.playing) {
+      player.pause();
+      return;
+    }
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+    }).catch(() => undefined);
+
+    if (
+      status.didJustFinish ||
+      (status.duration > 0 && status.currentTime >= status.duration - 0.15)
+    ) {
+      await player.seekTo(0).catch(() => undefined);
+    }
+    player.play();
+  };
+
+  const currentMs = Math.max(0, Math.round(status.currentTime * 1000));
+  const durationMs = Math.max(0, Math.round(status.duration * 1000));
+  const progressPct =
+    durationMs > 0 ? Math.min(100, Math.round((currentMs / durationMs) * 100)) : 0;
+
+  return (
+    <View style={[styles.container, compact && styles.containerCompact]}>
+      <Pressable
+        accessibilityLabel={
+          status.playing ? tt('note.media.pauseAudio') : tt('note.media.playAudio')
+        }
+        accessibilityRole="button"
+        disabled={!sourceUri}
+        onPress={() => {
+          void togglePlay();
+        }}
+        style={({ pressed }) => [
+          styles.playButton,
+          !sourceUri && styles.disabled,
+          pressed && styles.pressed,
+        ]}
+      >
+        <Ionicons
+          name={status.playing ? 'pause' : 'play'}
+          size={18}
+          color={colors.white}
+        />
+      </Pressable>
+
+      <View style={styles.trackArea}>
+        {label ? (
+          <Text numberOfLines={1} style={styles.label}>
+            {label}
+          </Text>
+        ) : null}
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressFill, { width: `${progressPct}%` }]} />
+        </View>
+        <View style={styles.timesRow}>
+          <Text style={styles.time}>{formatMarkOffset(currentMs)}</Text>
+          <Text style={styles.time}>
+            {durationMs > 0 ? formatMarkOffset(durationMs) : '--:--'}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    backgroundColor: colors.background,
+    padding: spacing.md,
+  },
+  containerCompact: {
+    flex: 1,
+    padding: spacing.sm,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+  },
+  playButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  disabled: {
+    opacity: 0.45,
+  },
+  pressed: {
+    opacity: 0.8,
+  },
+  trackArea: {
+    flex: 1,
+    gap: 4,
+  },
+  label: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.text,
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.divider,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: colors.primary,
+  },
+  timesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  time: {
+    fontFamily: fonts.mono,
+    fontSize: 11,
+    lineHeight: 15,
+    color: colors.textMuted,
+  },
+});

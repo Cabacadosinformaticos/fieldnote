@@ -510,6 +510,7 @@ export type SaveLocalNoteInput = {
   accuracyM?: number | null;
   weather?: Record<string, unknown> | null;
   marks?: DiaryMark[];
+  media?: DiaryMediaItem[];
 };
 
 /** Creates or updates a local diary note, setting dirty=1 and preserving base_version. */
@@ -537,7 +538,7 @@ export async function saveLocalNote(input: SaveLocalNoteInput): Promise<LocalDia
     accuracyM: input.accuracyM !== undefined ? input.accuracyM : (existing?.accuracyM ?? null),
     weather: input.weather !== undefined ? input.weather : (existing?.weather ?? null),
     marks: input.marks ?? existing?.marks ?? [],
-    media: existing?.media ?? [],
+    media: input.media !== undefined ? input.media : (existing?.media ?? []),
     version: existing?.version ?? 1,
     updatedAt: now,
     updatedByName: input.updatedByName ?? existing?.updatedByName ?? null,
@@ -621,6 +622,180 @@ export async function markLocalMediaUploaded(
      WHERE id = ?`,
     [mediaObjectId, id],
   );
+}
+
+/** Inserts a newly staged local attachment row into diary_media_local. */
+export async function insertLocalDiaryMedia(
+  item: LocalDiaryMedia,
+  studyId?: string,
+): Promise<void> {
+  const db = await queueDatabase();
+  await db.runAsync(
+    `INSERT INTO diary_media_local
+       (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      item.id,
+      item.noteId,
+      item.localUri,
+      item.mimeType,
+      item.sizeBytes,
+      item.sha256,
+      item.state,
+      item.mediaObjectId,
+    ],
+  );
+  if (studyId) {
+    notifyDiary(studyId);
+  }
+}
+
+/** Deletes a single row from diary_media_local and returns it for optional file cleanup. */
+export async function deleteLocalDiaryMediaRow(
+  id: string,
+  studyId?: string,
+): Promise<LocalDiaryMedia | null> {
+  const db = await queueDatabase();
+  const row = await db.getFirstAsync<LocalMediaRow>(
+    'SELECT * FROM diary_media_local WHERE id = ?',
+    [id],
+  );
+  if (!row) {
+    return null;
+  }
+  await db.runAsync('DELETE FROM diary_media_local WHERE id = ?', [id]);
+  if (studyId) {
+    notifyDiary(studyId);
+  }
+  return toLocalMedia(row);
+}
+
+/** Marks an existing local note dirty (used after attaching or removing local media). */
+export async function touchLocalNoteDirty(
+  noteId: string,
+  updatedByName?: string | null,
+): Promise<void> {
+  const db = await queueDatabase();
+  const row = await db.getFirstAsync<NoteRow>(
+    'SELECT * FROM diary_notes WHERE id = ?',
+    [noteId],
+  );
+  if (!row) {
+    return;
+  }
+  const existing = toLocalNote(row);
+  const nextBase = nextBaseVersionForEdit(existing);
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE diary_notes
+     SET dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
+     WHERE id = ?`,
+    [now, updatedByName ?? existing.updatedByName, nextBase, noteId],
+  );
+  notifyDiary(existing.studyId);
+}
+
+/** Removes a synced server attachment reference from a local note and marks it dirty. */
+export async function removeServerMediaFromLocalNote(
+  noteId: string,
+  mediaId: string,
+  updatedByName?: string | null,
+): Promise<void> {
+  const db = await queueDatabase();
+  const row = await db.getFirstAsync<NoteRow>(
+    'SELECT * FROM diary_notes WHERE id = ?',
+    [noteId],
+  );
+  if (!row) {
+    return;
+  }
+  const existing = toLocalNote(row);
+  const nextMedia = existing.media.filter((item) => item.id !== mediaId);
+  const nextBase = nextBaseVersionForEdit(existing);
+  const now = new Date().toISOString();
+  await db.runAsync(
+    `UPDATE diary_notes
+     SET media = ?, dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
+     WHERE id = ?`,
+    [JSON.stringify(nextMedia), now, updatedByName ?? existing.updatedByName, nextBase, noteId],
+  );
+  notifyDiary(existing.studyId);
+}
+
+/** Updates a note's marks JSON (used to backfill uploaded audio media_id before pushing). */
+export async function updateLocalNoteMarks(
+  noteId: string,
+  marks: DiaryMark[],
+  studyId?: string,
+): Promise<void> {
+  const db = await queueDatabase();
+  await db.runAsync('UPDATE diary_notes SET marks = ? WHERE id = ?', [
+    JSON.stringify(marks),
+    noteId,
+  ]);
+  if (studyId) {
+    notifyDiary(studyId);
+  }
+}
+
+/** Persists reordered positions for existing tabs inside one transaction. */
+export async function reorderLocalTabs(
+  studyId: string,
+  orderedTabIds: readonly string[],
+): Promise<void> {
+  const db = await queueDatabase();
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    for (let position = 0; position < orderedTabIds.length; position += 1) {
+      const tabId = orderedTabIds[position];
+      const row = await db.getFirstAsync<TabRow>(
+        'SELECT * FROM diary_tabs WHERE id = ? AND study_id = ?',
+        [tabId, studyId],
+      );
+      if (!row) {
+        continue;
+      }
+      const existing = toLocalTab(row);
+      if (existing.position === position) {
+        continue;
+      }
+      const updated: LocalDiaryTab = {
+        ...existing,
+        position,
+        updatedAt: now,
+        dirty: true,
+        baseVersion: nextBaseVersionForEdit(existing),
+      };
+      await db.runAsync(UPSERT_TAB_SQL, tabParams(updated));
+    }
+  });
+  notifyDiary(studyId);
+}
+
+/** Deletes all cached SQLite diary data for a study (used on unpair) and returns local file URIs. */
+export async function clearStudyDiaryData(studyId: string): Promise<string[]> {
+  const db = await queueDatabase();
+  const mediaRows = await db.getAllAsync<{ local_uri: string }>(
+    `SELECT m.local_uri
+     FROM diary_media_local m
+     INNER JOIN diary_notes n ON n.id = m.note_id
+     WHERE n.study_id = ?`,
+    [studyId],
+  );
+  const uris = mediaRows.map((row) => row.local_uri);
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `DELETE FROM diary_media_local
+       WHERE note_id IN (SELECT id FROM diary_notes WHERE study_id = ?)`,
+      [studyId],
+    );
+    await db.runAsync('DELETE FROM diary_notes WHERE study_id = ?', [studyId]);
+    await db.runAsync('DELETE FROM diary_tabs WHERE study_id = ?', [studyId]);
+    await db.runAsync('DELETE FROM diary_sync_state WHERE study_id = ?', [studyId]);
+  });
+  notifyDiary(studyId);
+  return uris;
 }
 
 /** Removes staged local attachment rows for a note after server acknowledgment. */

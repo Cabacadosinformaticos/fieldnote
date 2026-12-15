@@ -12,6 +12,7 @@ import { Card } from '@/components/Card';
 import { Pill } from '@/components/Pill';
 import { Screen } from '@/components/Screen';
 import { formatRecorded } from '@/components/daily/entryFormat';
+import { DeviceInfoSheet } from '@/components/team/DeviceInfoSheet';
 import {
   countDirtyChangesByStudy,
   listSyncStates,
@@ -39,6 +40,7 @@ export default function TeamStudiesScreen() {
   const [rows, setRows] = useState<TeamStudyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedRow, setSelectedRow] = useState<TeamStudyRow | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -144,6 +146,22 @@ export default function TeamStudiesScreen() {
                 <Card style={styles.studyCard}>
                   <View style={styles.studyHeader}>
                     <Text style={styles.studyTitle}>{session.study.title}</Text>
+                    <Pressable
+                      accessibilityLabel={tt('team.device.menuLabel')}
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        setSelectedRow({ session, syncState, dirtyCount });
+                      }}
+                      style={({ pressed }) => [styles.deviceMenuBtn, pressed && styles.pressed]}
+                    >
+                      <Ionicons
+                        name="ellipsis-horizontal"
+                        size={18}
+                        color={colors.textMuted}
+                      />
+                    </Pressable>
                     <Ionicons
                       name="chevron-forward"
                       size={20}
@@ -187,6 +205,18 @@ export default function TeamStudiesScreen() {
           variant="secondary"
         />
       ) : null}
+
+      <DeviceInfoSheet
+        dirtyCount={selectedRow?.dirtyCount ?? 0}
+        lastSyncedAt={selectedRow?.syncState?.lastSyncedAt ?? null}
+        onClose={() => setSelectedRow(null)}
+        onUnpaired={() => {
+          setSelectedRow(null);
+          void load();
+        }}
+        session={selectedRow?.session ?? null}
+        visible={selectedRow !== null}
+      />
     </Screen>
   );
 }
@@ -229,6 +259,14 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 24,
     color: colors.text,
+  },
+  deviceMenuBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.background,
   },
   metaRow: {
     flexDirection: 'row',

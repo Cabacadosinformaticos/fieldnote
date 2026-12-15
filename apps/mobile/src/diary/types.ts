@@ -1,60 +1,25 @@
 // Pure TypeScript models for the local team diary store, sync deltas, and merge decisions.
 // Kept free of React Native and Expo imports so merge logic can be unit tested directly in Node.
 
-export type DiaryMark = {
-  media_id?: string | null;
-  offset_ms: number;
-  text: string;
-};
+import type { components } from '../api/schema.ts';
 
-export type DiaryMediaStatus = 'pending' | 'uploaded' | 'processed' | 'failed';
+export type DiaryMark = components['schemas']['DiaryMark'];
 
-export type DiaryMediaItem = {
-  id: string;
-  mime_type: string;
-  size_bytes: number;
-  status: DiaryMediaStatus;
-  url?: string | null;
-  url_expires_at?: string | null;
-  thumbnail_url?: string | null;
-  position: number;
-};
+export type DiaryMediaStatus = components['schemas']['MediaStatus'];
 
-export type DiaryTabRemote = {
-  id: string;
-  study_id: string;
-  owner_user_id: string | null;
-  owner_name: string | null;
-  name: string;
-  position: number;
-  version: number;
+export type DiaryMediaItem = components['schemas']['DiaryMediaOut'];
+
+export type DiaryTabRemote = Omit<components['schemas']['DiaryTabOut'], 'created_at'> & {
   created_at?: string;
-  updated_at: string;
-  deleted_at: string | null;
 };
 
-export type DiaryNoteRemote = {
-  id: string;
-  study_id: string;
-  tab_id: string;
-  author_user_id: string | null;
-  author_name: string | null;
-  kind: 'note' | 'conversation';
-  title: string;
-  body: string;
-  taken_at: string;
-  latitude: number | null;
-  longitude: number | null;
-  accuracy_m: number | null;
-  weather: Record<string, unknown> | null;
-  marks: DiaryMark[];
-  media: DiaryMediaItem[];
-  version: number;
+export type DiaryNoteRemote = Omit<
+  components['schemas']['DiaryNoteOut'],
+  'created_at' | 'updated_by_user_id' | 'media'
+> & {
   created_at?: string;
-  updated_at: string;
   updated_by_user_id?: string | null;
-  updated_by_name: string | null;
-  deleted_at: string | null;
+  media?: DiaryMediaItem[];
 };
 
 export type DiaryChangesRemote = {

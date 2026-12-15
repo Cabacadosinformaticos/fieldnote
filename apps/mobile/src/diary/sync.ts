@@ -7,9 +7,12 @@ import { AppState } from 'react-native';
 
 import { teamClient } from '@/api/client';
 import { readApiErrorCode } from '@/api/errors';
+import { showTopBanner } from '@/components/TopBanner';
+import { tt } from '@/i18n/tt';
 import { uploadTimeoutMs } from '@/queue/stable';
-import { getTeamSession, listTeamSessions } from '@/team/session';
+import { getTeamSession, listTeamSessions, saveTeamSession } from '@/team/session';
 
+import { assignMarksMediaId } from './conversation';
 import { planServerMerge } from './merge';
 import {
   applyServerDelta,
@@ -26,6 +29,7 @@ import {
   markLocalMediaUploaded,
   resolveNoteConflict,
   restoreTabFromFailedDelete,
+  updateLocalNoteMarks,
 } from './repo';
 import type { DiaryNoteRemote, DiaryTabRemote, LocalDiaryNote } from './types';
 
@@ -278,6 +282,22 @@ async function pushStudyChanges(
     for (const note of noteUpserts) {
       const mediaIds = await uploadPendingMediaForNote(client, note);
 
+      // Fill conversation mark media_id as soon as the audio attachment has a server id.
+      let marksToSend = note.marks;
+      if (marksToSend.some((mark) => !mark.media_id)) {
+        const latestLocalMedia = await listLocalMediaForNote(note.id);
+        const audioMediaId =
+          latestLocalMedia.find(
+            (item) => item.mimeType.startsWith('audio/') && item.mediaObjectId,
+          )?.mediaObjectId ??
+          note.media.find((item) => item.mime_type.startsWith('audio/'))?.id ??
+          null;
+        if (audioMediaId) {
+          marksToSend = assignMarksMediaId(marksToSend, audioMediaId);
+          await updateLocalNoteMarks(note.id, marksToSend, studyId);
+        }
+      }
+
       let result;
       try {
         result = await client.PUT('/api/v1/team/diary/notes/{note_id}', {
@@ -292,7 +312,7 @@ async function pushStudyChanges(
             longitude: note.longitude,
             accuracy_m: note.accuracyM,
             weather: note.weather,
-            marks: note.marks,
+            marks: marksToSend,
             media_ids: mediaIds,
             base_version: note.baseVersion,
           },
@@ -397,6 +417,14 @@ async function pushStudyChanges(
       }
       if (status === 409 && code === 'tab_not_empty') {
         await restoreTabFromFailedDelete(tab.id, studyId);
+        showTopBanner({
+          icon: 'folder-outline',
+          iconColor: '#9B1C1C',
+          iconBackground: '#FDECEC',
+          title: tt('tabs.notEmptyTitle'),
+          body: tt('tabs.notEmptyError'),
+          key: 'diary.tab_not_empty',
+        });
         continue;
       }
       if (status === 409 && code === 'study_closed') {
@@ -457,6 +485,31 @@ async function runSingleSyncPass(studyId: string): Promise<SyncStudyResult> {
   const client = teamClient(session.device_token);
 
   try {
+    const meResult = await client.GET('/api/v1/team/me').catch(() => null);
+    if (
+      meResult?.response?.status === 401 &&
+      readApiErrorCode(meResult.error) === 'invalid_team_token'
+    ) {
+      throw new SyncAbortError('disconnected');
+    }
+    if (meResult?.data) {
+      const currentMembersJson = JSON.stringify(session.members ?? []);
+      const nextMembersJson = JSON.stringify(meResult.data.members);
+      if (
+        session.study.title !== meResult.data.study.title ||
+        session.study.status !== meResult.data.study.status ||
+        session.user.name !== meResult.data.user.name ||
+        currentMembersJson !== nextMembersJson
+      ) {
+        await saveTeamSession({
+          ...session,
+          study: meResult.data.study,
+          user: meResult.data.user,
+          members: meResult.data.members,
+        }).catch(() => undefined);
+      }
+    }
+
     const { studyClosed } = await pushStudyChanges(client, studyId, session.user);
     await pullStudyChanges(client, studyId);
     return { ok: true, offline: false, disconnected: false, studyClosed };

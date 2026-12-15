@@ -10,9 +10,6 @@ import { removeTeamSessionByToken } from '@/team/session';
 
 import { createFailoverFetch, gatewayOrigin } from './failover';
 import type { paths } from './schema';
-import type { TeamPaths } from './teamTypes';
-
-type CombinedPaths = Omit<paths, keyof TeamPaths> & TeamPaths;
 
 // Android emulator's alias for localhost; real devices need app.json extra overridden.
 const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
@@ -57,7 +54,7 @@ export const apiBaseUrl = apiBaseUrls[0];
 const apiOrigin = gatewayOrigin(apiBaseUrl);
 const failoverFetch = createFailoverFetch(apiBaseUrls);
 
-export const api = createClient<CombinedPaths>({ baseUrl: apiOrigin, fetch: failoverFetch });
+export const api = createClient<paths>({ baseUrl: apiOrigin, fetch: failoverFetch });
 
 /** A client that authenticates as the participant of one study. */
 export function deviceClient(deviceToken: string) {
@@ -116,7 +113,7 @@ function createTeamFetch(deviceToken: string): (input: Request) => Promise<Respo
 
 /** A client that authenticates as a paired researcher's team diary device. */
 export function teamClient(deviceToken: string) {
-  return createClient<CombinedPaths>({
+  return createClient<paths>({
     baseUrl: apiOrigin,
     fetch: createTeamFetch(deviceToken),
     headers: { Authorization: `Team ${deviceToken}` },

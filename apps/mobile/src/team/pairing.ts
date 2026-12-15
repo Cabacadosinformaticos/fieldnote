@@ -2,11 +2,13 @@
 
 import * as Device from 'expo-device';
 
-import { api } from '@/api/client';
+import { api, teamClient } from '@/api/client';
 import { readApiErrorCode } from '@/api/errors';
+import { clearStudyDiaryData } from '@/diary/repo';
+import { discardDiaryMediaFile } from '@/diary/media';
 import { tt } from '@/i18n/tt';
 
-import { saveTeamSession } from './session';
+import { getTeamSession, removeTeamSession, saveTeamSession } from './session';
 
 const TEAM_QR_PREFIX = 'fieldnote-team:';
 const TEAM_CODE_LENGTH = 12;
@@ -98,4 +100,34 @@ export async function pairTeamDevice(rawCode: string): Promise<TeamPairResult> {
       retryable: true,
     };
   }
+}
+
+export type TeamUnpairResult = { ok: true } | { ok: false; message: string };
+
+/**
+ * Revokes the device token on the API (`POST /team/me/unpair`), then removes the stored
+ * session and all local SQLite diary data + copied media files for that study.
+ */
+export async function unpairTeamStudy(studyId: string): Promise<TeamUnpairResult> {
+  const session = await getTeamSession(studyId);
+  if (session) {
+    try {
+      const { response } = await teamClient(session.device_token).POST(
+        '/api/v1/team/me/unpair',
+      );
+      const status = response?.status;
+      if (status !== 204 && status !== 401) {
+        return { ok: false, message: tt('team.device.unpairError') };
+      }
+    } catch {
+      return { ok: false, message: tt('team.device.unpairError') };
+    }
+  }
+
+  const mediaUris = await clearStudyDiaryData(studyId);
+  for (const uri of mediaUris) {
+    discardDiaryMediaFile(uri);
+  }
+  await removeTeamSession(studyId);
+  return { ok: true };
 }

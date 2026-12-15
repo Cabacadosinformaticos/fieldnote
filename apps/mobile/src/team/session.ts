@@ -2,20 +2,17 @@
 
 import * as SecureStore from 'expo-secure-store';
 
-export type TeamStudyStatus = 'draft' | 'running' | 'closed';
+import type { components } from '@/api/schema';
+
+export type TeamStudyStatus = components['schemas']['StudyStatus'];
+export type TeamMember = components['schemas']['DiaryMemberOut'];
 
 export type TeamSession = {
   device_token: string;
   device_id: string;
-  study: {
-    id: string;
-    title: string;
-    status: TeamStudyStatus;
-  };
-  user: {
-    id: string;
-    name: string;
-  };
+  study: components['schemas']['TeamStudySummaryOut'];
+  user: components['schemas']['TeamUserSummaryOut'];
+  members?: TeamMember[];
 };
 
 const TEAM_INDEX_KEY = 'fieldnote.team.index';
@@ -86,6 +83,16 @@ function parseSession(raw: string | null): TeamSession | null {
     ) {
       return null;
     }
+    const members = Array.isArray(candidate.members)
+      ? candidate.members.filter(
+          (m): m is TeamMember =>
+            typeof m === 'object' &&
+            m !== null &&
+            typeof m.user_id === 'string' &&
+            typeof m.name === 'string',
+        )
+      : undefined;
+
     return {
       device_token: candidate.device_token,
       device_id: candidate.device_id,
@@ -98,6 +105,7 @@ function parseSession(raw: string | null): TeamSession | null {
         id: candidate.user.id,
         name: candidate.user.name,
       },
+      ...(members ? { members } : {}),
     };
   } catch {
     return null;

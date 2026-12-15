@@ -2,5 +2,5 @@
 
 export const TEAM_FEATURES = {
   /** Enables the "O meu diário / Equipa" scope switch in the study diary header. */
-  teamView: false,
+  teamView: true,
 } as const;

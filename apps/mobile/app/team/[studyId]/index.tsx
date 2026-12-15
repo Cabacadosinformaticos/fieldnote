@@ -1,4 +1,4 @@
-// Team study diary screen (/team/[studyId]): horizontal tabs, note list, sync status, and new note FAB.
+// Team study diary screen (/team/[studyId]): mine/team scopes, tabs, notes, conversation & note FABs.
 
 import { Ionicons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
@@ -21,6 +21,7 @@ import { Pill } from '@/components/Pill';
 import { Screen } from '@/components/Screen';
 import { Note } from '@/components/account/Note';
 import { formatRecorded } from '@/components/daily/entryFormat';
+import { DeviceInfoSheet } from '@/components/team/DeviceInfoSheet';
 import { DiaryScopeSwitch } from '@/components/team/DiaryScopeSwitch';
 import {
   TEAM_FEATURES,
@@ -36,6 +37,7 @@ import { teamHref } from '@/team/navigation';
 import {
   getTeamSession,
   subscribeTeamSessions,
+  type TeamMember,
   type TeamSession,
 } from '@/team/session';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -91,7 +93,7 @@ function syncPillConfig(status: DiarySyncStatus) {
   }
 }
 
-/** Shows the researcher's diary tabs and notes for one paired team study. */
+/** Shows the researcher's diary tabs, team members' diaries, sync status, and create actions. */
 export default function TeamDiaryScreen() {
   const { studyId } = useLocalSearchParams<{ studyId: string }>();
   const insets = useSafeAreaInsets();
@@ -99,14 +101,18 @@ export default function TeamDiaryScreen() {
   const [session, setSession] = useState<TeamSession | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [scope, setScope] = useState<DiaryScope>('mine');
+  const [deviceSheetOpen, setDeviceSheetOpen] = useState(false);
 
   const {
     tabs,
     notes,
     localMediaCounts,
+    dirtyCount,
     syncStatus,
     syncStatusLabel,
+    lastSyncedAt,
     loading,
     refreshing,
     refresh,
@@ -153,7 +159,6 @@ export default function TeamDiaryScreen() {
     };
   }, [studyId]);
 
-  // Trigger a single-flight sync whenever the study diary screen opens or regains focus.
   useFocusEffect(
     useCallback(() => {
       if (studyId) {
@@ -162,18 +167,59 @@ export default function TeamDiaryScreen() {
     }, [studyId]),
   );
 
-  // Shows the paired researcher's own tabs; the team scope switch is still off.
+  const myTabs = useMemo(() => {
+    if (!session) {
+      return [];
+    }
+    return tabs.filter(
+      (tab) => tab.ownerUserId === session.user.id || tab.ownerUserId === null,
+    );
+  }, [session, tabs]);
+
+  const otherMembers = useMemo<TeamMember[]>(() => {
+    if (!session) {
+      return [];
+    }
+    const byId = new Map<string, string>();
+    for (const member of session.members ?? []) {
+      if (member.user_id !== session.user.id) {
+        byId.set(member.user_id, member.name);
+      }
+    }
+    for (const tab of tabs) {
+      if (tab.ownerUserId && tab.ownerUserId !== session.user.id && !byId.has(tab.ownerUserId)) {
+        byId.set(tab.ownerUserId, tab.ownerName ?? tt('diary.otherAuthorFallback'));
+      }
+    }
+    for (const note of notes) {
+      if (note.authorUserId && note.authorUserId !== session.user.id && !byId.has(note.authorUserId)) {
+        byId.set(note.authorUserId, note.authorName ?? tt('diary.otherAuthorFallback'));
+      }
+    }
+    return Array.from(byId.entries())
+      .map(([user_id, name]) => ({ user_id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'));
+  }, [notes, session, tabs]);
+
+  const activeMemberId = useMemo(() => {
+    if (selectedMemberId && otherMembers.some((m) => m.user_id === selectedMemberId)) {
+      return selectedMemberId;
+    }
+    return otherMembers[0]?.user_id ?? null;
+  }, [otherMembers, selectedMemberId]);
+
   const visibleTabs = useMemo(() => {
     if (!session) {
       return [];
     }
     if (scope === 'team' && TEAM_FEATURES.teamView) {
-      return tabs;
+      if (!activeMemberId) {
+        return [];
+      }
+      return tabs.filter((tab) => tab.ownerUserId === activeMemberId);
     }
-    return tabs.filter(
-      (tab) => tab.ownerUserId === session.user.id || tab.ownerUserId === null,
-    );
-  }, [scope, session, tabs]);
+    return myTabs;
+  }, [activeMemberId, myTabs, scope, session, tabs]);
 
   const activeTabId = useMemo(() => {
     if (selectedTabId && visibleTabs.some((tab) => tab.id === selectedTabId)) {
@@ -197,27 +243,58 @@ export default function TeamDiaryScreen() {
     }
   };
 
-  const handleNewNote = async () => {
+  const resolveOwnTargetTabId = async (): Promise<string | null> => {
     if (!studyId || !session) {
+      return null;
+    }
+    if (scope === 'mine' && activeTabId) {
+      return activeTabId;
+    }
+    if (myTabs.length > 0) {
+      return myTabs[0].id;
+    }
+    const createdTab = await ensureDefaultLocalTab(
+      studyId,
+      session.user.id,
+      session.user.name,
+      Crypto.randomUUID(),
+      tt('diary.defaultTab'),
+    );
+    return createdTab.id;
+  };
+
+  const handleNewNote = async () => {
+    if (!studyId) {
       return;
     }
-    let targetTabId = activeTabId;
+    const targetTabId = await resolveOwnTargetTabId();
     if (!targetTabId) {
-      const createdTab = await ensureDefaultLocalTab(
-        studyId,
-        session.user.id,
-        session.user.name,
-        Crypto.randomUUID(),
-        tt('diary.defaultTab'),
-      );
-      targetTabId = createdTab.id;
-      setSelectedTabId(createdTab.id);
+      return;
+    }
+    if (scope === 'mine') {
+      setSelectedTabId(targetTabId);
     }
 
     const newNoteId = Crypto.randomUUID();
     router.push(
       teamHref(
         `/team/${encodeURIComponent(studyId)}/note/${encodeURIComponent(newNoteId)}?new=1&tabId=${encodeURIComponent(targetTabId)}`,
+      ),
+    );
+  };
+
+  const handleNewConversation = async () => {
+    if (!studyId) {
+      return;
+    }
+    const targetTabId = await resolveOwnTargetTabId();
+    if (!targetTabId) {
+      return;
+    }
+    const newNoteId = Crypto.randomUUID();
+    router.push(
+      teamHref(
+        `/team/${encodeURIComponent(studyId)}/conversation/${encodeURIComponent(newNoteId)}?tabId=${encodeURIComponent(targetTabId)}`,
       ),
     );
   };
@@ -232,6 +309,7 @@ export default function TeamDiaryScreen() {
   }
 
   const pillConfig = syncPillConfig(syncStatus);
+  const bottomFabOffset = Math.max(insets.bottom, spacing.lg) + spacing.md;
 
   return (
     <View style={styles.root}>
@@ -248,10 +326,18 @@ export default function TeamDiaryScreen() {
         <View style={styles.header}>
           <View style={styles.headerTop}>
             <BackButton onPress={handleBack} />
-            <View style={styles.syncPillWrap}>
+            <View style={styles.headerRight}>
               <Pill icon={pillConfig.icon} tone={pillConfig.tone}>
                 {syncStatusLabel}
               </Pill>
+              <Pressable
+                accessibilityLabel={tt('team.device.menuLabel')}
+                accessibilityRole="button"
+                onPress={() => setDeviceSheetOpen(true)}
+                style={({ pressed }) => [styles.menuButton, pressed && styles.pressed]}
+              >
+                <Ionicons name="ellipsis-horizontal" size={20} color={colors.text} />
+              </Pressable>
             </View>
           </View>
 
@@ -272,45 +358,111 @@ export default function TeamDiaryScreen() {
           />
         ) : null}
 
-        {visibleTabs.length > 0 ? (
-          <ScrollView
-            contentContainerStyle={styles.tabsRow}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-          >
-            {visibleTabs.map((tab) => {
-              const active = tab.id === activeTabId;
-              return (
-                <Pressable
-                  key={tab.id}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setSelectedTabId(tab.id)}
-                  style={({ pressed }) => [
-                    styles.tabChip,
-                    active ? styles.tabChipActive : styles.tabChipIdle,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.tabLabel,
-                      active ? styles.tabLabelActive : styles.tabLabelIdle,
+        {scope === 'team' ? (
+          otherMembers.length === 0 ? (
+            <Card style={styles.emptyCard}>
+              <Ionicons name="people-outline" size={26} color={colors.textMuted} />
+              <Text style={styles.emptyText}>{tt('diary.teamMembersEmpty')}</Text>
+            </Card>
+          ) : (
+            <ScrollView
+              accessibilityLabel={tt('diary.memberSelectLabel')}
+              contentContainerStyle={styles.tabsRow}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+            >
+              {otherMembers.map((member) => {
+                const active = member.user_id === activeMemberId;
+                return (
+                  <Pressable
+                    key={member.user_id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSelectedMemberId(member.user_id)}
+                    style={({ pressed }) => [
+                      styles.memberChip,
+                      active ? styles.memberChipActive : styles.memberChipIdle,
+                      pressed && styles.pressed,
                     ]}
                   >
-                    {tab.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    <Ionicons
+                      name="person-outline"
+                      size={15}
+                      color={active ? colors.primaryDark : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.memberLabel,
+                        active ? styles.memberLabelActive : styles.memberLabelIdle,
+                      ]}
+                    >
+                      {member.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          )
+        ) : null}
+
+        {scope === 'mine' || (scope === 'team' && activeMemberId) ? (
+          <View style={styles.tabsBarRow}>
+            <ScrollView
+              contentContainerStyle={styles.tabsRow}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.tabsScroll}
+            >
+              {visibleTabs.map((tab) => {
+                const active = tab.id === activeTabId;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSelectedTabId(tab.id)}
+                    style={({ pressed }) => [
+                      styles.tabChip,
+                      active ? styles.tabChipActive : styles.tabChipIdle,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tabLabel,
+                        active ? styles.tabLabelActive : styles.tabLabelIdle,
+                      ]}
+                    >
+                      {tab.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            {scope === 'mine' ? (
+              <Pressable
+                accessibilityLabel={tt('tabs.manage')}
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push(
+                    teamHref(`/team/${encodeURIComponent(studyId)}/tabs`),
+                  )
+                }
+                style={({ pressed }) => [styles.manageTabsBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="options-outline" size={16} color={colors.primaryDark} />
+                <Text style={styles.manageTabsLabel}>{tt('tabs.manage')}</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
 
         {loading ? (
           <View style={styles.loadingNotes}>
             <ActivityIndicator color={colors.primary} size="small" />
           </View>
-        ) : tabNotes.length === 0 ? (
+        ) : scope === 'team' && !activeMemberId ? null : tabNotes.length === 0 ? (
           <Card style={styles.emptyCard}>
             <Ionicons name="document-text-outline" size={26} color={colors.textMuted} />
             <Text style={styles.emptyText}>{tt('diary.emptyTab')}</Text>
@@ -321,6 +473,8 @@ export default function TeamDiaryScreen() {
               const preview = notePreview(note);
               const attachmentCount =
                 note.media.length + (localMediaCounts[note.id] ?? 0);
+              const isOtherAuthor =
+                note.authorUserId !== null && note.authorUserId !== session.user.id;
 
               return (
                 <Pressable
@@ -342,6 +496,14 @@ export default function TeamDiaryScreen() {
                       </Text>
                       {note.dirty ? <View style={styles.unsentDot} /> : null}
                     </View>
+
+                    {isOtherAuthor || scope === 'team' ? (
+                      <Text style={styles.noteAuthor}>
+                        {tt('diary.authorNote', {
+                          name: note.authorName ?? tt('diary.otherAuthorFallback'),
+                        })}
+                      </Text>
+                    ) : null}
 
                     {preview.excerpt ? (
                       <Text numberOfLines={2} style={styles.noteExcerpt}>
@@ -382,21 +544,40 @@ export default function TeamDiaryScreen() {
         )}
       </Screen>
 
-      <Pressable
-        accessibilityLabel={tt('diary.newNote')}
-        accessibilityRole="button"
-        onPress={() => {
-          void handleNewNote();
-        }}
-        style={({ pressed }) => [
-          styles.fab,
-          { bottom: Math.max(insets.bottom, spacing.lg) + spacing.md },
-          pressed && styles.fabPressed,
-        ]}
-      >
-        <Ionicons name="add" size={22} color={colors.white} />
-        <Text style={styles.fabLabel}>{tt('diary.newNote')}</Text>
-      </Pressable>
+      <View style={[styles.fabRow, { bottom: bottomFabOffset }]}>
+        <Pressable
+          accessibilityLabel={tt('diary.newConversation')}
+          accessibilityRole="button"
+          onPress={() => {
+            void handleNewConversation();
+          }}
+          style={({ pressed }) => [styles.fabSecondary, pressed && styles.fabPressed]}
+        >
+          <Ionicons name="mic-outline" size={20} color={colors.primaryDark} />
+          <Text style={styles.fabSecondaryLabel}>{tt('diary.newConversation')}</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityLabel={tt('diary.newNote')}
+          accessibilityRole="button"
+          onPress={() => {
+            void handleNewNote();
+          }}
+          style={({ pressed }) => [styles.fab, pressed && styles.fabPressed]}
+        >
+          <Ionicons name="add" size={22} color={colors.white} />
+          <Text style={styles.fabLabel}>{tt('diary.newNote')}</Text>
+        </Pressable>
+      </View>
+
+      <DeviceInfoSheet
+        dirtyCount={dirtyCount}
+        lastSyncedAt={lastSyncedAt}
+        onClose={() => setDeviceSheetOpen(false)}
+        onUnpaired={() => router.replace(teamHref('/team'))}
+        session={session}
+        visible={deviceSheetOpen}
+      />
     </View>
   );
 }
@@ -425,9 +606,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: spacing.md,
   },
-  syncPillWrap: {
+  headerRight: {
     flexShrink: 1,
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  menuButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   title: {
     fontFamily: fonts.extrabold,
@@ -436,10 +629,46 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
     color: colors.text,
   },
+  tabsBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  tabsScroll: {
+    flex: 1,
+  },
   tabsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
     paddingVertical: spacing.xxs,
+  },
+  memberChip: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1.5,
+    paddingHorizontal: spacing.md,
+  },
+  memberChipActive: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
+  },
+  memberChipIdle: {
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  memberLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  memberLabelActive: {
+    color: colors.primaryDark,
+  },
+  memberLabelIdle: {
+    color: colors.text,
   },
   tabChip: {
     minHeight: 44,
@@ -466,6 +695,23 @@ const styles = StyleSheet.create({
   },
   tabLabelIdle: {
     color: colors.text,
+  },
+  manageTabsBtn: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+  },
+  manageTabsLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.primaryDark,
   },
   loadingNotes: {
     paddingVertical: spacing.xxxl,
@@ -502,6 +748,12 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 23,
     color: colors.text,
+  },
+  noteAuthor: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.primaryDark,
   },
   unsentDot: {
     width: 9,
@@ -543,16 +795,45 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: colors.textMuted,
   },
-  fab: {
+  fabRow: {
     position: 'absolute',
     right: spacing.xl,
-    minHeight: 54,
+    left: spacing.xl,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+  },
+  fabSecondary: {
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: spacing.sm,
+    gap: 6,
     borderRadius: radii.pill,
-    paddingHorizontal: spacing.xl,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.lg,
+    backgroundColor: colors.surface,
+    shadowColor: '#131A2A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  fabSecondaryLabel: {
+    fontFamily: fonts.extrabold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.primaryDark,
+  },
+  fab: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.lg,
     backgroundColor: colors.primary,
     shadowColor: '#131A2A',
     shadowOffset: { width: 0, height: 6 },
@@ -565,7 +846,7 @@ const styles = StyleSheet.create({
   },
   fabLabel: {
     fontFamily: fonts.extrabold,
-    fontSize: 15,
+    fontSize: 14,
     lineHeight: 20,
     color: colors.white,
   },
