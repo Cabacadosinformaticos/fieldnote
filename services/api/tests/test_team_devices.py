@@ -1,20 +1,34 @@
 """Tests for team diary QR pairing, device tokens, rate limits and revocation."""
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import AuditLog, Study, StudyMember, TeamDevice, TeamPairing, UserAccount
+from app.models import (
+    AuditLog,
+    DiaryTab,
+    InviteAttempt,
+    Study,
+    StudyMember,
+    TeamDevice,
+    TeamPairing,
+    UserAccount,
+)
 from app.models.enums import StudyKind, StudyRole, StudyStatus, UserRole
+from app.security import codes
 from app.services import team_devices
 
 STUDIES = "/api/v1/studies"
 TEAM = "/api/v1/team"
+CROCKFORD_PAIRING_RE = re.compile(
+    rf"^[{codes.ALPHABET}]{{4}}-[{codes.ALPHABET}]{{4}}-[{codes.ALPHABET}]{{4}}$"
+)
 
 
 def _add_member(session: Session, study: Study, user: UserAccount, role: StudyRole) -> None:
@@ -55,8 +69,10 @@ def test_pairing_code_requires_membership_and_pairs_case_insensitively(
     assert created.status_code == 201, created.text
     pairing_body = created.json()
     code = pairing_body["code"]
-    assert len(code.replace("-", "")) == 12
+    assert CROCKFORD_PAIRING_RE.match(code), code
     assert pairing_body["qr_payload"] == f"fieldnote-team:{code.replace('-', '')}"
+    expires_at = datetime.fromisoformat(pairing_body["expires_at"])
+    assert timedelta(minutes=9) < expires_at - datetime.now(UTC) <= timedelta(minutes=10, seconds=5)
 
     raw_input = code.replace("-", "").lower()
     paired = client.post(
@@ -237,3 +253,192 @@ def test_unpair_portal_revoke_removed_member_and_locked_account_invalidate_token
     assert client.get(f"{TEAM}/me", headers=_team_headers(pi_token)).status_code == 200
     session.refresh(device)
     assert device.last_seen_at > first_seen
+
+
+def test_pairing_guards_non_member_researcher_closed_and_participants_study(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Non-member researchers get 403, participants studies 409 study_kind_mismatch, and closed studies 409 study_closed."""
+    pi = make_user(email="pi-guard@example.org")
+    outsider = make_user(email="outsider-guard@example.org")
+    team_study = make_study(title="Team Guard", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    part_study = make_study(title="Part Guard")
+    _add_member(session, team_study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, part_study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+
+    assert (
+        client.post(
+            f"{STUDIES}/{team_study.id}/diary/pairings",
+            headers=bearer_headers(outsider),
+            json={},
+        ).status_code
+        == 403
+    )
+
+    mismatch = client.post(
+        f"{STUDIES}/{part_study.id}/diary/pairings",
+        headers=bearer_headers(pi),
+        json={},
+    )
+    assert mismatch.status_code == 409
+    assert mismatch.json()["error"]["code"] == "study_kind_mismatch"
+
+    minted = client.post(
+        f"{STUDIES}/{team_study.id}/diary/pairings",
+        headers=bearer_headers(pi),
+        json={},
+    )
+    assert minted.status_code == 201
+    code = minted.json()["code"]
+
+    team_study.status = StudyStatus.CLOSED
+    session.commit()
+
+    closed_mint = client.post(
+        f"{STUDIES}/{team_study.id}/diary/pairings",
+        headers=bearer_headers(pi),
+        json={},
+    )
+    assert closed_mint.status_code == 409
+    assert closed_mint.json()["error"]["code"] == "study_closed"
+
+    closed_pair = client.post(f"{TEAM}/pair", json={"code": code, "label": "Late phone"})
+    assert closed_pair.status_code == 409
+    assert closed_pair.json()["error"]["code"] == "study_closed"
+
+
+def test_pairing_rate_limit_persists_per_ip_in_db_and_resets(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Failed /team/pair attempts use DB InviteAttempt per IP, allow other IPs, and reset when cleared."""
+    pi = make_user(email="pi-rl@example.org")
+    study = make_study(title="RL Team", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    code = client.post(
+        f"{STUDIES}/{study.id}/diary/pairings",
+        headers=bearer_headers(pi),
+        json={},
+    ).json()["code"]
+
+    monkeypatch.setattr(settings, "invite_attempt_limit", 2)
+    ip_a = {"X-Forwarded-For": "198.51.100.10"}
+    ip_b = {"X-Forwarded-For": "198.51.100.20"}
+
+    for wrong in ("0000-0000-0001", "ABCD-EFGH"):  # 8-char study code also rejected as pairing_invalid
+        res = client.post(f"{TEAM}/pair", json={"code": wrong, "label": "Phone"}, headers=ip_a)
+        assert res.status_code == 400
+        assert res.json()["error"]["code"] == "pairing_invalid"
+
+    assert session.scalar(select(func.count()).select_from(InviteAttempt)) == 2
+
+    blocked = client.post(f"{TEAM}/pair", json={"code": code, "label": "Phone"}, headers=ip_a)
+    assert blocked.status_code == 429
+    assert blocked.json()["error"]["code"] == "too_many_attempts"
+
+    # A different IP is unaffected and can pair with the valid code.
+    other_ip_res = client.post(f"{TEAM}/pair", json={"code": code, "label": "Phone B"}, headers=ip_b)
+    assert other_ip_res.status_code == 201
+
+    # Clearing stored InviteAttempt rows (or window expiry) resets the limit for ip_a.
+    session.execute(delete(InviteAttempt))
+    session.commit()
+    second_code = client.post(
+        f"{STUDIES}/{study.id}/diary/pairings",
+        headers=bearer_headers(pi),
+        json={},
+    ).json()["code"]
+    after_reset = client.post(
+        f"{TEAM}/pair", json={"code": second_code, "label": "Phone A"}, headers=ip_a
+    )
+    assert after_reset.status_code == 201
+
+
+def test_device_owner_can_revoke_own_device_and_invalid_team_auth_fails_401(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Device owner can revoke their own phone from the portal; missing/unknown Team auth returns 401."""
+    pi = make_user(email="pi-own@example.org")
+    member = make_user(email="member-own@example.org")
+    study = make_study(title="Owner Revoke", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, study, member, StudyRole.MEMBER)
+
+    pairing = client.post(
+        f"{STUDIES}/{study.id}/diary/pairings",
+        headers=bearer_headers(member),
+        json={},
+    )
+    paired = client.post(f"{TEAM}/pair", json={"code": pairing.json()["code"], "label": "My Phone"})
+    assert paired.status_code == 201
+    token = paired.json()["device_token"]
+    device_id = paired.json()["device_id"]
+
+    assert client.get(f"{TEAM}/me").status_code == 401
+    assert client.get(f"{TEAM}/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    unknown = client.get(f"{TEAM}/me", headers=_team_headers("not-a-valid-team-token"))
+    assert unknown.status_code == 401
+    assert unknown.json()["error"]["code"] == "invalid_team_token"
+
+    revoked = client.delete(
+        f"{STUDIES}/{study.id}/diary/devices/{device_id}",
+        headers=bearer_headers(member),
+    )
+    assert revoked.status_code == 204
+    after = client.get(f"{TEAM}/me", headers=_team_headers(token))
+    assert after.status_code == 401
+    assert after.json()["error"]["code"] == "invalid_team_token"
+
+
+def test_default_tab_notas_created_once_across_pairing_team_me_and_portal_get(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Pairing, repeated /team/me calls, and portal GET /diary never duplicate the member's 'Notas' tab."""
+    member = make_user(email="member-tab@example.org")
+    study = make_study(title="Default Tab", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, member, StudyRole.MEMBER)
+
+    pairing = client.post(
+        f"{STUDIES}/{study.id}/diary/pairings",
+        headers=bearer_headers(member),
+        json={},
+    )
+    paired = client.post(f"{TEAM}/pair", json={"code": pairing.json()["code"], "label": "Phone"})
+    assert paired.status_code == 201
+    token = paired.json()["device_token"]
+
+    tabs_after_pair = list(
+        session.scalars(
+            select(DiaryTab).where(DiaryTab.study_id == study.id, DiaryTab.owner_user_id == member.id)
+        ).all()
+    )
+    assert [tab.name for tab in tabs_after_pair] == ["Notas"]
+
+    assert client.get(f"{TEAM}/me", headers=_team_headers(token)).status_code == 200
+    assert client.get(f"{TEAM}/me", headers=_team_headers(token)).status_code == 200
+    portal = client.get(f"{STUDIES}/{study.id}/diary", headers=bearer_headers(member))
+    assert portal.status_code == 200
+    assert [tab["name"] for tab in portal.json()["tabs"]] == ["Notas"]
+
+    tabs_count = session.scalar(
+        select(func.count())
+        .select_from(DiaryTab)
+        .where(DiaryTab.study_id == study.id, DiaryTab.owner_user_id == member.id)
+    )
+    assert tabs_count == 1

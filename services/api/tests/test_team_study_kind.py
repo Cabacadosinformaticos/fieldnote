@@ -42,6 +42,21 @@ def test_team_study_creation_defaults_running_and_list_exposes_kind(
     admin_row = next(row for row in admin_listing.json() if row["id"] == body["id"])
     assert admin_row["adherence_percentage"] is None
 
+    detail = client.get(f"{STUDIES}/{body['id']}", headers=bearer_headers(pi))
+    assert detail.status_code == 200
+    assert detail.json()["kind"] == "team"
+    assert detail.json()["status"] == "running"
+
+    updated = client.patch(
+        f"{STUDIES}/{body['id']}",
+        headers=bearer_headers(pi),
+        json={"title": "Field Team Diary v2", "description": "Updated"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["title"] == "Field Team Diary v2"
+    assert updated.json()["kind"] == "team"
+    assert updated.json()["status"] == "running"
+
     # Regular participants study still requires scheduling fields and starts in DRAFT.
     missing_fields = client.post(
         STUDIES,
@@ -94,7 +109,36 @@ def test_participant_routes_reject_team_studies_with_409_kind_mismatch(
         ("get", f"{base}/consent", None),
         ("get", f"{base}/questions", None),
         ("post", f"{base}/questions", {"kind": "yes_no", "text": "Ok?"}),
+        ("put", f"{base}/questions/order", {"question_ids": []}),
+        ("patch", f"{base}/questions/{uuid.uuid4()}", {"text": "Changed?"}),
+        ("delete", f"{base}/questions/{uuid.uuid4()}", None),
         ("get", f"{base}/activities", None),
+        (
+            "post",
+            f"{base}/activities",
+            {
+                "title": "Walk",
+                "entry_types": ["text"],
+                "prompts_per_day": 1,
+                "window_start": "08:00:00",
+                "window_end": "20:00:00",
+                "min_gap_minutes": 30,
+                "expected_minutes": 5,
+            },
+        ),
+        ("get", f"{base}/activities/{uuid.uuid4()}", None),
+        ("patch", f"{base}/activities/{uuid.uuid4()}", {"title": "Walk 2"}),
+        ("delete", f"{base}/activities/{uuid.uuid4()}", None),
+        ("get", f"{base}/participants/{uuid.uuid4()}", None),
+        ("post", f"{base}/participants/{uuid.uuid4()}/invite-code", None),
+        ("post", f"{base}/participants/{uuid.uuid4()}/remove", None),
+        ("get", f"{base}/participants/{uuid.uuid4()}/identity", None),
+        ("post", f"{base}/approvals/{uuid.uuid4()}/approve", None),
+        ("post", f"{base}/approvals/{uuid.uuid4()}/decline", None),
+        ("patch", f"{base}/invite-codes/{uuid.uuid4()}", {"active": False}),
+        ("post", f"{base}/invite-codes/{uuid.uuid4()}/regenerate", None),
+        ("post", f"{base}/pool/count", {}),
+        ("post", f"{base}/pool/invitations", {}),
     ]
     for method, url, payload in checks:
         res = client.request(method.upper(), url, headers=headers, json=payload)

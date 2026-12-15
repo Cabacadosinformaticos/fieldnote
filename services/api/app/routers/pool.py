@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.errors import ApiError
 from app.models import PoolInvitation, PoolMember, Study
-from app.models.enums import StudyStatus
+from app.models.enums import StudyKind, StudyStatus
 from app.schemas.participation import StudyCardOut, StudySummaryOut
 from app.schemas.pool import (
     PoolCountOut,
@@ -32,6 +32,7 @@ from app.schemas.pool import (
 from app.security.deps import StudyAccess, require_study_role
 from app.services import participation as participation_service
 from app.services import pool as service
+from app.services.studies import ensure_kind
 
 # Two sub-routers under one module so auto-discovery mounts /pool and /studies/{id}/pool together.
 router = APIRouter()
@@ -195,10 +196,11 @@ def decline_my_invitation(
 
 
 def _recruitable_study(session: Session, study_id: uuid.UUID) -> Study:
-    # Closed studies must not count or invite pool members.
+    # Team studies have no participants, and closed studies must not count or invite pool members.
     study = session.get(Study, study_id)
     if study is None:
         raise ApiError(404, "study_not_found", "The study does not exist.")
+    ensure_kind(study, StudyKind.PARTICIPANTS)
     if study.status == StudyStatus.CLOSED:
         raise ApiError(409, "study_closed", "A closed study cannot recruit from the pool.")
     return study

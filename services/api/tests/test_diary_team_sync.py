@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import DiaryNote, DiaryTab, MediaObject, Study, StudyMember, UserAccount
@@ -260,3 +260,253 @@ def test_phone_sync_conflicts_media_and_closed_study(
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "diary_conflict"
     assert conflict.json()["error"]["details"]["current"]["version"] == 2
+
+
+def test_phone_tabs_notes_full_lifecycle_conflicts_410_closed_and_cross_study_isolation(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Phone /team/diary handles tab/note 201/200/409/410/422, closed 409, and isolates changes by study."""
+    pi = make_user(email="pi-sync@example.org")
+    pi.name = "Ana"
+    member = make_user(email="member-sync@example.org")
+    member.name = "Bruno"
+    study = make_study(title="Sync Main", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    other_study = make_study(title="Sync Other", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, study, member, StudyRole.MEMBER)
+    _add_member(session, other_study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+
+    pi_token = _pair(client, study.id, bearer_headers(pi), "Ana Phone")
+    member_token = _pair(client, study.id, bearer_headers(member), "Bruno Phone")
+    other_token = _pair(client, other_study.id, bearer_headers(pi), "Other Study Phone")
+
+    # Create a tab and note in other_study — must never appear in study's changes, and other_tab_id is 422 in study.
+    other_tab_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{other_tab_id}",
+            headers=_team_headers(other_token),
+            json={"name": "Alheia", "position": 0, "base_version": None},
+        ).status_code
+        == 201
+    )
+    other_note_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/notes/{other_note_id}",
+            headers=_team_headers(other_token),
+            json=_note_payload(str(other_tab_id), title="Nota de outro estudo"),
+        ).status_code
+        == 201
+    )
+
+    # Tab create 201, resend 200, update 200, null/stale conflict 409 with details.current.
+    tab_id = uuid.uuid4()
+    tab_create = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "Campo", "position": 1, "base_version": None},
+    )
+    assert tab_create.status_code == 201
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{tab_id}",
+            headers=_team_headers(pi_token),
+            json={"name": "Campo", "position": 1, "base_version": None},
+        ).status_code
+        == 200
+    )
+    tab_update = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "Campo v2", "position": 2, "base_version": 1},
+    )
+    assert tab_update.status_code == 200
+    assert tab_update.json()["version"] == 2
+
+    tab_null_conflict = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "No base", "position": 2, "base_version": None},
+    )
+    assert tab_null_conflict.status_code == 409
+    assert tab_null_conflict.json()["error"]["code"] == "diary_conflict"
+    assert tab_null_conflict.json()["error"]["details"]["current"] == tab_update.json()
+
+    tab_stale_conflict = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "Stale", "position": 2, "base_version": 1},
+    )
+    assert tab_stale_conflict.status_code == 409
+    assert tab_stale_conflict.json()["error"]["code"] == "diary_conflict"
+    assert tab_stale_conflict.json()["error"]["details"]["current"] == tab_update.json()
+
+    # Cross-study tab rejected with 422.
+    note_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/notes/{note_id}",
+            headers=_team_headers(pi_token),
+            json=_note_payload(str(other_tab_id)),
+        ).status_code
+        == 422
+    )
+
+    # Note create 201, another member edits -> version 2, author unchanged, updated_by_user_id/name set.
+    created_note = client.put(
+        f"{TEAM}/diary/notes/{note_id}",
+        headers=_team_headers(pi_token),
+        json=_note_payload(str(tab_id), title="De Ana"),
+    )
+    assert created_note.status_code == 201
+
+    edited_note = client.put(
+        f"{TEAM}/diary/notes/{note_id}",
+        headers=_team_headers(member_token),
+        json=_note_payload(str(tab_id), title="Editado por Bruno", base_version=1),
+    )
+    assert edited_note.status_code == 200
+    assert edited_note.json()["version"] == 2
+    assert edited_note.json()["author_user_id"] == str(pi.id)
+    assert edited_note.json()["author_name"] == "Ana"
+    assert edited_note.json()["updated_by_user_id"] == str(member.id)
+    assert edited_note.json()["updated_by_name"] == "Bruno"
+
+    # Null base_version on existing note -> 409 diary_conflict with details.current equal to stored row.
+    null_note_conflict = client.put(
+        f"{TEAM}/diary/notes/{note_id}",
+        headers=_team_headers(pi_token),
+        json=_note_payload(str(tab_id), title="Sem versão", base_version=None),
+    )
+    assert null_note_conflict.status_code == 409
+    assert null_note_conflict.json()["error"]["code"] == "diary_conflict"
+    assert null_note_conflict.json()["error"]["details"]["current"] == edited_note.json()
+
+    # Cannot delete tab with live note -> 409 tab_not_empty.
+    not_empty = client.delete(f"{TEAM}/diary/tabs/{tab_id}", headers=_team_headers(pi_token))
+    assert not_empty.status_code == 409
+    assert not_empty.json()["error"]["code"] == "tab_not_empty"
+
+    # Delete note -> 204; subsequent update/delete -> 410 diary_deleted.
+    assert client.delete(f"{TEAM}/diary/notes/{note_id}", headers=_team_headers(member_token)).status_code == 204
+    assert (
+        client.put(
+            f"{TEAM}/diary/notes/{note_id}",
+            headers=_team_headers(pi_token),
+            json=_note_payload(str(tab_id), base_version=3),
+        ).status_code
+        == 410
+    )
+    assert client.delete(f"{TEAM}/diary/notes/{note_id}", headers=_team_headers(pi_token)).status_code == 410
+
+    # Delete now-empty tab -> 204; subsequent update/delete -> 410 diary_deleted.
+    assert client.delete(f"{TEAM}/diary/tabs/{tab_id}", headers=_team_headers(pi_token)).status_code == 204
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{tab_id}",
+            headers=_team_headers(pi_token),
+            json={"name": "Ressuscitar", "position": 0, "base_version": 3},
+        ).status_code
+        == 410
+    )
+    assert client.delete(f"{TEAM}/diary/tabs/{tab_id}", headers=_team_headers(pi_token)).status_code == 410
+
+    # Changes feed excludes other_study rows and includes soft-deleted tab/note with deleted_at.
+    changes = client.get(f"{TEAM}/diary/changes", headers=_team_headers(member_token))
+    assert changes.status_code == 200
+    body = changes.json()
+    assert all(t["id"] != str(other_tab_id) for t in body["tabs"])
+    assert all(n["id"] != str(other_note_id) for n in body["notes"])
+    deleted_tab_row = next(t for t in body["tabs"] if t["id"] == str(tab_id))
+    deleted_note_row = next(n for n in body["notes"] if n["id"] == str(note_id))
+    assert deleted_tab_row["deleted_at"] is not None
+    assert deleted_note_row["deleted_at"] is not None
+
+    # Closed study: writes return 409 study_closed while /team/me and /team/diary/changes still return 200.
+    member_live_tab = next(t["id"] for t in body["tabs"] if t["owner_user_id"] == str(member.id))
+    live_note_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/notes/{live_note_id}",
+            headers=_team_headers(member_token),
+            json=_note_payload(member_live_tab, title="Live before close"),
+        ).status_code
+        == 201
+    )
+
+    study.status = StudyStatus.CLOSED
+    session.commit()
+
+    assert client.get(f"{TEAM}/me", headers=_team_headers(member_token)).status_code == 200
+    assert client.get(f"{TEAM}/diary/changes", headers=_team_headers(member_token)).status_code == 200
+
+    closed_writes = [
+        ("put", f"/diary/tabs/{uuid.uuid4()}", {"name": "Closed", "position": 0, "base_version": None}),
+        ("delete", f"/diary/tabs/{member_live_tab}", None),
+        ("put", f"/diary/notes/{uuid.uuid4()}", _note_payload(member_live_tab)),
+        ("delete", f"/diary/notes/{live_note_id}", None),
+        (
+            "post",
+            "/diary/media/upload-url",
+            {
+                "note_id": str(live_note_id),
+                "mime_type": "image/jpeg",
+                "size_bytes": 100,
+                "sha256": "a" * 64,
+            },
+        ),
+    ]
+    for method, suffix, payload in closed_writes:
+        res = client.request(
+            method.upper(), f"{TEAM}{suffix}", headers=_team_headers(member_token), json=payload
+        )
+        assert res.status_code == 409, f"phone closed {method} {suffix} -> {res.status_code}"
+        assert res.json()["error"]["code"] == "study_closed"
+
+
+def test_phone_can_edit_deleted_authors_note_in_deleted_authors_tab(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """When an author's account is deleted (SET NULL), another member's phone can still edit their note."""
+    author = make_user(email="phone-author-del@example.org")
+    member = make_user(email="phone-member-del@example.org")
+    study = make_study(title="Phone Author Del", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, author, StudyRole.MEMBER)
+    _add_member(session, study, member, StudyRole.PRINCIPAL_INVESTIGATOR)
+
+    author_token = _pair(client, study.id, bearer_headers(author), "Author Phone")
+    member_token = _pair(client, study.id, bearer_headers(member), "Member Phone")
+
+    author_changes = client.get(f"{TEAM}/diary/changes", headers=_team_headers(author_token)).json()
+    author_tab = next(t["id"] for t in author_changes["tabs"] if t["owner_user_id"] == str(author.id))
+    note_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/notes/{note_id}",
+            headers=_team_headers(author_token),
+            json=_note_payload(author_tab, title="Before account removal"),
+        ).status_code
+        == 201
+    )
+
+    session.execute(delete(UserAccount).where(UserAccount.id == author.id))
+    session.commit()
+    session.expire_all()
+
+    edited = client.put(
+        f"{TEAM}/diary/notes/{note_id}",
+        headers=_team_headers(member_token),
+        json=_note_payload(author_tab, title="Edited on phone after account deletion", base_version=1),
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["author_user_id"] is None
+    assert edited.json()["updated_by_user_id"] == str(member.id)

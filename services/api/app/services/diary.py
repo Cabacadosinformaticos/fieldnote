@@ -531,7 +531,6 @@ def _validate_tab_ownership(
         tab is None
         or tab.study_id != study_id
         or tab.deleted_at is not None
-        or tab.owner_user_id is None
         or tab.owner_user_id != expected_owner_id
     ):
         raise ApiError(
