@@ -23,6 +23,14 @@ http:
       entryPoints:
         - web
       service: garage
+    # Lowest priority, so the API and media routers win. Anything else is the built dashboard
+    # the API container serves, so the stack also works without the Vite dev server.
+    dashboard:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      priority: 1
+      service: api
 
   services:
     # Poll readiness endpoint so Traefik only forwards once DB/migrations are ready.
