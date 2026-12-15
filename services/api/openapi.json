@@ -50,6 +50,7 @@
         "type": "object"
       },
       "AccountConfirmRequest": {
+        "description": "Payload for confirming a newly created recovery account.",
         "properties": {
           "device_tokens": {
             "items": {
@@ -217,6 +218,7 @@
         "type": "object"
       },
       "AccountLinkRequest": {
+        "description": "Device tokens and optional pool credential to attach to an account.",
         "properties": {
           "device_tokens": {
             "items": {
@@ -359,6 +361,7 @@
         "type": "object"
       },
       "ActivityCreate": {
+        "description": "Payload for adding an activity and its daily prompt window to a study.",
         "properties": {
           "allow_free_entries": {
             "default": false,
@@ -542,6 +545,7 @@
         "type": "object"
       },
       "ActivityOut": {
+        "description": "Serialized study activity returned to the researcher dashboard.",
         "properties": {
           "allow_free_entries": {
             "title": "Allow Free Entries",
@@ -652,6 +656,7 @@
         "type": "object"
       },
       "ActivityTemplateOut": {
+        "description": "Summary fields shown in the researcher's template picker.",
         "properties": {
           "capture_location": {
             "title": "Capture Location",
@@ -710,6 +715,7 @@
         "type": "object"
       },
       "ActivityUpdate": {
+        "description": "Partial update payload; cross-field invariants are re-checked in services/activities.",
         "properties": {
           "allow_free_entries": {
             "anyOf": [
@@ -863,6 +869,7 @@
         "type": "object"
       },
       "AdherenceCell": {
+        "description": "One scheduled slot cell in a participant's daily adherence matrix.",
         "properties": {
           "occurrence": {
             "title": "Occurrence",
@@ -1022,6 +1029,7 @@
         "type": "object"
       },
       "AdherenceResponse": {
+        "description": "Complete adherence matrix and overall percentage summary for a participant.",
         "properties": {
           "days": {
             "items": {
@@ -1222,6 +1230,7 @@
         "type": "object"
       },
       "AdminPoolOverviewOut": {
+        "description": "Aggregate pool recruitment statistics; never exposes individual volunteers.",
         "properties": {
           "concelhos": {
             "items": {
@@ -1294,6 +1303,7 @@
         "type": "object"
       },
       "AdminStudyOut": {
+        "description": "Cross-study overview row for administrators (no participant entries exposed).",
         "properties": {
           "active_participants": {
             "title": "Active Participants",
@@ -1480,6 +1490,7 @@
         "type": "object"
       },
       "ApprovalStatusOut": {
+        "description": "Polling response for participants waiting on researcher approval.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -1689,6 +1700,7 @@
         "type": "object"
       },
       "AuditLogPage": {
+        "description": "Cursor-paginated slice of the audit log.",
         "properties": {
           "items": {
             "items": {
@@ -1727,6 +1739,7 @@
         "type": "object"
       },
       "AvailabilityIntervalIn": {
+        "description": "A single recurring time window on one or more ISO weekdays.",
         "properties": {
           "end_time": {
             "format": "time",
@@ -1806,6 +1819,7 @@
         "type": "object"
       },
       "AvailabilitySummaryOut": {
+        "description": "Read-only summary of a participant's declared availability windows.",
         "properties": {
           "any_time": {
             "title": "Any Time",
@@ -1827,6 +1841,7 @@
         "type": "object"
       },
       "AvailabilityUpdate": {
+        "description": "Participant availability preference: either 'any time' or explicit intervals.",
         "properties": {
           "any_time": {
             "default": false,
@@ -1947,7 +1962,955 @@
         "title": "CompletedErasureOut",
         "type": "object"
       },
+      "DiaryChangesOut": {
+        "description": "Incremental sync delta containing all tabs and notes updated after ``since``.",
+        "properties": {
+          "cursor": {
+            "format": "date-time",
+            "title": "Cursor",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryTabOut"
+            },
+            "title": "Tabs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tabs",
+          "notes",
+          "cursor"
+        ],
+        "title": "DiaryChangesOut",
+        "type": "object"
+      },
+      "DiaryExportNoteOut": {
+        "description": "Exported note including resolved tab name.",
+        "properties": {
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "author_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author User Id"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "note",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMediaOut"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "study_id": {
+            "format": "uuid",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "uuid",
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "tab_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tab Name"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          },
+          "updated_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By User Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
+          }
+        },
+        "required": [
+          "id",
+          "study_id",
+          "tab_id",
+          "author_user_id",
+          "author_name",
+          "kind",
+          "title",
+          "body",
+          "taken_at",
+          "latitude",
+          "longitude",
+          "accuracy_m",
+          "weather",
+          "marks",
+          "version",
+          "created_at",
+          "updated_at",
+          "updated_by_user_id",
+          "updated_by_name",
+          "deleted_at"
+        ],
+        "title": "DiaryExportNoteOut",
+        "type": "object"
+      },
+      "DiaryExportOut": {
+        "description": "Structured JSON export of filtered team diary notes.",
+        "properties": {
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryExportNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "study_id": {
+            "format": "uuid",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "study_title": {
+            "title": "Study Title",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "study_id",
+          "study_title",
+          "exported_at",
+          "total",
+          "notes"
+        ],
+        "title": "DiaryExportOut",
+        "type": "object"
+      },
+      "DiaryMark": {
+        "description": "Timestamped line recorded during conversation mode.",
+        "properties": {
+          "media_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Id"
+          },
+          "offset_ms": {
+            "minimum": 0.0,
+            "title": "Offset Ms",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 2000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offset_ms",
+          "text"
+        ],
+        "title": "DiaryMark",
+        "type": "object"
+      },
+      "DiaryMediaOut": {
+        "description": "Ordered media attachment metadata with optional presigned read/thumbnail URLs.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MediaStatus"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "url_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Expires At"
+          }
+        },
+        "required": [
+          "id",
+          "mime_type",
+          "size_bytes",
+          "status",
+          "position"
+        ],
+        "title": "DiaryMediaOut",
+        "type": "object"
+      },
+      "DiaryMemberOut": {
+        "description": "Researcher member entry shown in member filters and device context.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "DiaryMemberOut",
+        "type": "object"
+      },
+      "DiaryNoteOut": {
+        "description": "Full team diary note returned by portal reads, exports and phone sync.",
+        "properties": {
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "author_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author User Id"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "note",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMediaOut"
+            },
+            "title": "Media",
+            "type": "array"
+          },
+          "study_id": {
+            "format": "uuid",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "tab_id": {
+            "format": "uuid",
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          },
+          "updated_by_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By User Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
+          }
+        },
+        "required": [
+          "id",
+          "study_id",
+          "tab_id",
+          "author_user_id",
+          "author_name",
+          "kind",
+          "title",
+          "body",
+          "taken_at",
+          "latitude",
+          "longitude",
+          "accuracy_m",
+          "weather",
+          "marks",
+          "version",
+          "created_at",
+          "updated_at",
+          "updated_by_user_id",
+          "updated_by_name",
+          "deleted_at"
+        ],
+        "title": "DiaryNoteOut",
+        "type": "object"
+      },
+      "DiaryNoteWrite": {
+        "description": "Upsert payload for creating or updating a team diary note.",
+        "properties": {
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          },
+          "base_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "body": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Body",
+            "type": "string"
+          },
+          "kind": {
+            "default": "note",
+            "enum": [
+              "note",
+              "conversation"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": -90.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "maximum": 180.0,
+                "minimum": -180.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMark"
+            },
+            "maxItems": 1000,
+            "title": "Marks",
+            "type": "array"
+          },
+          "media_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Media Ids",
+            "type": "array"
+          },
+          "tab_id": {
+            "format": "uuid",
+            "title": "Tab Id",
+            "type": "string"
+          },
+          "taken_at": {
+            "format": "date-time",
+            "title": "Taken At",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Title",
+            "type": "string"
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weather"
+          }
+        },
+        "required": [
+          "tab_id",
+          "taken_at"
+        ],
+        "title": "DiaryNoteWrite",
+        "type": "object"
+      },
+      "DiaryOut": {
+        "description": "Portal diary listing with study members, tabs, filtered notes and total count.",
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryNoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "tabs": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryTabOut"
+            },
+            "title": "Tabs",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members",
+          "tabs",
+          "notes",
+          "total"
+        ],
+        "title": "DiaryOut",
+        "type": "object"
+      },
+      "DiaryTabOut": {
+        "description": "Full diary tab returned by portal reads and phone sync.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "owner_user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "study_id": {
+            "format": "uuid",
+            "title": "Study Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "study_id",
+          "owner_user_id",
+          "owner_name",
+          "name",
+          "position",
+          "version",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DiaryTabOut",
+        "type": "object"
+      },
+      "DiaryTabWrite": {
+        "description": "Upsert payload for creating or updating a diary tab.",
+        "properties": {
+          "base_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "DiaryTabWrite",
+        "type": "object"
+      },
+      "DiaryUploadRequest": {
+        "description": "Request for a presigned PUT URL to upload an image, audio or video for a diary note.",
+        "properties": {
+          "mime_type": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Mime Type",
+            "type": "string"
+          },
+          "note_id": {
+            "format": "uuid",
+            "title": "Note Id",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_id",
+          "mime_type",
+          "size_bytes",
+          "sha256"
+        ],
+        "title": "DiaryUploadRequest",
+        "type": "object"
+      },
+      "DiaryUploadResponse": {
+        "description": "Presigned upload details returned before sending media bytes to object storage.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "media_object_id": {
+            "format": "uuid",
+            "title": "Media Object Id",
+            "type": "string"
+          },
+          "method": {
+            "default": "PUT",
+            "title": "Method",
+            "type": "string"
+          },
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_object_id",
+          "upload_url",
+          "headers",
+          "expires_at"
+        ],
+        "title": "DiaryUploadResponse",
+        "type": "object"
+      },
       "EmailCodeRequest": {
+        "description": "Request a 6-digit verification code sent to an email address.",
         "properties": {
           "email": {
             "maxLength": 254,
@@ -2019,6 +2982,7 @@
         "type": "object"
       },
       "EntryListResponse": {
+        "description": "Cursor-paginated entry list together with faceted filter counts.",
         "properties": {
           "free_total": {
             "default": 0,
@@ -2087,6 +3051,7 @@
         "type": "object"
       },
       "EntryOut": {
+        "description": "Full entry card including prompt timing, context, tags and signed media URLs.",
         "properties": {
           "activity_id": {
             "anyOf": [
@@ -2383,6 +3348,7 @@
         "type": "object"
       },
       "EntrySubmitRequest": {
+        "description": "Client-generated entry payload; ``id`` and ``content_sha256`` make retries idempotent.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -2555,6 +3521,7 @@
         "type": "object"
       },
       "EntrySubmitResponse": {
+        "description": "Acknowledgement returned to the app, flagging whether the entry was a resend.",
         "properties": {
           "duplicate": {
             "title": "Duplicate",
@@ -2646,6 +3613,7 @@
         "type": "object"
       },
       "ErasureListOut": {
+        "description": "Combined view of pending scheduled erasures and completed erasure records.",
         "properties": {
           "completed": {
             "items": {
@@ -2681,6 +3649,7 @@
         "type": "object"
       },
       "ErasureRequest": {
+        "description": "Explicit confirmation string required to schedule self-erasure.",
         "properties": {
           "confirmation": {
             "maxLength": 20,
@@ -2696,6 +3665,7 @@
         "type": "object"
       },
       "ErasureRequestCountsOut": {
+        "description": "Impact numbers shown to the admin before confirming an irreversible wipe.",
         "properties": {
           "entries": {
             "title": "Entries",
@@ -2737,6 +3707,7 @@
         "type": "object"
       },
       "ErasureRequestCreate": {
+        "description": "Payload from the research team when logging an external erasure request.",
         "properties": {
           "received_at": {
             "format": "date-time",
@@ -2751,6 +3722,7 @@
         "type": "object"
       },
       "ErasureRequestSummaryOut": {
+        "description": "Compact view of a request kept in the study list even after erasure.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -2860,6 +3832,7 @@
         "type": "object"
       },
       "ExistingParticipationOut": {
+        "description": "Prior participation state on the same device so the app can offer return or erasure.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -2951,6 +3924,7 @@
         "type": "object"
       },
       "ExportColumnsResponse": {
+        "description": "Ordered list of CSV headers that will be generated for the chosen export options.",
         "properties": {
           "columns": {
             "items": {
@@ -2964,6 +3938,7 @@
         "type": "object"
       },
       "ExportHistoryItem": {
+        "description": "One past export reconstructed from the study's audit log.",
         "properties": {
           "entry_count": {
             "anyOf": [
@@ -3043,6 +4018,7 @@
         "type": "object"
       },
       "ExportHistoryResponse": {
+        "description": "Recent export audit entries for the study.",
         "properties": {
           "items": {
             "items": {
@@ -3056,6 +4032,7 @@
         "type": "object"
       },
       "ExportTicketRequest": {
+        "description": "Parameters baked into a short-lived download ticket for the streaming endpoint.",
         "properties": {
           "activity_id": {
             "anyOf": [
@@ -3207,6 +4184,7 @@
         "type": "object"
       },
       "FieldNoteCreate": {
+        "description": "Client-assigned UUID and payload for creating a researcher field note.",
         "properties": {
           "body": {
             "default": "",
@@ -3274,6 +4252,7 @@
         "type": "object"
       },
       "FieldNoteListResponse": {
+        "description": "Paginated list of field notes owned by the current researcher.",
         "properties": {
           "items": {
             "items": {
@@ -3295,6 +4274,7 @@
         "type": "object"
       },
       "FieldNoteMediaOut": {
+        "description": "Media attachment metadata with optional presigned download/thumbnail URLs.",
         "properties": {
           "id": {
             "format": "uuid",
@@ -3357,6 +4337,7 @@
         "type": "object"
       },
       "FieldNoteOut": {
+        "description": "Full field note returned to the researcher app/portal.",
         "properties": {
           "body": {
             "title": "Body",
@@ -3436,6 +4417,7 @@
         "type": "object"
       },
       "FieldNoteUpdate": {
+        "description": "Partial update for a field note; omitted fields remain untouched.",
         "properties": {
           "body": {
             "anyOf": [
@@ -3532,6 +4514,7 @@
         "type": "object"
       },
       "FieldNoteUploadRequest": {
+        "description": "Request for a presigned PUT URL to upload an attachment for a note.",
         "properties": {
           "mime_type": {
             "maxLength": 100,
@@ -3565,6 +4548,7 @@
         "type": "object"
       },
       "FieldNoteUploadResponse": {
+        "description": "Presigned upload details returned to the client before sending bytes to S3.",
         "properties": {
           "expires_at": {
             "format": "date-time",
@@ -3710,6 +4694,7 @@
         "type": "object"
       },
       "InvitationAcceptRequest": {
+        "description": "Payload submitted when the participant accepts consent and joins a study.",
         "properties": {
           "android_id": {
             "anyOf": [
@@ -3755,6 +4740,7 @@
         "type": "object"
       },
       "InvitationAcceptResponse": {
+        "description": "Join outcome plus the freshly minted device token when access is granted.",
         "properties": {
           "device_token": {
             "anyOf": [
@@ -3796,6 +4782,7 @@
         "type": "object"
       },
       "InvitationLookupRequest": {
+        "description": "Code lookup payload before accepting an invitation; android_id detects re-joins.",
         "properties": {
           "android_id": {
             "anyOf": [
@@ -3823,6 +4810,7 @@
         "type": "object"
       },
       "InvitationLookupResponse": {
+        "description": "Everything the app needs to render the join flow for a given invite code.",
         "properties": {
           "code_kind": {
             "$ref": "#/components/schemas/InviteCodeKind"
@@ -3843,7 +4831,7 @@
           },
           "questions": {
             "items": {
-              "$ref": "#/components/schemas/StudyQuestionOut"
+              "$ref": "#/components/schemas/app__schemas__participation__StudyQuestionOut"
             },
             "title": "Questions",
             "type": "array"
@@ -3889,6 +4877,7 @@
         "type": "string"
       },
       "LoginRequest": {
+        "description": "Email/password sign-in payload, plus optional 6-digit TOTP code on step two.",
         "properties": {
           "email": {
             "maxLength": 320,
@@ -4030,6 +5019,7 @@
         "type": "string"
       },
       "MediaUploadRequest": {
+        "description": "Metadata sent by the phone to obtain a presigned S3 PUT URL before uploading.",
         "properties": {
           "entry_id": {
             "format": "uuid",
@@ -4113,6 +5103,7 @@
         "type": "string"
       },
       "OpenPromptOut": {
+        "description": "A prompt currently open or upcoming for the participant to answer.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -4244,6 +5235,7 @@
         "type": "object"
       },
       "OverviewActivityEntries": {
+        "description": "Entry volume per activity, split by free and late submissions.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -4278,6 +5270,7 @@
         "type": "object"
       },
       "OverviewAdherence": {
+        "description": "Prompt funnel counts and response percentage for a window.",
         "properties": {
           "answered": {
             "default": 0,
@@ -4319,6 +5312,7 @@
         "type": "object"
       },
       "OverviewAlert": {
+        "description": "Actionable warning card surfaced on the overview (e.g. silent participants, failing media).",
         "properties": {
           "activity_title": {
             "anyOf": [
@@ -4455,6 +5449,7 @@
         "type": "object"
       },
       "OverviewDay": {
+        "description": "Per-day breakdown used by the overview adherence chart.",
         "properties": {
           "answered": {
             "default": 0,
@@ -4499,6 +5494,7 @@
         "type": "object"
       },
       "OverviewEntry": {
+        "description": "Minimal entry preview shown in the overview's recent activity feed.",
         "properties": {
           "activity_id": {
             "anyOf": [
@@ -4585,6 +5581,7 @@
         "type": "object"
       },
       "OverviewEntryCounts": {
+        "description": "Summary counters for submitted entries overall and on the current study day.",
         "properties": {
           "today": {
             "default": 0,
@@ -4611,6 +5608,7 @@
         "type": "object"
       },
       "OverviewParticipantCounts": {
+        "description": "Participant totals broken down by lifecycle status.",
         "properties": {
           "active": {
             "default": 0,
@@ -4646,7 +5644,33 @@
         "title": "OverviewParticipantCounts",
         "type": "object"
       },
+      "PairingOut": {
+        "description": "One-time QR pairing code issued in the researcher portal.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "qr_payload": {
+            "title": "Qr Payload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "qr_payload",
+          "expires_at"
+        ],
+        "title": "PairingOut",
+        "type": "object"
+      },
       "ParticipantAddedOut": {
+        "description": "Creation response carrying the plaintext personal invite code before hashing.",
         "properties": {
           "adherence_recent": {
             "items": {
@@ -4796,6 +5820,7 @@
         "type": "object"
       },
       "ParticipantCreate": {
+        "description": "Optional alias and contact details when inviting a participant individually.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -4839,6 +5864,7 @@
         "type": "object"
       },
       "ParticipantIdentityOut": {
+        "description": "Contact fields kept in the separate identity table.",
         "properties": {
           "email": {
             "anyOf": [
@@ -4871,6 +5897,7 @@
         "type": "object"
       },
       "ParticipantMeOut": {
+        "description": "Current participant state synced to the mobile app.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -4994,6 +6021,7 @@
         "type": "object"
       },
       "ParticipantOut": {
+        "description": "Pseudonymous participant row shown in the study roster.",
         "properties": {
           "adherence_recent": {
             "items": {
@@ -5219,6 +6247,7 @@
         "type": "object"
       },
       "PendingErasureRequestOut": {
+        "description": "Admin queue item combining the request with study context and current counts.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -5381,6 +6410,7 @@
         "type": "object"
       },
       "PersonalInviteCodeOut": {
+        "description": "Single-use personal code returned once at creation time.",
         "properties": {
           "code": {
             "title": "Code",
@@ -5400,6 +6430,7 @@
         "type": "object"
       },
       "PlanAvailabilityInterval": {
+        "description": "Local time window when a participant can receive prompts on that weekday.",
         "properties": {
           "end_time": {
             "format": "time",
@@ -5420,6 +6451,7 @@
         "type": "object"
       },
       "PlanParticipant": {
+        "description": "Participant row and availability displayed alongside the day's planned prompts.",
         "properties": {
           "active": {
             "title": "Active",
@@ -5464,6 +6496,7 @@
         "type": "object"
       },
       "PlanPrompt": {
+        "description": "Single scheduled (or unplanned) prompt occurrence shown in the plan grid.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -5553,6 +6586,7 @@
         "type": "object"
       },
       "PlanRunOut": {
+        "description": "Solver telemetry from the scheduler run that produced this day's plan.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -5721,6 +6755,7 @@
         "type": "object"
       },
       "PoolInvitationAcceptOut": {
+        "description": "Response with the new study device token once the pool invite is accepted.",
         "properties": {
           "device_token": {
             "title": "Device Token",
@@ -5749,6 +6784,7 @@
         "type": "object"
       },
       "PoolInvitationAcceptRequest": {
+        "description": "Consent and onboarding answers sent when a pool member accepts an invitation.",
         "properties": {
           "android_id": {
             "anyOf": [
@@ -5787,6 +6823,7 @@
         "type": "object"
       },
       "PoolInvitationOut": {
+        "description": "Invitation card shown to a pool member inside the app.",
         "properties": {
           "concelho": {
             "title": "Concelho",
@@ -5859,6 +6896,7 @@
         "type": "string"
       },
       "PoolJoinOut": {
+        "description": "Initial join response carrying the secret pool credential once.",
         "properties": {
           "account_linked": {
             "title": "Account Linked",
@@ -6056,6 +7094,7 @@
         "type": "object"
       },
       "PoolJoinedParticipantOut": {
+        "description": "Participant record created after accepting a pool invitation.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -6095,6 +7134,7 @@
         "type": "object"
       },
       "PoolMemberOut": {
+        "description": "Volunteer profile returned to the pool owner themselves.",
         "properties": {
           "account_linked": {
             "title": "Account Linked",
@@ -6320,6 +7360,7 @@
         "type": "object"
       },
       "PoolSendOut": {
+        "description": "Result of broadcasting study invitations to matching pool members.",
         "properties": {
           "expires_at": {
             "format": "date-time",
@@ -6370,6 +7411,7 @@
         "type": "object"
       },
       "PromptRequestCreate": {
+        "description": "Batch request to queue an immediate prompt for selected active participants.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -6395,6 +7437,7 @@
         "type": "object"
       },
       "PromptRequestOut": {
+        "description": "Status and resulting prompt details of an immediate prompt request.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -6536,6 +7579,7 @@
         "type": "string"
       },
       "PushTokenUpdate": {
+        "description": "Push token registration body; null clears the token on sign-out.",
         "properties": {
           "push_token": {
             "anyOf": [
@@ -6564,6 +7608,7 @@
         "type": "string"
       },
       "RecentAdherenceDay": {
+        "description": "One day's answered/sent totals for the mini adherence sparkline.",
         "properties": {
           "answered": {
             "title": "Answered",
@@ -6616,6 +7661,7 @@
         "type": "object"
       },
       "RecoverySignInRequest": {
+        "description": "Recovery-code sign-in payload, optionally linking current device tokens.",
         "properties": {
           "code": {
             "maxLength": 40,
@@ -6651,6 +7697,7 @@
         "type": "object"
       },
       "RoutePoint": {
+        "description": "One GPS sample along a participant's recorded route.",
         "properties": {
           "acc": {
             "anyOf": [
@@ -6794,6 +7841,7 @@
         "type": "object"
       },
       "SignInOut": {
+        "description": "Session token and freshly rotated device/pool credentials after sign-in.",
         "properties": {
           "account_token": {
             "title": "Account Token",
@@ -6836,6 +7884,7 @@
         "type": "object"
       },
       "StudyAdherenceOut": {
+        "description": "Simple answered/sent ratio for study list cards.",
         "properties": {
           "answered": {
             "default": 0,
@@ -6857,6 +7906,7 @@
         "type": "object"
       },
       "StudyAnswerIn": {
+        "description": "Answer to one onboarding study question.",
         "properties": {
           "answer": {
             "anyOf": [
@@ -6886,6 +7936,7 @@
         "type": "object"
       },
       "StudyCardOut": {
+        "description": "Study metadata shown on the consent/join screen.",
         "properties": {
           "captures_location": {
             "title": "Captures Location",
@@ -6995,6 +8046,7 @@
         "type": "object"
       },
       "StudyCodeCreate": {
+        "description": "Configuration for a new study-wide invite code (poster/QR/link).",
         "properties": {
           "end_date": {
             "format": "date",
@@ -7050,6 +8102,7 @@
         "type": "object"
       },
       "StudyCodeOut": {
+        "description": "Study invite code with derived lifecycle state and approval counters.",
         "properties": {
           "active": {
             "title": "Active",
@@ -7271,6 +8324,7 @@
         "type": "object"
       },
       "StudyCreate": {
+        "description": "Initial study configuration when a researcher creates a study.",
         "properties": {
           "collaborators": {
             "items": {
@@ -7313,18 +8367,43 @@
             ],
             "title": "Ends On"
           },
+          "kind": {
+            "$ref": "#/components/schemas/StudyKind",
+            "default": "participants"
+          },
           "max_prompts_per_day": {
-            "minimum": 1.0,
-            "title": "Max Prompts Per Day",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Prompts Per Day"
           },
           "max_prompts_per_slot": {
-            "minimum": 1.0,
-            "title": "Max Prompts Per Slot",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Prompts Per Slot"
           },
           "schedule_style": {
-            "$ref": "#/components/schemas/ScheduleStyle"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "starts_on": {
             "anyOf": [
@@ -7339,9 +8418,15 @@
             "title": "Starts On"
           },
           "timezone": {
-            "minLength": 1,
-            "title": "Timezone",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           },
           "title": {
             "minLength": 1,
@@ -7360,14 +8445,18 @@
           }
         },
         "required": [
-          "title",
-          "timezone",
-          "max_prompts_per_day",
-          "max_prompts_per_slot",
-          "schedule_style"
+          "title"
         ],
         "title": "StudyCreate",
         "type": "object"
+      },
+      "StudyKind": {
+        "enum": [
+          "participants",
+          "team"
+        ],
+        "title": "StudyKind",
+        "type": "string"
       },
       "StudyListItemOut": {
         "description": "A study on the dashboard list, with the counts the cards show.",
@@ -7420,6 +8509,9 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StudyKind"
           },
           "max_prompts_per_day": {
             "title": "Max Prompts Per Day",
@@ -7477,6 +8569,7 @@
           "id",
           "title",
           "description",
+          "kind",
           "status",
           "starts_on",
           "ends_on",
@@ -7494,6 +8587,7 @@
         "type": "object"
       },
       "StudyMemberCreate": {
+        "description": "Invite an existing researcher account to the study team.",
         "properties": {
           "email": {
             "minLength": 3,
@@ -7512,6 +8606,7 @@
         "type": "object"
       },
       "StudyMemberOut": {
+        "description": "Researcher team member row.",
         "properties": {
           "email": {
             "title": "Email",
@@ -7559,6 +8654,7 @@
         "type": "object"
       },
       "StudyOut": {
+        "description": "Full study configuration returned by detail and mutation endpoints.",
         "properties": {
           "consent_text": {
             "anyOf": [
@@ -7598,6 +8694,9 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StudyKind"
           },
           "max_prompts_per_day": {
             "title": "Max Prompts Per Day",
@@ -7641,6 +8740,7 @@
           "id",
           "title",
           "description",
+          "kind",
           "status",
           "starts_on",
           "ends_on",
@@ -7654,6 +8754,7 @@
         "type": "object"
       },
       "StudyOverviewOut": {
+        "description": "Top-level payload for the study overview dashboard.",
         "properties": {
           "adherence_study": {
             "$ref": "#/components/schemas/OverviewAdherence"
@@ -7738,6 +8839,7 @@
         "type": "object"
       },
       "StudyPlanOut": {
+        "description": "Full day plan response for a study date.",
         "properties": {
           "date": {
             "format": "date",
@@ -7783,6 +8885,7 @@
         "type": "object"
       },
       "StudyQuestionCreate": {
+        "description": "New onboarding question attached to a study.",
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/QuestionKind"
@@ -7808,6 +8911,7 @@
         "type": "object"
       },
       "StudyQuestionOrder": {
+        "description": "Full ordered list of question UUIDs used to persist drag-and-drop reordering.",
         "properties": {
           "question_ids": {
             "items": {
@@ -7824,43 +8928,8 @@
         "title": "StudyQuestionOrder",
         "type": "object"
       },
-      "StudyQuestionOut": {
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/QuestionKind"
-          },
-          "options": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Options",
-            "type": "array"
-          },
-          "position": {
-            "title": "Position",
-            "type": "integer"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "kind",
-          "text",
-          "options"
-        ],
-        "title": "StudyQuestionOut",
-        "type": "object"
-      },
       "StudyQuestionUpdate": {
+        "description": "Partial update for a question; explicit nulls are blocked because fields are required.",
         "properties": {
           "kind": {
             "anyOf": [
@@ -7955,6 +9024,7 @@
         "type": "string"
       },
       "StudySummaryOut": {
+        "description": "Compact study settings kept on the active participant session.",
         "properties": {
           "consent_text": {
             "anyOf": [
@@ -8076,6 +9146,7 @@
         "type": "object"
       },
       "StudyUpdate": {
+        "description": "Partial study patch; cross-field checks run after merging with the stored row in the service.",
         "properties": {
           "consent_text": {
             "anyOf": [
@@ -8192,6 +9263,7 @@
         "type": "object"
       },
       "TagCreate": {
+        "description": "New researcher tag within a study.",
         "properties": {
           "name": {
             "minLength": 1,
@@ -8224,7 +9296,197 @@
         "title": "TagOut",
         "type": "object"
       },
+      "TeamDeviceOut": {
+        "description": "Paired researcher device listed in the portal.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          },
+          "user_name": {
+            "title": "User Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "user_name",
+          "label",
+          "created_at",
+          "last_seen_at",
+          "revoked_at"
+        ],
+        "title": "TeamDeviceOut",
+        "type": "object"
+      },
+      "TeamMeOut": {
+        "description": "Current paired device, study, user and team roster.",
+        "properties": {
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/DiaryMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "study": {
+            "$ref": "#/components/schemas/TeamStudySummaryOut"
+          },
+          "user": {
+            "$ref": "#/components/schemas/TeamUserSummaryOut"
+          }
+        },
+        "required": [
+          "device_id",
+          "study",
+          "user",
+          "members"
+        ],
+        "title": "TeamMeOut",
+        "type": "object"
+      },
+      "TeamPairOut": {
+        "description": "Credentials and initial context returned after pairing a researcher phone.",
+        "properties": {
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_token": {
+            "title": "Device Token",
+            "type": "string"
+          },
+          "study": {
+            "$ref": "#/components/schemas/TeamStudySummaryOut"
+          },
+          "user": {
+            "$ref": "#/components/schemas/TeamUserSummaryOut"
+          }
+        },
+        "required": [
+          "device_token",
+          "device_id",
+          "study",
+          "user"
+        ],
+        "title": "TeamPairOut",
+        "type": "object"
+      },
+      "TeamPairRequest": {
+        "description": "Payload submitted by the mobile app to redeem a pairing code.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "title": "TeamPairRequest",
+        "type": "object"
+      },
+      "TeamStudySummaryOut": {
+        "description": "Compact team study metadata returned to the mobile app.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StudyStatus"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status"
+        ],
+        "title": "TeamStudySummaryOut",
+        "type": "object"
+      },
+      "TeamUserSummaryOut": {
+        "description": "Authenticated researcher summary returned to the paired mobile app.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TeamUserSummaryOut",
+        "type": "object"
+      },
       "TemplateFromRequest": {
+        "description": "Template reference and optional title override when creating a new activity.",
         "properties": {
           "template_id": {
             "format": "uuid",
@@ -8250,6 +9512,7 @@
         "type": "object"
       },
       "TemplateSaveRequest": {
+        "description": "Name chosen by the researcher when saving an activity as a template.",
         "properties": {
           "name": {
             "maxLength": 80,
@@ -8334,6 +9597,7 @@
         "type": "object"
       },
       "TimelineLane": {
+        "description": "One participant row in the study timeline view.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -8374,6 +9638,7 @@
         "type": "object"
       },
       "TimelineMarker": {
+        "description": "Prompt lifecycle marker rendered on a participant's timeline lane.",
         "properties": {
           "activity_id": {
             "format": "uuid",
@@ -8476,6 +9741,7 @@
         "type": "string"
       },
       "TokenResponse": {
+        "description": "Short-lived JWT access token returned alongside the HttpOnly refresh cookie.",
         "properties": {
           "access_token": {
             "title": "Access Token",
@@ -8554,6 +9820,7 @@
         "type": "object"
       },
       "TotpEnrolmentResponse": {
+        "description": "Base32 TOTP secret and otpauth URI shown once during admin 2FA setup.",
         "properties": {
           "otpauth_uri": {
             "title": "Otpauth Uri",
@@ -8678,6 +9945,7 @@
       },
       "Weather": {
         "additionalProperties": false,
+        "description": "Weather snapshot attached at entry recording time (Open-Meteo only).",
         "properties": {
           "fetched_at": {
             "format": "date-time",
@@ -8726,6 +9994,7 @@
         "type": "object"
       },
       "app__schemas__account__AccountOut": {
+        "description": "Current account status, configured methods and linked participations.",
         "properties": {
           "confirmed": {
             "title": "Confirmed",
@@ -8762,6 +10031,7 @@
         "type": "object"
       },
       "app__schemas__admin__AccountOut": {
+        "description": "Researcher or administrator account summary shown in the admin table.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -8852,6 +10122,79 @@
         ],
         "title": "AccountOut",
         "type": "object"
+      },
+      "app__schemas__participation__StudyQuestionOut": {
+        "description": "Onboarding question presented to prospective participants.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "text",
+          "options"
+        ],
+        "title": "StudyQuestionOut",
+        "type": "object"
+      },
+      "app__schemas__studies__StudyQuestionOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "kind",
+          "text",
+          "options"
+        ],
+        "title": "StudyQuestionOut",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -8869,6 +10212,7 @@
   "paths": {
     "/api/v1/account": {
       "delete": {
+        "description": "Delete the account and optionally schedule erasure for its linked participations.",
         "operationId": "delete_account_api_v1_account_delete",
         "parameters": [
           {
@@ -8921,6 +10265,7 @@
     },
     "/api/v1/account/confirm": {
       "post": {
+        "description": "Mark the account confirmed after the participant saves their recovery code and link tokens.",
         "operationId": "confirm_account_api_v1_account_confirm_post",
         "parameters": [
           {
@@ -8980,6 +10325,7 @@
     },
     "/api/v1/account/email/codes": {
       "post": {
+        "description": "Send a 6-digit email code for either sign-in or adding email recovery.",
         "operationId": "request_email_code_api_v1_account_email_codes_post",
         "parameters": [
           {
@@ -9106,6 +10452,7 @@
     },
     "/api/v1/account/me": {
       "get": {
+        "description": "Return the signed-in participant account summary.",
         "operationId": "get_account_api_v1_account_me_get",
         "parameters": [
           {
@@ -9155,6 +10502,7 @@
     },
     "/api/v1/account/methods/{method}": {
       "delete": {
+        "description": "Remove one sign-in method as long as another remains configured.",
         "operationId": "remove_sign_in_method_api_v1_account_methods__method__delete",
         "parameters": [
           {
@@ -9217,6 +10565,7 @@
     },
     "/api/v1/account/participations/link": {
       "post": {
+        "description": "Attach existing device participations or a pool credential to this account.",
         "operationId": "link_participations_api_v1_account_participations_link_post",
         "parameters": [
           {
@@ -9276,6 +10625,7 @@
     },
     "/api/v1/account/recovery": {
       "post": {
+        "description": "Create an unconfirmed account and return its one-time recovery code and token.",
         "operationId": "create_recovery_account_api_v1_account_recovery_post",
         "responses": {
           "201": {
@@ -9297,6 +10647,7 @@
     },
     "/api/v1/account/sign-in/recovery": {
       "post": {
+        "description": "Restore participations and pool membership onto this device using a recovery code.",
         "operationId": "sign_in_with_recovery_api_v1_account_sign_in_recovery_post",
         "requestBody": {
           "content": {
@@ -9338,6 +10689,7 @@
     },
     "/api/v1/activity-templates": {
       "get": {
+        "description": "List activity templates owned by the signed-in researcher.",
         "operationId": "list_activity_templates_api_v1_activity_templates_get",
         "responses": {
           "200": {
@@ -9368,6 +10720,7 @@
     },
     "/api/v1/activity-templates/{template_id}": {
       "delete": {
+        "description": "Delete one of the researcher's own activity templates.",
         "operationId": "delete_activity_template_api_v1_activity_templates__template_id__delete",
         "parameters": [
           {
@@ -10138,6 +11491,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
+        "description": "Authenticate email/password (plus TOTP for admins) and issue access + refresh tokens.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -10179,6 +11533,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
+        "description": "Revoke the current refresh token family and clear the browser cookie.",
         "operationId": "logout_api_v1_auth_logout_post",
         "responses": {
           "204": {
@@ -10335,6 +11690,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
+        "description": "Rotate the HttpOnly refresh cookie and mint a fresh short-lived access token.",
         "operationId": "refresh_api_v1_auth_refresh_post",
         "responses": {
           "200": {
@@ -10356,6 +11712,7 @@
     },
     "/api/v1/auth/totp/enrolment": {
       "post": {
+        "description": "Generate a provisional TOTP secret and otpauth URI for an administrator.",
         "operationId": "enrol_totp_api_v1_auth_totp_enrolment_post",
         "requestBody": {
           "content": {
@@ -10432,6 +11789,7 @@
     },
     "/api/v1/entries": {
       "post": {
+        "description": "Submit a prompted or free entry; idempotent when resent with the same UUID and hash.",
         "operationId": "submit_entry_api_v1_entries_post",
         "parameters": [
           {
@@ -10491,6 +11849,7 @@
     },
     "/api/v1/field-notes": {
       "get": {
+        "description": "List the signed-in researcher's own field notes with text/date filters.",
         "operationId": "list_field_notes_api_v1_field_notes_get",
         "parameters": [
           {
@@ -10601,6 +11960,7 @@
         ]
       },
       "post": {
+        "description": "Create a field note; returns 200 instead of 201 when an existing UUID is resent.",
         "operationId": "create_field_note_api_v1_field_notes_post",
         "requestBody": {
           "content": {
@@ -10657,6 +12017,7 @@
     },
     "/api/v1/field-notes/media/upload-url": {
       "post": {
+        "description": "Issue a presigned upload URL for a photo or file attached to a field note.",
         "operationId": "create_field_note_upload_url_api_v1_field_notes_media_upload_url_post",
         "requestBody": {
           "content": {
@@ -10703,6 +12064,7 @@
     },
     "/api/v1/field-notes/{note_id}": {
       "delete": {
+        "description": "Delete a field note and its attached media links.",
         "operationId": "delete_field_note_api_v1_field_notes__note_id__delete",
         "parameters": [
           {
@@ -10742,6 +12104,7 @@
         ]
       },
       "get": {
+        "description": "Fetch a single field note owned by the current researcher.",
         "operationId": "get_field_note_api_v1_field_notes__note_id__get",
         "parameters": [
           {
@@ -10788,6 +12151,7 @@
         ]
       },
       "patch": {
+        "description": "Update title, body, coordinates or media attachments of a field note.",
         "operationId": "update_field_note_api_v1_field_notes__note_id__patch",
         "parameters": [
           {
@@ -10846,6 +12210,7 @@
     },
     "/api/v1/health": {
       "get": {
+        "description": "Liveness probe: only confirms the Python process is answering requests.",
         "operationId": "health_api_v1_health_get",
         "responses": {
           "200": {
@@ -10885,6 +12250,7 @@
     },
     "/api/v1/media/upload-url": {
       "post": {
+        "description": "Mint a presigned S3 PUT URL and record a pending media_object row.",
         "operationId": "create_media_upload_url_api_v1_media_upload_url_post",
         "parameters": [
           {
@@ -10944,6 +12310,7 @@
     },
     "/api/v1/participation/invitations/accept": {
       "post": {
+        "description": "Accept an invite code, record consent + answers, and issue a one-time device token.",
         "operationId": "accept_invitation_api_v1_participation_invitations_accept_post",
         "requestBody": {
           "content": {
@@ -10985,6 +12352,7 @@
     },
     "/api/v1/participation/invitations/lookup": {
       "post": {
+        "description": "Preview study info, consent version and onboarding questions without consuming the code.",
         "operationId": "lookup_invitation_api_v1_participation_invitations_lookup_post",
         "requestBody": {
           "content": {
@@ -11224,6 +12592,7 @@
         ]
       },
       "put": {
+        "description": "Replace the participant's preferred prompt intervals (or mark anytime).",
         "operationId": "set_availability_api_v1_participation_me_availability_put",
         "parameters": [
           {
@@ -11283,6 +12652,7 @@
     },
     "/api/v1/participation/me/consent": {
       "get": {
+        "description": "Return the consent text accepted by this participant.",
         "operationId": "get_my_consent_api_v1_participation_me_consent_get",
         "parameters": [
           {
@@ -11332,6 +12702,7 @@
     },
     "/api/v1/participation/me/erasure": {
       "post": {
+        "description": "Schedule permanent data erasure with a 7-day grace window.",
         "operationId": "request_erasure_api_v1_participation_me_erasure_post",
         "parameters": [
           {
@@ -11440,6 +12811,7 @@
     },
     "/api/v1/participation/me/leave": {
       "post": {
+        "description": "Withdraw from the study while keeping existing data intact (reversible via /me/return).",
         "operationId": "leave_study_api_v1_participation_me_leave_post",
         "parameters": [
           {
@@ -11489,6 +12861,7 @@
     },
     "/api/v1/participation/me/plan": {
       "get": {
+        "description": "Return upcoming planned prompts so the app can schedule local fallback notifications.",
         "operationId": "list_planned_prompts_api_v1_participation_me_plan_get",
         "parameters": [
           {
@@ -11550,6 +12923,7 @@
     },
     "/api/v1/participation/me/prompts": {
       "get": {
+        "description": "List prompts currently sent and awaiting an answer today.",
         "operationId": "list_open_prompts_api_v1_participation_me_prompts_get",
         "parameters": [
           {
@@ -11599,6 +12973,7 @@
     },
     "/api/v1/participation/me/prompts/{prompt_id}/events": {
       "post": {
+        "description": "Record client-side prompt telemetry (notification shown / opened timestamps).",
         "operationId": "report_prompt_events_api_v1_participation_me_prompts__prompt_id__events_post",
         "parameters": [
           {
@@ -11874,6 +13249,7 @@
     },
     "/api/v1/pool/invitations/{invitation_id}/accept": {
       "post": {
+        "description": "Accept a pool invitation, creating a pseudonymous Participant with a new device token.",
         "operationId": "accept_my_invitation_api_v1_pool_invitations__invitation_id__accept_post",
         "parameters": [
           {
@@ -12148,6 +13524,7 @@
     },
     "/api/v1/pool/members": {
       "post": {
+        "description": "Register a new volunteer in the pool and return their one-time credential.",
         "operationId": "join_pool_api_v1_pool_members_post",
         "requestBody": {
           "content": {
@@ -12189,6 +13566,7 @@
     },
     "/api/v1/studies": {
       "get": {
+        "description": "List studies the signed-in researcher belongs to, with today's and overall adherence.",
         "operationId": "list_my_studies_api_v1_studies_get",
         "responses": {
           "200": {
@@ -12217,6 +13595,7 @@
         ]
       },
       "post": {
+        "description": "Create a draft study with the caller as Principal Investigator.",
         "operationId": "create_study_api_v1_studies_post",
         "requestBody": {
           "content": {
@@ -12367,6 +13746,7 @@
     },
     "/api/v1/studies/{study_id}/activities": {
       "get": {
+        "description": "List all activities configured for a study.",
         "operationId": "list_activities_api_v1_studies__study_id__activities_get",
         "parameters": [
           {
@@ -12417,6 +13797,7 @@
         ]
       },
       "post": {
+        "description": "Add a new activity to a draft or running study (PI / co-investigator only).",
         "operationId": "create_activity_api_v1_studies__study_id__activities_post",
         "parameters": [
           {
@@ -12475,6 +13856,7 @@
     },
     "/api/v1/studies/{study_id}/activities/from-template": {
       "post": {
+        "description": "Instantiate a study activity from one of the researcher's saved templates.",
         "operationId": "create_activity_from_template_api_v1_studies__study_id__activities_from_template_post",
         "parameters": [
           {
@@ -12533,6 +13915,7 @@
     },
     "/api/v1/studies/{study_id}/activities/{activity_id}": {
       "delete": {
+        "description": "Delete an activity from a study.",
         "operationId": "delete_activity_api_v1_studies__study_id__activities__activity_id__delete",
         "parameters": [
           {
@@ -12582,6 +13965,7 @@
         ]
       },
       "get": {
+        "description": "Fetch a single activity within the study.",
         "operationId": "get_activity_api_v1_studies__study_id__activities__activity_id__get",
         "parameters": [
           {
@@ -12638,6 +14022,7 @@
         ]
       },
       "patch": {
+        "description": "Partially update an activity's settings or schedule window.",
         "operationId": "update_activity_api_v1_studies__study_id__activities__activity_id__patch",
         "parameters": [
           {
@@ -12706,6 +14091,7 @@
     },
     "/api/v1/studies/{study_id}/activities/{activity_id}/save-as-template": {
       "post": {
+        "description": "Snapshot an existing study activity into the researcher's personal template library.",
         "operationId": "save_activity_as_template_api_v1_studies__study_id__activities__activity_id__save_as_template_post",
         "parameters": [
           {
@@ -12774,6 +14160,7 @@
     },
     "/api/v1/studies/{study_id}/approvals": {
       "get": {
+        "description": "List participants waiting in the approval queue for a study invite code.",
         "operationId": "list_waiting_entries_api_v1_studies__study_id__approvals_get",
         "parameters": [
           {
@@ -12826,6 +14213,7 @@
     },
     "/api/v1/studies/{study_id}/approvals/{participant_id}/approve": {
       "post": {
+        "description": "Approve a waiting participant and push-notify their device.",
         "operationId": "approve_entry_api_v1_studies__study_id__approvals__participant_id__approve_post",
         "parameters": [
           {
@@ -12884,6 +14272,7 @@
     },
     "/api/v1/studies/{study_id}/approvals/{participant_id}/decline": {
       "post": {
+        "description": "Decline a waiting participant and notify their device.",
         "operationId": "decline_entry_api_v1_studies__study_id__approvals__participant_id__decline_post",
         "parameters": [
           {
@@ -12942,6 +14331,7 @@
     },
     "/api/v1/studies/{study_id}/close": {
       "post": {
+        "description": "Close a running study so no new prompts or entries are accepted (PI only).",
         "operationId": "close_study_api_v1_studies__study_id__close_post",
         "parameters": [
           {
@@ -12990,6 +14380,7 @@
     },
     "/api/v1/studies/{study_id}/consent": {
       "get": {
+        "description": "Return the current consent version, text and acceptance counts for the study.",
         "operationId": "read_consent_summary_api_v1_studies__study_id__consent_get",
         "parameters": [
           {
@@ -13036,8 +14427,898 @@
         ]
       }
     },
+    "/api/v1/studies/{study_id}/diary": {
+      "get": {
+        "description": "Return study members, tabs, filtered notes and total count for the portal diary view.",
+        "operationId": "get_diary_api_v1_studies__study_id__diary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tab Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Deleted",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/devices": {
+      "get": {
+        "description": "List paired mobile devices belonging to members of this team study.",
+        "operationId": "list_devices_api_v1_studies__study_id__diary_devices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TeamDeviceOut"
+                  },
+                  "title": "Response List Devices Api V1 Studies  Study Id  Diary Devices Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Devices",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/devices/{device_id}": {
+      "delete": {
+        "description": "Revoke a paired phone (allowed for the device owner, a PI, or an admin).",
+        "operationId": "revoke_device_api_v1_studies__study_id__diary_devices__device_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Device",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/export.csv": {
+      "get": {
+        "description": "Export filtered team diary notes as CSV (one row per note).",
+        "operationId": "export_diary_csv_api_v1_studies__study_id__diary_export_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tab Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Diary Csv",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/export.json": {
+      "get": {
+        "description": "Export filtered team diary notes as JSON with signed media URLs, marks and names.",
+        "operationId": "export_diary_json_api_v1_studies__study_id__diary_export_json_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "author_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Author User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tab_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tab Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Export Diary Json",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/media/upload-url": {
+      "post": {
+        "description": "Issue a dashboard-signed presigned PUT URL for a diary note attachment.",
+        "operationId": "create_diary_upload_url_api_v1_studies__study_id__diary_media_upload_url_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Diary Upload Url",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/notes/{note_id}": {
+      "delete": {
+        "description": "Soft-delete a diary note.",
+        "operationId": "delete_diary_note_api_v1_studies__study_id__diary_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Diary Note",
+        "tags": [
+          "diary"
+        ]
+      },
+      "get": {
+        "description": "Fetch a single diary note with media signed for the researcher dashboard.",
+        "operationId": "get_diary_note_api_v1_studies__study_id__diary_notes__note_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Diary Note",
+        "tags": [
+          "diary"
+        ]
+      },
+      "put": {
+        "description": "Create or update a diary note using client-assigned UUID and version concurrency.",
+        "operationId": "put_diary_note_api_v1_studies__study_id__diary_notes__note_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryNoteWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryNoteOut"
+                }
+              }
+            },
+            "description": "Note created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Diary Note",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/pairings": {
+      "post": {
+        "description": "Issue a 10-minute single-use QR pairing code for a study member.",
+        "operationId": "create_pairing_api_v1_studies__study_id__diary_pairings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Pairing",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
+    "/api/v1/studies/{study_id}/diary/tabs/{tab_id}": {
+      "delete": {
+        "description": "Soft-delete an empty diary tab.",
+        "operationId": "delete_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tab Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Diary Tab",
+        "tags": [
+          "diary"
+        ]
+      },
+      "put": {
+        "description": "Create or update a diary tab using client-assigned UUID and version concurrency.",
+        "operationId": "put_diary_tab_api_v1_studies__study_id__diary_tabs__tab_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "study_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Study Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tab Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryTabWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryTabOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryTabOut"
+                }
+              }
+            },
+            "description": "Tab created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Diary Tab",
+        "tags": [
+          "diary"
+        ]
+      }
+    },
     "/api/v1/studies/{study_id}/entries": {
       "get": {
+        "description": "Paginated entry list with study filters, tag/type totals and presigned media URLs.",
         "operationId": "list_entries_api_v1_studies__study_id__entries_get",
         "parameters": [
           {
@@ -13251,6 +15532,7 @@
     },
     "/api/v1/studies/{study_id}/entries/{entry_id}": {
       "get": {
+        "description": "Fetch a single entry with full route points and signed media URLs.",
         "operationId": "entry_detail_api_v1_studies__study_id__entries__entry_id__get",
         "parameters": [
           {
@@ -13309,6 +15591,7 @@
     },
     "/api/v1/studies/{study_id}/entries/{entry_id}/media/retry": {
       "post": {
+        "description": "Re-enqueue failed media processing jobs for an entry.",
         "operationId": "retry_entry_media_api_v1_studies__study_id__entries__entry_id__media_retry_post",
         "parameters": [
           {
@@ -13367,6 +15650,7 @@
     },
     "/api/v1/studies/{study_id}/entries/{entry_id}/tags": {
       "put": {
+        "description": "Replace the tag set attached to an entry.",
         "operationId": "set_entry_tags_api_v1_studies__study_id__entries__entry_id__tags_put",
         "parameters": [
           {
@@ -13435,6 +15719,7 @@
     },
     "/api/v1/studies/{study_id}/events": {
       "get": {
+        "description": "Open the SSE change stream for a study; ``X-Accel-Buffering: no`` disables proxy buffering.",
         "operationId": "events_api_v1_studies__study_id__events_get",
         "parameters": [
           {
@@ -13498,6 +15783,7 @@
     },
     "/api/v1/studies/{study_id}/export": {
       "get": {
+        "description": "Direct bearer-authenticated zip export endpoint.",
         "operationId": "export_study_api_v1_studies__study_id__export_get",
         "parameters": [
           {
@@ -13754,6 +16040,7 @@
     },
     "/api/v1/studies/{study_id}/export/columns": {
       "get": {
+        "description": "Preview which CSV columns will appear for the chosen export flags.",
         "operationId": "list_export_columns_api_v1_studies__study_id__export_columns_get",
         "parameters": [
           {
@@ -13832,6 +16119,7 @@
     },
     "/api/v1/studies/{study_id}/export/download": {
       "get": {
+        "description": "Verify the signed export ticket, re-check current study membership, and stream the zip.",
         "operationId": "download_export_api_v1_studies__study_id__export_download_get",
         "parameters": [
           {
@@ -13882,6 +16170,7 @@
     },
     "/api/v1/studies/{study_id}/export/ticket": {
       "post": {
+        "description": "Issue a short-lived signed URL so the browser can start a native file download.",
         "operationId": "create_ticket_api_v1_studies__study_id__export_ticket_post",
         "parameters": [
           {
@@ -13940,6 +16229,7 @@
     },
     "/api/v1/studies/{study_id}/exports": {
       "get": {
+        "description": "List past exports recorded in the audit log for this study.",
         "operationId": "list_exports_api_v1_studies__study_id__exports_get",
         "parameters": [
           {
@@ -13988,6 +16278,7 @@
     },
     "/api/v1/studies/{study_id}/invite-codes": {
       "get": {
+        "description": "List every study code along with its entrant counts.",
         "operationId": "list_study_codes_api_v1_studies__study_id__invite_codes_get",
         "parameters": [
           {
@@ -14038,6 +16329,7 @@
         ]
       },
       "post": {
+        "description": "Create a new shareable study code with usage and approval rules.",
         "operationId": "create_study_code_api_v1_studies__study_id__invite_codes_post",
         "parameters": [
           {
@@ -14096,6 +16388,7 @@
     },
     "/api/v1/studies/{study_id}/invite-codes/{code_id}": {
       "patch": {
+        "description": "Update caps, expiry or active toggle on an existing study code.",
         "operationId": "update_study_code_api_v1_studies__study_id__invite_codes__code_id__patch",
         "parameters": [
           {
@@ -14164,6 +16457,7 @@
     },
     "/api/v1/studies/{study_id}/invite-codes/{code_id}/regenerate": {
       "post": {
+        "description": "Replace the secret code string while keeping the code record and participant history.",
         "operationId": "regenerate_study_code_api_v1_studies__study_id__invite_codes__code_id__regenerate_post",
         "parameters": [
           {
@@ -14272,6 +16566,7 @@
         ]
       },
       "post": {
+        "description": "Invite an existing researcher account onto the study team (PI only).",
         "operationId": "add_member_api_v1_studies__study_id__members_post",
         "parameters": [
           {
@@ -14447,6 +16742,7 @@
     },
     "/api/v1/studies/{study_id}/overview": {
       "get": {
+        "description": "Return aggregate participant counts, entry counts, adherence and alerts for a study.",
         "operationId": "get_study_overview_api_v1_studies__study_id__overview_get",
         "parameters": [
           {
@@ -14495,6 +16791,7 @@
     },
     "/api/v1/studies/{study_id}/participants": {
       "get": {
+        "description": "List study participants with pre-batched routes, metadata and recent adherence.",
         "operationId": "list_participants_api_v1_studies__study_id__participants_get",
         "parameters": [
           {
@@ -14545,6 +16842,7 @@
         ]
       },
       "post": {
+        "description": "Pre-register a participant and mint a one-time personal invite code.",
         "operationId": "add_participant_api_v1_studies__study_id__participants_post",
         "parameters": [
           {
@@ -14603,6 +16901,7 @@
     },
     "/api/v1/studies/{study_id}/participants/{participant_id}": {
       "get": {
+        "description": "Fetch a single participant summary within the study.",
         "operationId": "get_participant_api_v1_studies__study_id__participants__participant_id__get",
         "parameters": [
           {
@@ -14661,6 +16960,7 @@
     },
     "/api/v1/studies/{study_id}/participants/{participant_id}/adherence": {
       "get": {
+        "description": "Per-day prompt/response adherence grid for one participant.",
         "operationId": "adherence_api_v1_studies__study_id__participants__participant_id__adherence_get",
         "parameters": [
           {
@@ -14903,6 +17203,7 @@
     },
     "/api/v1/studies/{study_id}/participants/{participant_id}/identity": {
       "get": {
+        "description": "Read a participant's optional name/email (PI or admin only; audited in service).",
         "operationId": "read_participant_identity_api_v1_studies__study_id__participants__participant_id__identity_get",
         "parameters": [
           {
@@ -14961,6 +17262,7 @@
     },
     "/api/v1/studies/{study_id}/participants/{participant_id}/invite-code": {
       "post": {
+        "description": "Re-issue a fresh personal invite code for an unconsented participant.",
         "operationId": "issue_personal_code_api_v1_studies__study_id__participants__participant_id__invite_code_post",
         "parameters": [
           {
@@ -15019,6 +17321,7 @@
     },
     "/api/v1/studies/{study_id}/participants/{participant_id}/remove": {
       "post": {
+        "description": "Remove an active or pending participant from the study.",
         "operationId": "remove_participant_api_v1_studies__study_id__participants__participant_id__remove_post",
         "parameters": [
           {
@@ -15070,6 +17373,7 @@
     },
     "/api/v1/studies/{study_id}/plan": {
       "get": {
+        "description": "Return the scheduler's planned/unplanned prompts and availability for a study date.",
         "operationId": "get_study_plan_api_v1_studies__study_id__plan_get",
         "parameters": [
           {
@@ -15128,6 +17432,7 @@
     },
     "/api/v1/studies/{study_id}/pool/count": {
       "post": {
+        "description": "Return only the matching volunteer count so researchers never browse individual profiles.",
         "operationId": "count_pool_members_api_v1_studies__study_id__pool_count_post",
         "parameters": [
           {
@@ -15244,6 +17549,7 @@
     },
     "/api/v1/studies/{study_id}/prompt-requests": {
       "get": {
+        "description": "List recent immediate prompt requests and their scheduling outcome for a study.",
         "operationId": "list_prompt_requests_api_v1_studies__study_id__prompt_requests_get",
         "parameters": [
           {
@@ -15323,6 +17629,7 @@
         ]
       },
       "post": {
+        "description": "Queue immediate prompt requests (202 Accepted; scheduled asynchronously by the scheduler).",
         "operationId": "create_prompt_requests_api_v1_studies__study_id__prompt_requests_post",
         "parameters": [
           {
@@ -15404,7 +17711,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/StudyQuestionOut"
+                    "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
                   },
                   "title": "Response List Questions Api V1 Studies  Study Id  Questions Get",
                   "type": "array"
@@ -15463,7 +17770,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StudyQuestionOut"
+                  "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
                 }
               }
             },
@@ -15493,6 +17800,7 @@
     },
     "/api/v1/studies/{study_id}/questions/order": {
       "put": {
+        "description": "Persist a new display order for all onboarding questions in the study.",
         "operationId": "reorder_questions_api_v1_studies__study_id__questions_order_put",
         "parameters": [
           {
@@ -15522,7 +17830,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/StudyQuestionOut"
+                    "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
                   },
                   "title": "Response Reorder Questions Api V1 Studies  Study Id  Questions Order Put",
                   "type": "array"
@@ -15642,7 +17950,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StudyQuestionOut"
+                  "$ref": "#/components/schemas/app__schemas__studies__StudyQuestionOut"
                 }
               }
             },
@@ -15672,6 +17980,7 @@
     },
     "/api/v1/studies/{study_id}/start": {
       "post": {
+        "description": "Transition a draft study to running (PI only).",
         "operationId": "start_study_api_v1_studies__study_id__start_post",
         "parameters": [
           {
@@ -15879,6 +18188,7 @@
     },
     "/api/v1/studies/{study_id}/timeline": {
       "get": {
+        "description": "Participant lanes combining submitted entries and prompt markers over a time window.",
         "operationId": "timeline_api_v1_studies__study_id__timeline_get",
         "parameters": [
           {
@@ -16038,6 +18348,530 @@
         "summary": "Timeline",
         "tags": [
           "entries"
+        ]
+      }
+    },
+    "/api/v1/team/diary/changes": {
+      "get": {
+        "description": "Return all tabs and notes updated after ``since`` (including deleted) plus sync cursor.",
+        "operationId": "list_diary_changes_api_v1_team_diary_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Diary Changes",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/diary/media/upload-url": {
+      "post": {
+        "description": "Issue a phone-gateway presigned PUT URL for a diary note attachment.",
+        "operationId": "create_team_upload_url_api_v1_team_diary_media_upload_url_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryUploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Team Upload Url",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/diary/notes/{note_id}": {
+      "delete": {
+        "description": "Soft-delete a diary note from the paired mobile device.",
+        "operationId": "delete_team_note_api_v1_team_diary_notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Team Note",
+        "tags": [
+          "team"
+        ]
+      },
+      "put": {
+        "description": "Create or update a diary note from the paired mobile device.",
+        "operationId": "put_team_note_api_v1_team_diary_notes__note_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryNoteWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryNoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryNoteOut"
+                }
+              }
+            },
+            "description": "Note created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Team Note",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/diary/tabs/{tab_id}": {
+      "delete": {
+        "description": "Soft-delete an empty diary tab from the paired mobile device.",
+        "operationId": "delete_team_tab_api_v1_team_diary_tabs__tab_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tab Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Team Tab",
+        "tags": [
+          "team"
+        ]
+      },
+      "put": {
+        "description": "Create or update a diary tab from the paired mobile device.",
+        "operationId": "put_team_tab_api_v1_team_diary_tabs__tab_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tab_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tab Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiaryTabWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryTabOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryTabOut"
+                }
+              }
+            },
+            "description": "Tab created"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Team Tab",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/me": {
+      "get": {
+        "description": "Return device, study, researcher and team roster, creating the default tab if needed.",
+        "operationId": "get_me_api_v1_team_me_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Me",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/me/unpair": {
+      "post": {
+        "description": "Revoke the caller's paired device token.",
+        "operationId": "unpair_me_api_v1_team_me_unpair_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unpair Me",
+        "tags": [
+          "team"
+        ]
+      }
+    },
+    "/api/v1/team/pair": {
+      "post": {
+        "description": "Redeem a single-use QR pairing code for an opaque ``Team`` device token.",
+        "operationId": "pair_phone_api_v1_team_pair_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamPairRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamPairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pair Phone",
+        "tags": [
+          "team"
         ]
       }
     }
