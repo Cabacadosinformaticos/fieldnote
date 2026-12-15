@@ -1,5 +1,7 @@
-// Opens and initializes the SQLite database used by the offline outbox, prompt caches, and local plan.
+// Opens and initializes the SQLite database used by the offline outbox, prompt caches, local plan, and team diary.
 import * as SQLite from 'expo-sqlite';
+
+import { ensureDiaryTables } from '@/diary/db';
 
 const DATABASE_NAME = 'fieldnote-queue.db';
 
@@ -166,6 +168,7 @@ export function queueDatabase(): Promise<SQLite.SQLiteDatabase> {
       await db.execAsync(CREATE_PROMPT_EVENTS_INDEX);
       await db.execAsync(CREATE_LOCAL_PLAN);
       await db.execAsync(CREATE_LOCAL_PLAN_INDEXES);
+      await ensureDiaryTables(db);
       return db;
     })();
   }

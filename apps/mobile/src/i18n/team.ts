@@ -1,0 +1,100 @@
+// Portuguese (PT-PT) copy for the team field diary, researcher pairing, and offline sync status.
+
+const team = {
+  'welcome.researcherLink': 'Sou investigador',
+  'profile.teamDiary': 'Diário de equipa',
+  'profile.teamDiarySubtitle': 'Aceder às suas notas de campo e estudos em equipa',
+
+  'team.title': 'Diário de equipa',
+  'team.subtitle': 'Estudos ligados neste telemóvel',
+  'team.linkAnother': 'Ligar outro estudo',
+  'team.emptyTitle': 'Ainda não há estudos ligados',
+  'team.emptyBody':
+    'Leia o código QR mostrado no portal do estudo para ligar este telemóvel ao seu diário de campo.',
+  'team.scanQr': 'Ler código QR',
+  'team.writeCode': 'Escrever o código',
+  'team.lastSync': 'Última sincronização: {when}',
+  'team.neverSynced': 'Ainda sem sincronização',
+  'team.unsentCount': '{count} alterações por enviar',
+  'team.unsentOne': '1 alteração por enviar',
+  'team.disconnectedTitle': 'Sessão desligada',
+  'team.disconnected': 'Este telemóvel foi desligado do diário.',
+
+  'team.scan.title': 'Ligar telemóvel',
+  'team.scan.instruction': 'Aponte a câmara ao código QR mostrado no portal',
+  'team.scan.reading': 'A ler o código',
+  'team.scan.pairing': 'A ligar este telemóvel…',
+  'team.scan.note': 'Use o código gerado na página Telemóveis do estudo no portal.',
+  'team.scan.invalid':
+    'Este código QR não é de um diário de equipa. Tente outra vez ou escreva o código.',
+  'team.scan.retry': 'Ler novamente',
+
+  'team.code.title': 'Escrever o código',
+  'team.code.body':
+    'Escreva o código de 12 caracteres mostrado por baixo do código QR no portal do estudo.',
+  'team.code.label': 'Código de ligação',
+  'team.code.placeholder': 'XXXX-XXXX-XXXX',
+  'team.code.help': 'O código vale durante 10 minutos e só pode ser usado uma vez.',
+  'team.code.submit': 'Ligar telemóvel',
+  'team.code.submitting': 'A ligar…',
+  'team.code.info': 'Precisa de ligação à internet para emparelhar este telemóvel.',
+
+  'team.pair.defaultLabel': 'Telemóvel',
+  'team.pair.invalid': 'Este código não é válido ou já expirou. Gere um novo no portal.',
+  'team.pair.closed': 'Este estudo já está encerrado.',
+  'team.pair.tooMany': 'Demasiadas tentativas seguidas. Aguarde um pouco e tente outra vez.',
+  'team.pair.network':
+    'Não foi possível ligar-nos. Verifique a ligação à internet e tente outra vez.',
+  'team.pair.generic': 'Não foi possível ligar este telemóvel. Tente outra vez.',
+
+  'diary.sync.synced': 'Sincronizado',
+  'diary.sync.syncing': 'A sincronizar',
+  'diary.sync.pendingOne': '1 alteração por enviar',
+  'diary.sync.pending': '{count} alterações por enviar',
+  'diary.sync.offline': 'Sem rede',
+
+  'diary.scope.mine': 'O meu diário',
+  'diary.scope.team': 'Equipa',
+  'diary.emptyTab': 'Ainda não há notas neste separador.',
+  'diary.newNote': 'Nova nota',
+  'diary.defaultTab': 'Notas',
+  'diary.untitled': 'Nota sem título',
+  'diary.studyClosedNotice': 'Este estudo está encerrado. As alterações ficam só neste telemóvel.',
+
+  'note.newTitle': 'Nova nota',
+  'note.editTitle': 'Editar nota',
+  'note.save': 'Guardar',
+  'note.saving': 'A guardar…',
+  'note.saved': 'Guardado',
+  'note.delete': 'Apagar',
+  'note.titleLabel': 'Título',
+  'note.titlePlaceholder': 'Título da nota (opcional)',
+  'note.tabLabel': 'Separador',
+  'note.tabPlaceholder': 'Escolher separador',
+  'note.tabSheetHint': 'Escolha em que separador guardar esta nota.',
+  'note.dateTimeLabel': 'Data e hora',
+  'note.dateTimeNow': 'Agora',
+  'note.dateTimeEdit': 'Alterar',
+  'note.dateTimeSheetTitle': 'Data e hora da nota',
+  'note.dateLabel': 'Data (AAAA-MM-DD)',
+  'note.timeLabel': 'Hora (HH:MM)',
+  'note.dateTimeInvalid': 'Indique uma data e hora válidas (AAAA-MM-DD e HH:MM).',
+  'note.bodyLabel': 'Nota',
+  'note.bodyPlaceholder': 'Escreva as suas observações…',
+  'note.attachmentsTitle': 'Anexos',
+  'note.attachmentsEmpty': 'Sem anexos nesta nota.',
+  'note.attachmentPending': 'Por enviar',
+  'note.attachmentImage': 'Fotografia',
+  'note.attachmentAudio': 'Áudio',
+  'note.attachmentVideo': 'Vídeo',
+  'note.attachmentFile': 'Ficheiro',
+  'note.deleteConfirmTitle': 'Apagar esta nota?',
+  'note.deleteConfirmBody': 'A nota será removida do diário deste estudo.',
+  'note.deleteConfirm': 'Apagar nota',
+  'note.cancel': 'Cancelar',
+  'note.confirm': 'Aplicar',
+} as const;
+
+export type TeamTranslationKey = keyof typeof team;
+
+export { team };

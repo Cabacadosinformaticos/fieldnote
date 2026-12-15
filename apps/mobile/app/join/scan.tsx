@@ -14,6 +14,8 @@ import { Screen } from '@/components/Screen';
 import { t } from '@/i18n/pt';
 import { tj } from '@/i18n/tj';
 import { useJoinSession } from '@/state/join';
+import { teamHref } from '@/team/navigation';
+import { parseTeamQrPayload } from '@/team/pairing';
 import { colors, fonts, spacing, typography } from '@/theme';
 
 // Accepts either a deep-link URL (?code=... or /<code >) or a raw alphanumeric invite code.
@@ -49,6 +51,15 @@ export default function ScanScreen() {
   // Processes the first valid QR payload and prevents duplicate navigations while closing.
   const handleBarcode = (result: BarcodeScanningResult) => {
     if (handled.current) {
+      return;
+    }
+
+    const teamCode = parseTeamQrPayload(result.data);
+    if (teamCode) {
+      handled.current = true;
+      router.replace(
+        teamHref(`/team/code?code=${encodeURIComponent(teamCode)}&autoPair=1`),
+      );
       return;
     }
 

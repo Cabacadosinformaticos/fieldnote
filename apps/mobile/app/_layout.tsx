@@ -16,6 +16,7 @@ import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { hideTopBanner, TopBannerProvider } from '@/components/TopBanner';
+import { startTeamSync } from '@/diary';
 import { startNotifications } from '@/notifications';
 import { syncLocalPlan } from '@/notifications/localPlan';
 import { JoinProvider } from '@/state/join';
@@ -48,6 +49,7 @@ export default function RootLayout() {
   // first route is still deciding where to go.
   useEffect(() => {
     startNotifications();
+    startTeamSync();
     void syncLocalPlan();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {

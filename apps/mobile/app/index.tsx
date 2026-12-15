@@ -11,25 +11,47 @@ import { LogoMark } from '@/components/LogoMark';
 import { Screen } from '@/components/Screen';
 import { accountHref } from '@/components/account/navigation';
 import { t } from '@/i18n/pt';
+import { tt } from '@/i18n/tt';
 import { listParticipations } from '@/state/participations';
+import { teamHref } from '@/team/navigation';
+import { listTeamSessions } from '@/team/session';
 import { colors, fonts, radii, spacing, typography } from '@/theme';
 
-// Decides on startup whether to jump to the main tabs or show onboarding.
-export default function IndexRoute() {
-  const [hasStudies, setHasStudies] = useState<boolean | null>(null);
+type InitialRoute = 'loading' | 'tabs' | 'team' | 'welcome';
 
-  // Check local participations only; offline startup still needs to route into the app.
+// Decides on startup whether to jump to the main tabs, team diary list, or onboarding.
+export default function IndexRoute() {
+  const [target, setTarget] = useState<InitialRoute>('loading');
+
+  // Check local participations and team sessions only; offline startup still needs to route into the app.
   useEffect(() => {
-    listParticipations()
-      .then((participations) => setHasStudies(participations.length > 0))
-      .catch(() => setHasStudies(false));
+    Promise.all([
+      listParticipations().catch(() => []),
+      listTeamSessions().catch(() => []),
+    ])
+      .then(([participations, teamSessions]) => {
+        if (participations.length > 0) {
+          setTarget('tabs');
+        } else if (teamSessions.length > 0) {
+          setTarget('team');
+        } else {
+          setTarget('welcome');
+        }
+      })
+      .catch(() => setTarget('welcome'));
   }, []);
 
   // Wait for storage read before rendering so we don't flash Welcome for returning users.
-  if (hasStudies === null) {
+  if (target === 'loading') {
     return null;
   }
-  return hasStudies ? <Redirect href="/(tabs)" /> : <WelcomeScreen />;
+  if (target === 'tabs') {
+    return <Redirect href="/(tabs)" />;
+  }
+  if (target === 'team') {
+    return <Redirect href={teamHref('/team')} />;
+  }
+  return <WelcomeScreen />;
 }
 
 // First-run welcome screen with QR scan, manual invite code, study pool, and account restore.
@@ -112,6 +134,14 @@ function WelcomeScreen() {
           style={styles.accountLink}
         >
           <Text style={styles.accountLinkText}>{t('welcome.alreadyHaveAccount')}</Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => router.push(teamHref('/team/scan'))}
+          style={styles.researcherLink}
+        >
+          <Text style={styles.researcherLinkText}>{tt('welcome.researcherLink')}</Text>
         </Pressable>
       </View>
     </Screen>
@@ -302,6 +332,18 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     textDecorationLine: 'underline',
     color: colors.primaryDark,
+  },
+  researcherLink: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  researcherLinkText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+    textDecorationLine: 'underline',
+    color: colors.textMuted,
   },
   pressed: {
     opacity: 0.8,

@@ -3,10 +3,16 @@
 import Constants from 'expo-constants';
 import createClient from 'openapi-fetch';
 
+import { showTopBanner } from '@/components/TopBanner';
+import { tt } from '@/i18n/tt';
 import { getDeviceToken } from '@/state/participations';
+import { removeTeamSessionByToken } from '@/team/session';
 
 import { createFailoverFetch, gatewayOrigin } from './failover';
 import type { paths } from './schema';
+import type { TeamPaths } from './teamTypes';
+
+type CombinedPaths = Omit<paths, keyof TeamPaths> & TeamPaths;
 
 // Android emulator's alias for localhost; real devices need app.json extra overridden.
 const DEFAULT_API_BASE_URL = 'http://10.0.2.2:8080/api/v1';
@@ -51,7 +57,7 @@ export const apiBaseUrl = apiBaseUrls[0];
 const apiOrigin = gatewayOrigin(apiBaseUrl);
 const failoverFetch = createFailoverFetch(apiBaseUrls);
 
-export const api = createClient<paths>({ baseUrl: apiOrigin, fetch: failoverFetch });
+export const api = createClient<CombinedPaths>({ baseUrl: apiOrigin, fetch: failoverFetch });
 
 /** A client that authenticates as the participant of one study. */
 export function deviceClient(deviceToken: string) {
@@ -77,6 +83,43 @@ export function poolClient(credential: string) {
     baseUrl: apiOrigin,
     fetch: failoverFetch,
     headers: { Authorization: `Pool ${credential}` },
+  });
+}
+
+// Intercepts 401 invalid_team_token across all team endpoints to clean up the revoked session.
+function createTeamFetch(deviceToken: string): (input: Request) => Promise<Response> {
+  return async (input: Request): Promise<Response> => {
+    const response = await failoverFetch(input);
+    if (response.status === 401) {
+      try {
+        const body = (await response.clone().json()) as {
+          error?: { code?: unknown };
+        };
+        if (body?.error?.code === 'invalid_team_token') {
+          await removeTeamSessionByToken(deviceToken).catch(() => undefined);
+          showTopBanner({
+            icon: 'link-outline',
+            iconColor: '#9B1C1C',
+            iconBackground: '#FDECEC',
+            title: tt('team.disconnectedTitle'),
+            body: tt('team.disconnected'),
+            key: 'team.disconnected',
+          });
+        }
+      } catch {
+        // Non-JSON 401 payloads leave the session intact for normal error handling.
+      }
+    }
+    return response;
+  };
+}
+
+/** A client that authenticates as a paired researcher's team diary device. */
+export function teamClient(deviceToken: string) {
+  return createClient<CombinedPaths>({
+    baseUrl: apiOrigin,
+    fetch: createTeamFetch(deviceToken),
+    headers: { Authorization: `Team ${deviceToken}` },
   });
 }
 

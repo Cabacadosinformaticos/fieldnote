@@ -1,9 +1,9 @@
 // Availability ("Hours") tab — file is named profile.tsx to match the tab route,
 // and lets the participant pick when each study may send prompts.
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { deviceClient } from '@/api/client';
@@ -12,6 +12,7 @@ import { Screen } from '@/components/Screen';
 import { Note } from '@/components/account/Note';
 import { SelectSheet } from '@/components/account/SelectSheet';
 import { studyLineOf } from '@/components/daily/studyLine';
+import { SettingsRow } from '@/components/more/SettingsRow';
 import {
   AvailabilitySheet,
   type AvailabilityDraft,
@@ -26,6 +27,7 @@ import {
 import type { JoinKey } from '@/i18n/join';
 import { tj } from '@/i18n/tj';
 import { tm } from '@/i18n/tm';
+import { tt } from '@/i18n/tt';
 import {
   getDeviceToken,
   listParticipations,
@@ -34,6 +36,8 @@ import {
   type Participation,
 } from '@/state/participations';
 import { useStudyFocus } from '@/state/studyFocus';
+import { teamHref } from '@/team/navigation';
+import { listTeamSessions, subscribeTeamSessions } from '@/team/session';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 // atenção: os blocos aqui são de 30 minutos (0..48), não quartos de hora
@@ -73,6 +77,7 @@ export default function HoursScreen() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasTeamSessions, setHasTeamSessions] = useState(false);
   // Local monotonic key for interval cards so React doesn't reuse state when deleting one.
   const nextId = useRef(1);
 
@@ -182,8 +187,19 @@ export default function HoursScreen() {
   useFocusEffect(
     useCallback(() => {
       void load();
+      void listTeamSessions()
+        .then((sessions) => setHasTeamSessions(sessions.length > 0))
+        .catch(() => setHasTeamSessions(false));
     }, [load]),
   );
+
+  useEffect(() => {
+    return subscribeTeamSessions(() => {
+      void listTeamSessions()
+        .then((sessions) => setHasTeamSessions(sessions.length > 0))
+        .catch(() => setHasTeamSessions(false));
+    });
+  }, []);
 
   // Separate focus effect so switching selectedId also reloads that study's intervals.
   useFocusEffect(
@@ -347,6 +363,17 @@ export default function HoursScreen() {
     }
   };
 
+  const teamDiaryShortcut = (
+    <View style={styles.teamDiaryCard}>
+      <SettingsRow
+        icon="journal-outline"
+        onPress={() => router.push(teamHref(hasTeamSessions ? '/team' : '/team/scan'))}
+        subtitle={tt('profile.teamDiarySubtitle')}
+        title={tt('profile.teamDiary')}
+      />
+    </View>
+  );
+
   if (!loading && participations.length === 0) {
     return (
       <Screen contentStyle={styles.content} edges={['top']}>
@@ -355,6 +382,7 @@ export default function HoursScreen() {
           <Text style={styles.title}>{tm('hours.title')}</Text>
           <Text style={styles.body}>{tm('hours.noStudies')}</Text>
         </View>
+        {teamDiaryShortcut}
       </Screen>
     );
   }
@@ -581,6 +609,8 @@ export default function HoursScreen() {
           <Text style={styles.infoLine}>{tm('hours.note2')}</Text>
         </View>
       </View>
+
+      {teamDiaryShortcut}
 
       {sheet ? (
         <AvailabilitySheet
@@ -931,5 +961,12 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
+  },
+  teamDiaryCard: {
+    overflow: 'hidden',
+    borderRadius: radii.card,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    backgroundColor: colors.surface,
   },
 });

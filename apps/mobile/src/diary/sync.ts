@@ -1,0 +1,558 @@
+// Offline-first sync engine for team diary tabs, notes, and attachments (single flight per study).
+
+import NetInfo from '@react-native-community/netinfo';
+import * as Crypto from 'expo-crypto';
+import { File, UploadType } from 'expo-file-system';
+import { AppState } from 'react-native';
+
+import { teamClient } from '@/api/client';
+import { readApiErrorCode } from '@/api/errors';
+import { uploadTimeoutMs } from '@/queue/stable';
+import { getTeamSession, listTeamSessions } from '@/team/session';
+
+import { planServerMerge } from './merge';
+import {
+  applyServerDelta,
+  applySyncedNote,
+  applySyncedTab,
+  dropLocalNote,
+  dropLocalTab,
+  getSyncState,
+  listAllStudyNotesMap,
+  listAllStudyTabsMap,
+  listDirtyNotes,
+  listDirtyTabs,
+  listLocalMediaForNote,
+  markLocalMediaUploaded,
+  resolveNoteConflict,
+  restoreTabFromFailedDelete,
+} from './repo';
+import type { DiaryNoteRemote, DiaryTabRemote, LocalDiaryNote } from './types';
+
+export type SyncStudyResult = {
+  ok: boolean;
+  offline: boolean;
+  disconnected: boolean;
+  studyClosed: boolean;
+};
+
+type ConflictErrorPayload = {
+  error?: {
+    code?: string;
+    details?: {
+      current?: unknown;
+    };
+  };
+};
+
+class SyncAbortError extends Error {
+  readonly kind: 'network' | 'disconnected' | 'study_closed' | 'media_missing' | 'rejected';
+
+  constructor(
+    kind: 'network' | 'disconnected' | 'study_closed' | 'media_missing' | 'rejected',
+    message?: string,
+  ) {
+    super(message ?? kind);
+    this.kind = kind;
+  }
+}
+
+const activeSyncs = new Map<string, Promise<SyncStudyResult>>();
+const rerunRequested = new Set<string>();
+const syncingStudies = new Set<string>();
+const syncListeners = new Set<(studyId: string) => void>();
+const connectivityListeners = new Set<(online: boolean) => void>();
+
+let started = false;
+let isOnline = true;
+
+/** Subscribes to per-study syncing start/stop transitions. */
+export function subscribeStudySync(listener: (studyId: string) => void): () => void {
+  syncListeners.add(listener);
+  return () => {
+    syncListeners.delete(listener);
+  };
+}
+
+function notifyStudySync(studyId: string): void {
+  for (const listener of syncListeners) {
+    listener(studyId);
+  }
+}
+
+/** Subscribes to connectivity transitions detected by NetInfo. */
+export function subscribeConnectivity(listener: (online: boolean) => void): () => void {
+  connectivityListeners.add(listener);
+  return () => {
+    connectivityListeners.delete(listener);
+  };
+}
+
+/** Returns the latest observed network reachability state. */
+export function isNetworkOnline(): boolean {
+  return isOnline;
+}
+
+/** True while a sync pass is currently running for `studyId`. */
+export function isStudySyncing(studyId: string): boolean {
+  return syncingStudies.has(studyId);
+}
+
+function readConflictCurrent<T>(error: unknown): T | null {
+  const details = (error as ConflictErrorPayload | undefined)?.error?.details;
+  if (!details || typeof details !== 'object' || !('current' in details)) {
+    return null;
+  }
+  const current = details.current;
+  return typeof current === 'object' && current !== null ? (current as T) : null;
+}
+
+function uploadMethod(value: string): 'PUT' | 'POST' | 'PATCH' {
+  return value === 'POST' || value === 'PATCH' ? value : 'PUT';
+}
+
+type TeamClient = ReturnType<typeof teamClient>;
+
+// Uploads any staged local attachments for a note before its PUT request sends `media_ids`.
+async function uploadPendingMediaForNote(
+  client: TeamClient,
+  note: LocalDiaryNote,
+): Promise<string[]> {
+  const localMedia = await listLocalMediaForNote(note.id);
+  const uploadedIds: string[] = [];
+
+  for (const item of localMedia) {
+    if (item.state === 'uploaded' && item.mediaObjectId) {
+      uploadedIds.push(item.mediaObjectId);
+      continue;
+    }
+
+    const file = new File(item.localUri);
+    if (!file.exists) {
+      throw new SyncAbortError('media_missing');
+    }
+
+    let ticket;
+    try {
+      const result = await client.POST('/api/v1/team/diary/media/upload-url', {
+        body: {
+          note_id: note.id,
+          mime_type: item.mimeType,
+          size_bytes: item.sizeBytes,
+          sha256: item.sha256,
+        },
+      });
+      if (result.response?.status === 401 && readApiErrorCode(result.error) === 'invalid_team_token') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (readApiErrorCode(result.error) === 'study_closed') {
+        throw new SyncAbortError('study_closed');
+      }
+      if (!result.data) {
+        if ((result.response?.status ?? 500) >= 500 || result.response?.status === 408 || result.response?.status === 429) {
+          throw new SyncAbortError('network');
+        }
+        throw new SyncAbortError('rejected');
+      }
+      ticket = result.data;
+    } catch (error) {
+      if (error instanceof SyncAbortError) {
+        throw error;
+      }
+      throw new SyncAbortError('network');
+    }
+
+    const controller = new AbortController();
+    const timeoutMs = uploadTimeoutMs(item.sizeBytes);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new SyncAbortError('network', 'upload_timeout'));
+      }, timeoutMs);
+    });
+
+    try {
+      const uploaded = await Promise.race([
+        file.upload(ticket.upload_url, {
+          httpMethod: uploadMethod(ticket.method),
+          uploadType: UploadType.BINARY_CONTENT,
+          headers: ticket.headers,
+          mimeType: item.mimeType,
+          signal: controller.signal,
+        }),
+        timeoutPromise,
+      ]);
+      if (uploaded.status < 200 || uploaded.status >= 300) {
+        throw new SyncAbortError('network', `upload_http_${uploaded.status}`);
+      }
+    } catch (error) {
+      if (error instanceof SyncAbortError) {
+        throw error;
+      }
+      throw new SyncAbortError('network');
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+
+    await markLocalMediaUploaded(item.id, ticket.media_object_id);
+    uploadedIds.push(ticket.media_object_id);
+  }
+
+  const combined = [...note.media.map((media) => media.id), ...uploadedIds];
+  return Array.from(new Set(combined)).slice(0, 20);
+}
+
+async function pushStudyChanges(
+  client: TeamClient,
+  studyId: string,
+  currentUser: { id: string; name: string },
+): Promise<{ studyClosed: boolean }> {
+  let studyClosed = false;
+
+  const dirtyTabs = await listDirtyTabs(studyId);
+  const tabUpserts = dirtyTabs.filter((tab) => !tab.pendingDelete);
+  const tabDeletes = dirtyTabs.filter((tab) => tab.pendingDelete);
+
+  // 1. Push tab creates/renames before notes so new notes referencing new tabs pass validation.
+  for (const tab of tabUpserts) {
+    let result;
+    try {
+      result = await client.PUT('/api/v1/team/diary/tabs/{tab_id}', {
+        params: { path: { tab_id: tab.id } },
+        body: {
+          name: tab.name,
+          position: tab.position,
+          base_version: tab.baseVersion,
+        },
+      });
+    } catch {
+      throw new SyncAbortError('network');
+    }
+
+    const status = result.response?.status;
+    const code = readApiErrorCode(result.error);
+    if (status === 401 && code === 'invalid_team_token') {
+      throw new SyncAbortError('disconnected');
+    }
+    if (result.data) {
+      await applySyncedTab(result.data);
+      continue;
+    }
+    if (status === 410 || code === 'diary_deleted') {
+      await dropLocalTab(tab.id, studyId);
+      continue;
+    }
+    if (status === 409 && code === 'diary_conflict') {
+      const current = readConflictCurrent<DiaryTabRemote>(result.error);
+      if (current) {
+        await applySyncedTab(current);
+      }
+      continue;
+    }
+    if (status === 409 && code === 'study_closed') {
+      studyClosed = true;
+      break;
+    }
+    if (status === undefined || status >= 500 || status === 408 || status === 429) {
+      throw new SyncAbortError('network');
+    }
+  }
+
+  const dirtyNotes = await listDirtyNotes(studyId);
+  const noteUpserts = dirtyNotes.filter((note) => !note.pendingDelete);
+  const noteDeletes = dirtyNotes.filter((note) => note.pendingDelete);
+
+  // 2. Push note creates/edits after uploading any pending local attachments.
+  if (!studyClosed) {
+    const allTabs = await listAllStudyTabsMap(studyId);
+    const fallbackOwnTabId = Array.from(allTabs.values()).find(
+      (tab) =>
+        tab.ownerUserId === currentUser.id &&
+        tab.deletedAt === null &&
+        !tab.pendingDelete,
+    )?.id;
+
+    for (const note of noteUpserts) {
+      const mediaIds = await uploadPendingMediaForNote(client, note);
+
+      let result;
+      try {
+        result = await client.PUT('/api/v1/team/diary/notes/{note_id}', {
+          params: { path: { note_id: note.id } },
+          body: {
+            tab_id: note.tabId,
+            kind: note.kind,
+            title: note.title,
+            body: note.body,
+            taken_at: note.takenAt,
+            latitude: note.latitude,
+            longitude: note.longitude,
+            accuracy_m: note.accuracyM,
+            weather: note.weather,
+            marks: note.marks,
+            media_ids: mediaIds,
+            base_version: note.baseVersion,
+          },
+        });
+      } catch {
+        throw new SyncAbortError('network');
+      }
+
+      const status = result.response?.status;
+      const code = readApiErrorCode(result.error);
+      if (status === 401 && code === 'invalid_team_token') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (result.data) {
+        await applySyncedNote(result.data);
+        continue;
+      }
+      if (status === 410 || code === 'diary_deleted') {
+        await dropLocalNote(note.id, studyId);
+        continue;
+      }
+      if (status === 409 && code === 'diary_conflict') {
+        const current = readConflictCurrent<DiaryNoteRemote>(result.error);
+        if (current) {
+          const tabOwner = allTabs.get(note.tabId)?.ownerUserId;
+          const conflictTabId =
+            tabOwner === currentUser.id || !fallbackOwnTabId ? note.tabId : fallbackOwnTabId;
+          await resolveNoteConflict(
+            note,
+            current,
+            Crypto.randomUUID(),
+            new Date().toISOString(),
+            currentUser,
+            conflictTabId,
+          );
+          // Push the newly created conflict copy on a follow-up pass right away.
+          rerunRequested.add(studyId);
+        }
+        continue;
+      }
+      if (status === 409 && code === 'study_closed') {
+        studyClosed = true;
+        break;
+      }
+      if (status === undefined || status >= 500 || status === 408 || status === 429) {
+        throw new SyncAbortError('network');
+      }
+    }
+  }
+
+  // 3. Push note deletes before tab deletes so emptying a tab succeeds on the server.
+  if (!studyClosed) {
+    for (const note of noteDeletes) {
+      let result;
+      try {
+        result = await client.DELETE('/api/v1/team/diary/notes/{note_id}', {
+          params: { path: { note_id: note.id } },
+        });
+      } catch {
+        throw new SyncAbortError('network');
+      }
+
+      const status = result.response?.status;
+      const code = readApiErrorCode(result.error);
+      if (status === 401 && code === 'invalid_team_token') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (status === 204 || status === 404 || status === 410 || code === 'diary_deleted') {
+        await dropLocalNote(note.id, studyId);
+        continue;
+      }
+      if (status === 409 && code === 'study_closed') {
+        studyClosed = true;
+        break;
+      }
+      if (status === undefined || status >= 500 || status === 408 || status === 429) {
+        throw new SyncAbortError('network');
+      }
+    }
+  }
+
+  // 4. Push tab deletes last.
+  if (!studyClosed) {
+    for (const tab of tabDeletes) {
+      let result;
+      try {
+        result = await client.DELETE('/api/v1/team/diary/tabs/{tab_id}', {
+          params: { path: { tab_id: tab.id } },
+        });
+      } catch {
+        throw new SyncAbortError('network');
+      }
+
+      const status = result.response?.status;
+      const code = readApiErrorCode(result.error);
+      if (status === 401 && code === 'invalid_team_token') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (status === 204 || status === 404 || status === 410 || code === 'diary_deleted') {
+        await dropLocalTab(tab.id, studyId);
+        continue;
+      }
+      if (status === 409 && code === 'tab_not_empty') {
+        await restoreTabFromFailedDelete(tab.id, studyId);
+        continue;
+      }
+      if (status === 409 && code === 'study_closed') {
+        studyClosed = true;
+        break;
+      }
+      if (status === undefined || status >= 500 || status === 408 || status === 429) {
+        throw new SyncAbortError('network');
+      }
+    }
+  }
+
+  return { studyClosed };
+}
+
+async function pullStudyChanges(client: TeamClient, studyId: string): Promise<void> {
+  const syncState = await getSyncState(studyId);
+  let result;
+  try {
+    result = await client.GET('/api/v1/team/diary/changes', {
+      params: syncState.cursor ? { query: { since: syncState.cursor } } : undefined,
+    });
+  } catch {
+    throw new SyncAbortError('network');
+  }
+
+  const status = result.response?.status;
+  const code = readApiErrorCode(result.error);
+  if (status === 401 && code === 'invalid_team_token') {
+    throw new SyncAbortError('disconnected');
+  }
+  if (!result.data) {
+    throw new SyncAbortError('network');
+  }
+
+  const [localTabs, localNotes] = await Promise.all([
+    listAllStudyTabsMap(studyId),
+    listAllStudyNotesMap(studyId),
+  ]);
+  const plan = planServerMerge(localTabs, localNotes, result.data, syncState.cursor);
+  await applyServerDelta(studyId, plan, new Date().toISOString());
+}
+
+async function runSingleSyncPass(studyId: string): Promise<SyncStudyResult> {
+  const session = await getTeamSession(studyId);
+  if (!session) {
+    return { ok: false, offline: false, disconnected: true, studyClosed: false };
+  }
+
+  const network = await NetInfo.fetch().catch(() => null);
+  const connected =
+    !network || (Boolean(network.isConnected) && network.isInternetReachable !== false);
+  isOnline = connected;
+  if (!connected) {
+    return { ok: false, offline: true, disconnected: false, studyClosed: false };
+  }
+
+  const client = teamClient(session.device_token);
+
+  try {
+    const { studyClosed } = await pushStudyChanges(client, studyId, session.user);
+    await pullStudyChanges(client, studyId);
+    return { ok: true, offline: false, disconnected: false, studyClosed };
+  } catch (error) {
+    if (error instanceof SyncAbortError) {
+      if (error.kind === 'disconnected') {
+        return { ok: false, offline: false, disconnected: true, studyClosed: false };
+      }
+      if (error.kind === 'network') {
+        return { ok: false, offline: true, disconnected: false, studyClosed: false };
+      }
+      if (error.kind === 'study_closed') {
+        return { ok: false, offline: false, disconnected: false, studyClosed: true };
+      }
+    }
+    return { ok: false, offline: true, disconnected: false, studyClosed: false };
+  }
+}
+
+async function runSyncLoop(studyId: string): Promise<SyncStudyResult> {
+  syncingStudies.add(studyId);
+  notifyStudySync(studyId);
+  try {
+    let outcome = await runSingleSyncPass(studyId);
+    while (rerunRequested.has(studyId) && !outcome.disconnected && !outcome.offline) {
+      rerunRequested.delete(studyId);
+      outcome = await runSingleSyncPass(studyId);
+    }
+    return outcome;
+  } finally {
+    rerunRequested.delete(studyId);
+    syncingStudies.delete(studyId);
+    notifyStudySync(studyId);
+  }
+}
+
+/**
+ * Runs push + pull sync for one paired team study with single-flight coalescing.
+ * Concurrent calls share the active promise and trigger at most one follow-up pass.
+ */
+export function syncStudy(studyId: string): Promise<SyncStudyResult> {
+  const existing = activeSyncs.get(studyId);
+  if (existing) {
+    rerunRequested.add(studyId);
+    return existing;
+  }
+
+  const promise = runSyncLoop(studyId).finally(() => {
+    activeSyncs.delete(studyId);
+  });
+  activeSyncs.set(studyId, promise);
+  return promise;
+}
+
+/** Syncs every paired team study currently stored on the device. */
+export async function syncAllTeamStudies(): Promise<void> {
+  const sessions = await listTeamSessions().catch(() => []);
+  await Promise.all(sessions.map((session) => syncStudy(session.study.id)));
+}
+
+/**
+ * Starts the global connectivity and foreground listeners for team diary sync.
+ * Safe to call multiple times (mirrors `startQueue()` in src/queue/index.ts).
+ */
+export function startTeamSync(): void {
+  if (started) {
+    return;
+  }
+  started = true;
+
+  void NetInfo.fetch()
+    .then((state) => {
+      isOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
+      for (const listener of connectivityListeners) {
+        listener(isOnline);
+      }
+    })
+    .catch(() => undefined);
+
+  NetInfo.addEventListener((state) => {
+    const nextOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
+    const changed = nextOnline !== isOnline;
+    isOnline = nextOnline;
+    if (changed) {
+      for (const listener of connectivityListeners) {
+        listener(nextOnline);
+      }
+    }
+    if (nextOnline) {
+      void syncAllTeamStudies().catch(() => undefined);
+    }
+  });
+
+  AppState.addEventListener('change', (nextState) => {
+    if (nextState === 'active') {
+      void syncAllTeamStudies().catch(() => undefined);
+    }
+  });
+}
