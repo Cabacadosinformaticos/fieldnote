@@ -5,12 +5,14 @@ import type {
   DiaryChangesRemote,
   DiaryNoteRemote,
   DiaryTabRemote,
+  LocalDiaryMedia,
   LocalDiaryNote,
   LocalDiaryTab,
 } from './types.ts';
 
 const MAX_TITLE_LENGTH = 200;
 const CONFLICT_SUFFIX = ' (cópia em conflito)';
+const RECOVERED_SUFFIX = ' (cópia recuperada)';
 
 export type MergeDecision<T> =
   | { action: 'upsert'; row: T }
@@ -216,25 +218,30 @@ export function planServerMerge(
   };
 }
 
-/** Formats the conflict copy title while respecting the server's 200-character limit. */
-export function formatConflictTitle(originalTitle: string): string {
+function formatCopyTitle(originalTitle: string, suffix: string): string {
   const trimmed = originalTitle.trim();
   if (!trimmed) {
-    return '(cópia em conflito)';
+    return suffix.trim();
   }
-  const maxBaseLength = MAX_TITLE_LENGTH - CONFLICT_SUFFIX.length;
-  return `${trimmed.slice(0, maxBaseLength)}${CONFLICT_SUFFIX}`;
+  const maxBaseLength = MAX_TITLE_LENGTH - suffix.length;
+  return `${trimmed.slice(0, maxBaseLength)}${suffix}`;
 }
 
-/**
- * Builds a brand-new dirty note holding the user's unsent local text when PUT receives 409
- * diary_conflict. Media references are cleared because media_object keys are bound to the
- * original note_id prefix on the server.
- */
-export function buildConflictCopy(
+/** Formats the conflict copy title while respecting the server's 200-character limit. */
+export function formatConflictTitle(originalTitle: string): string {
+  return formatCopyTitle(originalTitle, CONFLICT_SUFFIX);
+}
+
+/** Formats the recovered copy title while respecting the server's 200-character limit. */
+export function formatRecoveredTitle(originalTitle: string): string {
+  return formatCopyTitle(originalTitle, RECOVERED_SUFFIX);
+}
+
+function buildNoteCopy(
   localNote: LocalDiaryNote,
   newNoteId: string,
   nowIso: string,
+  title: string,
   currentUser?: { id: string; name: string } | null,
   targetTabId?: string,
 ): LocalDiaryNote {
@@ -245,14 +252,16 @@ export function buildConflictCopy(
     authorUserId: currentUser?.id ?? localNote.authorUserId,
     authorName: currentUser?.name ?? localNote.authorName,
     kind: localNote.kind,
-    title: formatConflictTitle(localNote.title),
+    title,
     body: localNote.body,
     takenAt: localNote.takenAt,
     latitude: localNote.latitude,
     longitude: localNote.longitude,
     accuracyM: localNote.accuracyM,
     weather: localNote.weather,
-    marks: localNote.marks,
+    // Old media ids belong to the original note's server prefix or are about to be re-uploaded
+    // under this copy; clear them so the push backfills marks with the copy's own audio id.
+    marks: localNote.marks.map((mark) => ({ ...mark, media_id: null })),
     media: [],
     version: 1,
     updatedAt: nowIso,
@@ -262,4 +271,204 @@ export function buildConflictCopy(
     pendingDelete: false,
     baseVersion: null,
   };
+}
+
+/**
+ * Builds a brand-new dirty note holding the user's unsent local text when PUT receives 409
+ * diary_conflict. Server media references are cleared because media_object keys are bound to
+ * the original note_id prefix; staged local attachments are re-staged by planConflictCopy.
+ */
+export function buildConflictCopy(
+  localNote: LocalDiaryNote,
+  newNoteId: string,
+  nowIso: string,
+  currentUser?: { id: string; name: string } | null,
+  targetTabId?: string,
+): LocalDiaryNote {
+  return buildNoteCopy(
+    localNote,
+    newNoteId,
+    nowIso,
+    formatConflictTitle(localNote.title),
+    currentUser,
+    targetTabId,
+  );
+}
+
+/** Builds the "(cópia recuperada)" note preserved when the server reports 410 diary_deleted. */
+export function buildRecoveredCopy(
+  localNote: LocalDiaryNote,
+  newNoteId: string,
+  nowIso: string,
+  currentUser?: { id: string; name: string } | null,
+  targetTabId?: string,
+): LocalDiaryNote {
+  return buildNoteCopy(
+    localNote,
+    newNoteId,
+    nowIso,
+    formatRecoveredTitle(localNote.title),
+    currentUser,
+    targetTabId,
+  );
+}
+
+export type PlannedMediaCopy = {
+  source: LocalDiaryMedia;
+  row: LocalDiaryMedia;
+};
+
+function planMediaCopiesForNote(
+  newNoteId: string,
+  stagedMedia: readonly LocalDiaryMedia[],
+  newMediaId: (media: LocalDiaryMedia, index: number) => string,
+): PlannedMediaCopy[] {
+  return stagedMedia.map((source, index) => ({
+    source,
+    row: {
+      id: newMediaId(source, index),
+      noteId: newNoteId,
+      localUri: source.localUri,
+      mimeType: source.mimeType,
+      sizeBytes: source.sizeBytes,
+      sha256: source.sha256,
+      state: 'local',
+      mediaObjectId: null,
+      kind: source.kind ?? null,
+    },
+  }));
+}
+
+export type ConflictCopyPlan = {
+  serverNote: LocalDiaryNote;
+  copy: LocalDiaryNote;
+  mediaCopies: PlannedMediaCopy[];
+};
+
+/** Plans the clean server note plus a conflict copy that keeps re-staged local attachments. */
+export function planConflictCopy(
+  localNote: LocalDiaryNote,
+  serverNote: DiaryNoteRemote,
+  stagedMedia: readonly LocalDiaryMedia[],
+  newNoteId: string,
+  nowIso: string,
+  newMediaId: (media: LocalDiaryMedia, index: number) => string,
+  currentUser?: { id: string; name: string } | null,
+  targetTabId?: string,
+): ConflictCopyPlan {
+  return {
+    serverNote: remoteNoteToLocal(serverNote),
+    copy: buildConflictCopy(localNote, newNoteId, nowIso, currentUser, targetTabId),
+    mediaCopies: planMediaCopiesForNote(newNoteId, stagedMedia, newMediaId),
+  };
+}
+
+export type RecoveredNotePlan = {
+  copy: LocalDiaryNote;
+  mediaCopies: PlannedMediaCopy[];
+};
+
+/** Plans the "(cópia recuperada)" note that replaces an unsent edit deleted on the server. */
+export function planRecoveredNote(
+  localNote: LocalDiaryNote,
+  stagedMedia: readonly LocalDiaryMedia[],
+  newNoteId: string,
+  nowIso: string,
+  newMediaId: (media: LocalDiaryMedia, index: number) => string,
+  currentUser?: { id: string; name: string } | null,
+  targetTabId?: string,
+): RecoveredNotePlan {
+  return {
+    copy: buildRecoveredCopy(localNote, newNoteId, nowIso, currentUser, targetTabId),
+    mediaCopies: planMediaCopiesForNote(newNoteId, stagedMedia, newMediaId),
+  };
+}
+
+export type DiaryFailureClassification =
+  | { action: 'ok' }
+  | { action: 'transient' }
+  | { action: 'disconnected' }
+  | { action: 'study_closed' }
+  | { action: 'conflict' }
+  | { action: 'deleted' }
+  | { action: 'failed'; code: string };
+
+/**
+ * Classifies an API response for diary push requests:
+ * - transient: network/5xx/408/429; abort the pass and retry later.
+ * - disconnected/study_closed/conflict/deleted: special sync outcomes.
+ * - failed: permanent 4xx item error; store the code and do not retry until edited or retried.
+ */
+export function classifyDiaryResponse(
+  status: number | undefined,
+  code: string | null,
+): DiaryFailureClassification {
+  if (status === undefined) {
+    return { action: 'transient' };
+  }
+  if (status >= 200 && status < 300) {
+    return { action: 'ok' };
+  }
+  if (status === 401) {
+    return { action: 'disconnected' };
+  }
+  if (code === 'study_closed') {
+    return { action: 'study_closed' };
+  }
+  if (code === 'diary_deleted' || status === 410) {
+    return { action: 'deleted' };
+  }
+  if (status === 409 && code === 'diary_conflict') {
+    return { action: 'conflict' };
+  }
+  if (status === 408 || status === 429 || status >= 500) {
+    return { action: 'transient' };
+  }
+  if (status >= 400 && status < 500) {
+    return { action: 'failed', code: code ?? `http_${status}` };
+  }
+  return { action: 'transient' };
+}
+
+/** Classifies an upload-url 4xx/5xx response; a 2xx without a ticket is treated as transient. */
+export function classifyDiaryUploadUrlFailure(
+  status: number | undefined,
+  code: string | null,
+): DiaryFailureClassification {
+  if (status !== undefined && status >= 200 && status < 300) {
+    return { action: 'transient' };
+  }
+  const classification = classifyDiaryResponse(status, code);
+  if (classification.action === 'conflict' || classification.action === 'deleted') {
+    return { action: 'failed', code: code ?? 'upload_rejected' };
+  }
+  return classification;
+}
+
+export type DiaryUploadStatusClassification =
+  | { action: 'ok' }
+  | { action: 'transient' }
+  | { action: 'failed'; code: string };
+
+/** Classifies the HTTP status returned by the presigned media upload PUT/POST. */
+export function classifyDiaryUploadStatus(
+  status: number | undefined,
+): DiaryUploadStatusClassification {
+  if (status === undefined) {
+    return { action: 'transient' };
+  }
+  if (status >= 200 && status < 300) {
+    return { action: 'ok' };
+  }
+  if (status === 408 || status === 429 || status >= 500) {
+    return { action: 'transient' };
+  }
+  // A presigned URL can return 401/403 after it expires or with clock drift; request a fresh one.
+  if (status === 401 || status === 403) {
+    return { action: 'transient' };
+  }
+  if (status >= 400 && status < 500) {
+    return { action: 'failed', code: `upload_http_${status}` };
+  }
+  return { action: 'transient' };
 }

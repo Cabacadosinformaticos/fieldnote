@@ -13,7 +13,12 @@ import { uploadTimeoutMs } from '@/queue/stable';
 import { getTeamSession, listTeamSessions, saveTeamSession } from '@/team/session';
 
 import { assignMarksMediaId } from './conversation';
-import { planServerMerge } from './merge';
+import {
+  classifyDiaryResponse,
+  classifyDiaryUploadStatus,
+  classifyDiaryUploadUrlFailure,
+  planServerMerge,
+} from './merge';
 import {
   applyServerDelta,
   applySyncedNote,
@@ -27,6 +32,9 @@ import {
   listDirtyTabs,
   listLocalMediaForNote,
   markLocalMediaUploaded,
+  markNoteSyncError,
+  markTabSyncError,
+  recoverDeletedNote,
   resolveNoteConflict,
   restoreTabFromFailedDelete,
   updateLocalNoteMarks,
@@ -50,12 +58,9 @@ type ConflictErrorPayload = {
 };
 
 class SyncAbortError extends Error {
-  readonly kind: 'network' | 'disconnected' | 'study_closed' | 'media_missing' | 'rejected';
+  readonly kind: 'network' | 'disconnected' | 'study_closed';
 
-  constructor(
-    kind: 'network' | 'disconnected' | 'study_closed' | 'media_missing' | 'rejected',
-    message?: string,
-  ) {
+  constructor(kind: 'network' | 'disconnected' | 'study_closed', message?: string) {
     super(message ?? kind);
     this.kind = kind;
   }
@@ -127,11 +132,17 @@ function uploadMethod(value: string): 'PUT' | 'POST' | 'PATCH' {
 
 type TeamClient = ReturnType<typeof teamClient>;
 
+type MediaUploadResult =
+  | { ok: true; mediaIds: string[] }
+  | { ok: false; errorCode: string };
+
 // Uploads any staged local attachments for a note before its PUT request sends `media_ids`.
+// Per-item failures (missing file, rejected upload-url/upload) return `{ ok: false }` so the
+// push loop can mark just this note and continue; network failures still abort the pass.
 async function uploadPendingMediaForNote(
   client: TeamClient,
   note: LocalDiaryNote,
-): Promise<string[]> {
+): Promise<MediaUploadResult> {
   const localMedia = await listLocalMediaForNote(note.id);
   const uploadedIds: string[] = [];
 
@@ -143,7 +154,7 @@ async function uploadPendingMediaForNote(
 
     const file = new File(item.localUri);
     if (!file.exists) {
-      throw new SyncAbortError('media_missing');
+      return { ok: false, errorCode: 'media_missing' };
     }
 
     let ticket;
@@ -156,19 +167,24 @@ async function uploadPendingMediaForNote(
           sha256: item.sha256,
         },
       });
-      if (result.response?.status === 401 && readApiErrorCode(result.error) === 'invalid_team_token') {
-        throw new SyncAbortError('disconnected');
-      }
-      if (readApiErrorCode(result.error) === 'study_closed') {
-        throw new SyncAbortError('study_closed');
-      }
-      if (!result.data) {
-        if ((result.response?.status ?? 500) >= 500 || result.response?.status === 408 || result.response?.status === 429) {
-          throw new SyncAbortError('network');
+      if (result.data) {
+        ticket = result.data;
+      } else {
+        const classification = classifyDiaryUploadUrlFailure(
+          result.response?.status,
+          readApiErrorCode(result.error),
+        );
+        if (classification.action === 'failed') {
+          return { ok: false, errorCode: classification.code };
         }
-        throw new SyncAbortError('rejected');
+        if (classification.action === 'disconnected') {
+          throw new SyncAbortError('disconnected');
+        }
+        if (classification.action === 'study_closed') {
+          throw new SyncAbortError('study_closed');
+        }
+        throw new SyncAbortError('network');
       }
-      ticket = result.data;
     } catch (error) {
       if (error instanceof SyncAbortError) {
         throw error;
@@ -197,7 +213,11 @@ async function uploadPendingMediaForNote(
         }),
         timeoutPromise,
       ]);
-      if (uploaded.status < 200 || uploaded.status >= 300) {
+      const uploadClass = classifyDiaryUploadStatus(uploaded.status);
+      if (uploadClass.action === 'failed') {
+        return { ok: false, errorCode: uploadClass.code };
+      }
+      if (uploadClass.action === 'transient') {
         throw new SyncAbortError('network', `upload_http_${uploaded.status}`);
       }
     } catch (error) {
@@ -216,7 +236,7 @@ async function uploadPendingMediaForNote(
   }
 
   const combined = [...note.media.map((media) => media.id), ...uploadedIds];
-  return Array.from(new Set(combined)).slice(0, 20);
+  return { ok: true, mediaIds: Array.from(new Set(combined)).slice(0, 20) };
 }
 
 async function pushStudyChanges(
@@ -246,33 +266,42 @@ async function pushStudyChanges(
       throw new SyncAbortError('network');
     }
 
-    const status = result.response?.status;
-    const code = readApiErrorCode(result.error);
-    if (status === 401 && code === 'invalid_team_token') {
+    const classification = classifyDiaryResponse(
+      result.response?.status,
+      readApiErrorCode(result.error),
+    );
+    if (classification.action === 'disconnected') {
       throw new SyncAbortError('disconnected');
     }
-    if (result.data) {
+    if (classification.action === 'ok') {
+      if (!result.data) {
+        throw new SyncAbortError('network');
+      }
       await applySyncedTab(result.data);
       continue;
     }
-    if (status === 410 || code === 'diary_deleted') {
-      await dropLocalTab(tab.id, studyId);
-      continue;
-    }
-    if (status === 409 && code === 'diary_conflict') {
-      const current = readConflictCurrent<DiaryTabRemote>(result.error);
-      if (current) {
-        await applySyncedTab(current);
-      }
-      continue;
-    }
-    if (status === 409 && code === 'study_closed') {
+    if (classification.action === 'study_closed') {
       studyClosed = true;
       break;
     }
-    if (status === undefined || status >= 500 || status === 408 || status === 429) {
-      throw new SyncAbortError('network');
+    if (classification.action === 'deleted') {
+      await dropLocalTab(tab.id, studyId);
+      continue;
     }
+    if (classification.action === 'conflict') {
+      const current = readConflictCurrent<DiaryTabRemote>(result.error);
+      if (current) {
+        await applySyncedTab(current);
+      } else {
+        await markTabSyncError(tab.id, 'diary_conflict', studyId);
+      }
+      continue;
+    }
+    if (classification.action === 'failed') {
+      await markTabSyncError(tab.id, classification.code, studyId);
+      continue;
+    }
+    throw new SyncAbortError('network');
   }
 
   const dirtyNotes = await listDirtyNotes(studyId);
@@ -290,7 +319,12 @@ async function pushStudyChanges(
     )?.id;
 
     for (const note of noteUpserts) {
-      const mediaIds = await uploadPendingMediaForNote(client, note);
+      const mediaUpload = await uploadPendingMediaForNote(client, note);
+      if (!mediaUpload.ok) {
+        await markNoteSyncError(note.id, mediaUpload.errorCode, studyId);
+        continue;
+      }
+      const mediaIds = mediaUpload.mediaIds;
 
       // Fill conversation mark media_id as soon as the audio attachment has a server id.
       let marksToSend = note.marks;
@@ -331,23 +365,43 @@ async function pushStudyChanges(
         throw new SyncAbortError('network');
       }
 
-      const status = result.response?.status;
-      const code = readApiErrorCode(result.error);
-      if (status === 401 && code === 'invalid_team_token') {
+      const classification = classifyDiaryResponse(
+        result.response?.status,
+        readApiErrorCode(result.error),
+      );
+      if (classification.action === 'disconnected') {
         throw new SyncAbortError('disconnected');
       }
-      if (result.data) {
+      if (classification.action === 'ok') {
+        if (!result.data) {
+          throw new SyncAbortError('network');
+        }
         const applied = await applySyncedNote(result.data, note.updatedAt);
         if (applied.requeue) {
           rerunRequested.add(studyId);
         }
         continue;
       }
-      if (status === 410 || code === 'diary_deleted') {
-        await dropLocalNote(note.id, studyId);
+      if (classification.action === 'study_closed') {
+        studyClosed = true;
+        break;
+      }
+      if (classification.action === 'deleted') {
+        const tabOwner = allTabs.get(note.tabId)?.ownerUserId;
+        const recoveredTabId =
+          tabOwner === currentUser.id || !fallbackOwnTabId ? note.tabId : fallbackOwnTabId;
+        await recoverDeletedNote(
+          note,
+          Crypto.randomUUID(),
+          new Date().toISOString(),
+          currentUser,
+          recoveredTabId,
+        );
+        // Push the recovered copy on a follow-up pass right away.
+        rerunRequested.add(studyId);
         continue;
       }
-      if (status === 409 && code === 'diary_conflict') {
+      if (classification.action === 'conflict') {
         const current = readConflictCurrent<DiaryNoteRemote>(result.error);
         if (current) {
           const tabOwner = allTabs.get(note.tabId)?.ownerUserId;
@@ -363,16 +417,16 @@ async function pushStudyChanges(
           );
           // Push the newly created conflict copy on a follow-up pass right away.
           rerunRequested.add(studyId);
+        } else {
+          await markNoteSyncError(note.id, 'diary_conflict', studyId);
         }
         continue;
       }
-      if (status === 409 && code === 'study_closed') {
-        studyClosed = true;
-        break;
+      if (classification.action === 'failed') {
+        await markNoteSyncError(note.id, classification.code, studyId);
+        continue;
       }
-      if (status === undefined || status >= 500 || status === 408 || status === 429) {
-        throw new SyncAbortError('network');
-      }
+      throw new SyncAbortError('network');
     }
   }
 
@@ -390,20 +444,27 @@ async function pushStudyChanges(
 
       const status = result.response?.status;
       const code = readApiErrorCode(result.error);
-      if (status === 401 && code === 'invalid_team_token') {
-        throw new SyncAbortError('disconnected');
-      }
-      if (status === 204 || status === 404 || status === 410 || code === 'diary_deleted') {
+      if (status === 404 || status === 410 || code === 'diary_deleted') {
         await dropLocalNote(note.id, studyId);
         continue;
       }
-      if (status === 409 && code === 'study_closed') {
+      const classification = classifyDiaryResponse(status, code);
+      if (classification.action === 'disconnected') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (classification.action === 'ok') {
+        await dropLocalNote(note.id, studyId);
+        continue;
+      }
+      if (classification.action === 'study_closed') {
         studyClosed = true;
         break;
       }
-      if (status === undefined || status >= 500 || status === 408 || status === 429) {
-        throw new SyncAbortError('network');
+      if (classification.action === 'failed') {
+        await markNoteSyncError(note.id, classification.code, studyId);
+        continue;
       }
+      throw new SyncAbortError('network');
     }
   }
 
@@ -421,10 +482,7 @@ async function pushStudyChanges(
 
       const status = result.response?.status;
       const code = readApiErrorCode(result.error);
-      if (status === 401 && code === 'invalid_team_token') {
-        throw new SyncAbortError('disconnected');
-      }
-      if (status === 204 || status === 404 || status === 410 || code === 'diary_deleted') {
+      if (status === 404 || status === 410 || code === 'diary_deleted') {
         await dropLocalTab(tab.id, studyId);
         continue;
       }
@@ -440,13 +498,27 @@ async function pushStudyChanges(
         });
         continue;
       }
-      if (status === 409 && code === 'study_closed') {
+      const classification = classifyDiaryResponse(status, code);
+      if (classification.action === 'disconnected') {
+        throw new SyncAbortError('disconnected');
+      }
+      if (classification.action === 'ok') {
+        await dropLocalTab(tab.id, studyId);
+        continue;
+      }
+      if (classification.action === 'study_closed') {
         studyClosed = true;
         break;
       }
-      if (status === undefined || status >= 500 || status === 408 || status === 429) {
-        throw new SyncAbortError('network');
+      if (classification.action === 'failed' || classification.action === 'conflict') {
+        await markTabSyncError(
+          tab.id,
+          classification.action === 'failed' ? classification.code : 'diary_conflict',
+          studyId,
+        );
+        continue;
       }
+      throw new SyncAbortError('network');
     }
   }
 
@@ -535,8 +607,30 @@ async function runSingleSyncPass(studyId: string): Promise<SyncStudyResult> {
       }
     }
 
-    const { studyClosed } = await pushStudyChanges(client, studyId, session.user);
+    let studyClosed = false;
+    let pushOffline = false;
+    try {
+      const pushOutcome = await pushStudyChanges(client, studyId, session.user);
+      studyClosed = pushOutcome.studyClosed;
+    } catch (error) {
+      if (!(error instanceof SyncAbortError)) {
+        throw error;
+      }
+      if (error.kind === 'disconnected') {
+        return { ok: false, offline: false, disconnected: true, studyClosed: false };
+      }
+      if (error.kind === 'study_closed') {
+        studyClosed = true;
+      } else {
+        // A per-note transient failure aborted the push; still run the pull for already
+        // accepted server changes and report offline if it also fails.
+        pushOffline = true;
+      }
+    }
     await pullStudyChanges(client, studyId);
+    if (pushOffline) {
+      return { ok: false, offline: true, disconnected: false, studyClosed };
+    }
     return { ok: true, offline: false, disconnected: false, studyClosed };
   } catch (error) {
     if (error instanceof SyncAbortError) {

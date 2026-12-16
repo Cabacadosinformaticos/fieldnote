@@ -1,14 +1,19 @@
 // SQLite repository and reactive pub/sub for offline team field diary tabs, notes, and sync state.
 
+import * as Crypto from 'expo-crypto';
+import { Directory, File, Paths } from 'expo-file-system';
+
 import { queueDatabase } from '@/queue/database';
 
 import {
-  buildConflictCopy,
   nextBaseVersionForEdit,
+  planConflictCopy,
+  planRecoveredNote,
   reconcilePushedNote,
   remoteNoteToLocal,
   remoteTabToLocal,
   type MergeDeltaPlan,
+  type PlannedMediaCopy,
 } from './merge';
 import type {
   DiaryAttachmentKind,
@@ -35,6 +40,7 @@ type TabRow = {
   dirty: number;
   pending_delete: number;
   base_version: number | null;
+  last_error: string | null;
 };
 
 type NoteRow = {
@@ -60,6 +66,7 @@ type NoteRow = {
   dirty: number;
   pending_delete: number;
   base_version: number | null;
+  last_error: string | null;
 };
 
 type LocalMediaRow = {
@@ -192,7 +199,8 @@ const UPSERT_TAB_SQL = `
     updated_at = excluded.updated_at,
     dirty = excluded.dirty,
     pending_delete = excluded.pending_delete,
-    base_version = excluded.base_version
+    base_version = excluded.base_version,
+    last_error = NULL
 `;
 
 function tabParams(tab: LocalDiaryTab): (string | number | null)[] {
@@ -239,7 +247,8 @@ const UPSERT_NOTE_SQL = `
     deleted_at = excluded.deleted_at,
     dirty = excluded.dirty,
     pending_delete = excluded.pending_delete,
-    base_version = excluded.base_version
+    base_version = excluded.base_version,
+    last_error = NULL
 `;
 
 function noteParams(note: LocalDiaryNote): (string | number | null)[] {
@@ -286,7 +295,7 @@ export async function listDirtyTabs(studyId: string): Promise<LocalDiaryTab[]> {
   const db = await queueDatabase();
   const rows = await db.getAllAsync<TabRow>(
     `SELECT * FROM diary_tabs
-     WHERE study_id = ? AND dirty = 1
+     WHERE study_id = ? AND dirty = 1 AND last_error IS NULL
      ORDER BY updated_at ASC`,
     [studyId],
   );
@@ -322,7 +331,7 @@ export async function listDirtyNotes(studyId: string): Promise<LocalDiaryNote[]>
   const db = await queueDatabase();
   const rows = await db.getAllAsync<NoteRow>(
     `SELECT * FROM diary_notes
-     WHERE study_id = ? AND dirty = 1
+     WHERE study_id = ? AND dirty = 1 AND last_error IS NULL
      ORDER BY updated_at ASC`,
     [studyId],
   );
@@ -412,6 +421,107 @@ export async function countDirtyChangesByStudy(): Promise<Record<string, number>
     counts[row.study_id] = (counts[row.study_id] ?? 0) + row.total;
   }
   return counts;
+}
+
+export type DiarySyncErrorItem = {
+  id: string;
+  studyId: string;
+  kind: 'note' | 'tab';
+  label: string;
+  errorCode: string;
+};
+
+/** Lists dirty notes and tabs that stopped retrying after a permanent error. */
+export async function listSyncErrors(studyId: string): Promise<DiarySyncErrorItem[]> {
+  const db = await queueDatabase();
+  const noteRows = await db.getAllAsync<{
+    id: string;
+    study_id: string;
+    label: string;
+    error_code: string;
+  }>(
+    `SELECT id, study_id, title AS label, last_error AS error_code
+     FROM diary_notes
+     WHERE study_id = ? AND dirty = 1 AND last_error IS NOT NULL
+     ORDER BY updated_at ASC`,
+    [studyId],
+  );
+  const tabRows = await db.getAllAsync<{
+    id: string;
+    study_id: string;
+    label: string;
+    error_code: string;
+  }>(
+    `SELECT id, study_id, name AS label, last_error AS error_code
+     FROM diary_tabs
+     WHERE study_id = ? AND dirty = 1 AND last_error IS NOT NULL
+     ORDER BY updated_at ASC`,
+    [studyId],
+  );
+  return [
+    ...noteRows.map((row) => ({
+      id: row.id,
+      studyId: row.study_id,
+      kind: 'note' as const,
+      label: row.label,
+      errorCode: row.error_code,
+    })),
+    ...tabRows.map((row) => ({
+      id: row.id,
+      studyId: row.study_id,
+      kind: 'tab' as const,
+      label: row.label,
+      errorCode: row.error_code,
+    })),
+  ];
+}
+
+/** Stores a permanent push error code on a note so later passes skip it until edited or retried. */
+export async function markNoteSyncError(
+  noteId: string,
+  errorCode: string,
+  studyId?: string,
+): Promise<void> {
+  const db = await queueDatabase();
+  await db.runAsync('UPDATE diary_notes SET last_error = ? WHERE id = ?', [
+    errorCode,
+    noteId,
+  ]);
+  if (studyId) {
+    notifyDiary(studyId);
+  }
+}
+
+/** Stores a permanent push error code on a tab so later passes skip it until edited or retried. */
+export async function markTabSyncError(
+  tabId: string,
+  errorCode: string,
+  studyId?: string,
+): Promise<void> {
+  const db = await queueDatabase();
+  await db.runAsync('UPDATE diary_tabs SET last_error = ? WHERE id = ?', [
+    errorCode,
+    tabId,
+  ]);
+  if (studyId) {
+    notifyDiary(studyId);
+  }
+}
+
+/** Clears stored push errors for a study so the next sync pass retries every failed item. */
+export async function clearSyncErrors(studyId: string): Promise<void> {
+  const db = await queueDatabase();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      'UPDATE diary_notes SET last_error = NULL WHERE study_id = ? AND last_error IS NOT NULL',
+      [studyId],
+    );
+    await db.runAsync(
+      'UPDATE diary_tabs SET last_error = NULL WHERE study_id = ? AND last_error IS NOT NULL',
+      [studyId],
+    );
+  });
+  notifyDiary(studyId);
 }
 
 /** Reads the sync cursor and last successful sync timestamp for a study. */
@@ -585,7 +695,7 @@ export async function markLocalNoteDeleted(noteId: string): Promise<string | nul
     const now = new Date().toISOString();
     await db.runAsync(
       `UPDATE diary_notes
-       SET dirty = 1, pending_delete = 1, deleted_at = ?, updated_at = ?
+       SET dirty = 1, pending_delete = 1, deleted_at = ?, updated_at = ?, last_error = NULL
        WHERE id = ?`,
       [now, now, noteId],
     );
@@ -612,7 +722,7 @@ export async function markLocalTabDeleted(tabId: string): Promise<string | null>
     const now = new Date().toISOString();
     await db.runAsync(
       `UPDATE diary_tabs
-       SET dirty = 1, pending_delete = 1, deleted_at = ?, updated_at = ?
+       SET dirty = 1, pending_delete = 1, deleted_at = ?, updated_at = ?, last_error = NULL
        WHERE id = ?`,
       [now, now, tabId],
     );
@@ -635,28 +745,33 @@ export async function markLocalMediaUploaded(
   );
 }
 
+const INSERT_LOCAL_MEDIA_SQL = `
+  INSERT INTO diary_media_local
+    (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id, kind)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+function localMediaParams(item: LocalDiaryMedia): (string | number | null)[] {
+  return [
+    item.id,
+    item.noteId,
+    item.localUri,
+    item.mimeType,
+    item.sizeBytes,
+    item.sha256,
+    item.state,
+    item.mediaObjectId,
+    item.kind ?? null,
+  ];
+}
+
 /** Inserts a newly staged local attachment row into diary_media_local. */
 export async function insertLocalDiaryMedia(
   item: LocalDiaryMedia,
   studyId?: string,
 ): Promise<void> {
   const db = await queueDatabase();
-  await db.runAsync(
-    `INSERT INTO diary_media_local
-       (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id, kind)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      item.id,
-      item.noteId,
-      item.localUri,
-      item.mimeType,
-      item.sizeBytes,
-      item.sha256,
-      item.state,
-      item.mediaObjectId,
-      item.kind ?? null,
-    ],
-  );
+  await db.runAsync(INSERT_LOCAL_MEDIA_SQL, localMediaParams(item));
   if (studyId) {
     notifyDiary(studyId);
   }
@@ -700,7 +815,7 @@ export async function touchLocalNoteDirty(
   const now = new Date().toISOString();
   await db.runAsync(
     `UPDATE diary_notes
-     SET dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
+     SET dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?, last_error = NULL
      WHERE id = ?`,
     [now, updatedByName ?? existing.updatedByName, nextBase, noteId],
   );
@@ -732,7 +847,8 @@ export async function removeServerMediaFromLocalNote(
   await db.withTransactionAsync(async () => {
     await db.runAsync(
       `UPDATE diary_notes
-       SET media = ?, dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?
+       SET media = ?, dirty = 1, updated_at = ?, updated_by_name = ?, base_version = ?,
+           last_error = NULL
        WHERE id = ?`,
       [JSON.stringify(nextMedia), now, updatedByName ?? existing.updatedByName, nextBase, noteId],
     );
@@ -906,9 +1022,42 @@ export async function restoreTabFromFailedDelete(tabId: string, studyId: string)
   notifyDiary(studyId);
 }
 
+const DIARY_MEDIA_DIRECTORY = 'fieldnote-diary';
+
+async function copyPlannedMediaFiles(copies: PlannedMediaCopy[]): Promise<void> {
+  if (copies.length === 0) {
+    return;
+  }
+  try {
+    const folder = new Directory(Paths.document, DIARY_MEDIA_DIRECTORY);
+    if (!folder.exists) {
+      folder.create({ intermediates: true, idempotent: true });
+    }
+    for (const item of copies) {
+      const source = new File(item.source.localUri);
+      if (!source.exists) {
+        continue;
+      }
+      try {
+        const extension = source.extension.length > 0 ? source.extension : '';
+        const target = new File(folder, `${item.row.noteId}-${item.row.id}${extension}`);
+        await source.copy(target);
+        if (target.exists) {
+          item.row.localUri = target.uri;
+        }
+      } catch {
+        // Keep pointing at the original file if copying fails.
+      }
+    }
+  } catch {
+    // Directory setup failures leave rows pointing at the original local files.
+  }
+}
+
 /**
  * Resolves a 409 diary_conflict by keeping the server copy at `localNote.id` and saving the
  * researcher's unsent local text as a new dirty note titled "<title> (cópia em conflito)".
+ * Staged attachments are copied to the new note id so they can be uploaded under its prefix.
  */
 export async function resolveNoteConflict(
   localNote: LocalDiaryNote,
@@ -919,22 +1068,61 @@ export async function resolveNoteConflict(
   fallbackOwnTabId?: string,
 ): Promise<void> {
   const db = await queueDatabase();
-  const cleanServer = remoteNoteToLocal(serverNote);
-  const conflictCopy = buildConflictCopy(
+  const stagedMedia = await listLocalMediaForNote(localNote.id);
+  const plan = planConflictCopy(
     localNote,
+    serverNote,
+    stagedMedia,
     conflictNoteId,
     nowIso,
+    () => Crypto.randomUUID(),
     currentUser,
     fallbackOwnTabId,
   );
+  await copyPlannedMediaFiles(plan.mediaCopies);
 
   await db.withTransactionAsync(async () => {
-    await db.runAsync(UPSERT_NOTE_SQL, noteParams(cleanServer));
-    await db.runAsync(
-      'DELETE FROM diary_media_local WHERE note_id = ?',
-      [localNote.id],
-    );
-    await db.runAsync(UPSERT_NOTE_SQL, noteParams(conflictCopy));
+    await db.runAsync(UPSERT_NOTE_SQL, noteParams(plan.serverNote));
+    await db.runAsync('DELETE FROM diary_media_local WHERE note_id = ?', [localNote.id]);
+    for (const item of plan.mediaCopies) {
+      await db.runAsync(INSERT_LOCAL_MEDIA_SQL, localMediaParams(item.row));
+    }
+    await db.runAsync(UPSERT_NOTE_SQL, noteParams(plan.copy));
+  });
+  notifyDiary(localNote.studyId);
+}
+
+/**
+ * Replaces an unsent local note that the server reports as deleted (410 diary_deleted) with a
+ * new dirty "(cópia recuperada)" note, keeping its text, marks and staged attachments.
+ */
+export async function recoverDeletedNote(
+  localNote: LocalDiaryNote,
+  recoveredNoteId: string,
+  nowIso: string,
+  currentUser?: { id: string; name: string } | null,
+  fallbackOwnTabId?: string,
+): Promise<void> {
+  const db = await queueDatabase();
+  const stagedMedia = await listLocalMediaForNote(localNote.id);
+  const plan = planRecoveredNote(
+    localNote,
+    stagedMedia,
+    recoveredNoteId,
+    nowIso,
+    () => Crypto.randomUUID(),
+    currentUser,
+    fallbackOwnTabId,
+  );
+  await copyPlannedMediaFiles(plan.mediaCopies);
+
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM diary_media_local WHERE note_id = ?', [localNote.id]);
+    await db.runAsync('DELETE FROM diary_notes WHERE id = ?', [localNote.id]);
+    for (const item of plan.mediaCopies) {
+      await db.runAsync(INSERT_LOCAL_MEDIA_SQL, localMediaParams(item.row));
+    }
+    await db.runAsync(UPSERT_NOTE_SQL, noteParams(plan.copy));
   });
   notifyDiary(localNote.studyId);
 }

@@ -15,7 +15,8 @@ const CREATE_DIARY_TABS = `
     updated_at TEXT NOT NULL,
     dirty INTEGER NOT NULL DEFAULT 0,
     pending_delete INTEGER NOT NULL DEFAULT 0,
-    base_version INTEGER
+    base_version INTEGER,
+    last_error TEXT
   );
 `;
 
@@ -47,7 +48,8 @@ const CREATE_DIARY_NOTES = `
     deleted_at TEXT,
     dirty INTEGER NOT NULL DEFAULT 0,
     pending_delete INTEGER NOT NULL DEFAULT 0,
-    base_version INTEGER
+    base_version INTEGER,
+    last_error TEXT
   );
 `;
 
@@ -99,9 +101,11 @@ async function ensureColumn(
 export async function ensureDiaryTables(db: SQLite.SQLiteDatabase): Promise<void> {
   await db.execAsync(CREATE_DIARY_TABS);
   await ensureColumn(db, 'diary_tabs', 'base_version', 'INTEGER');
+  await ensureColumn(db, 'diary_tabs', 'last_error', 'TEXT');
   await db.execAsync(CREATE_DIARY_TABS_INDEX);
 
   await db.execAsync(CREATE_DIARY_NOTES);
+  await ensureColumn(db, 'diary_notes', 'last_error', 'TEXT');
   await db.execAsync(CREATE_DIARY_NOTES_INDEX);
 
   await db.execAsync(CREATE_DIARY_MEDIA_LOCAL);

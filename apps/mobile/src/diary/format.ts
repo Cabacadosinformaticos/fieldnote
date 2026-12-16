@@ -218,6 +218,10 @@ export type DiarySyncStatusCopy = {
   offlinePending: string;
   pendingOne: string;
   pending: string;
+  errorNoteOne: string;
+  errorNotes: string;
+  errorTabOne: string;
+  errorTabs: string;
 };
 
 const DEFAULT_SYNC_COPY: DiarySyncStatusCopy = {
@@ -228,17 +232,51 @@ const DEFAULT_SYNC_COPY: DiarySyncStatusCopy = {
   offlinePending: 'Sem rede · {count} alterações por enviar',
   pendingOne: '1 alteração por enviar',
   pending: '{count} alterações por enviar',
+  errorNoteOne: '1 nota não enviada',
+  errorNotes: '{count} notas não enviadas',
+  errorTabOne: '1 separador não enviado',
+  errorTabs: '{count} separadores não enviados',
 };
 
-/** Formats the header sync status pill text, combining offline state with pending change counts. */
+export type DiarySyncErrorCounts = {
+  notes: number;
+  tabs: number;
+};
+
+/** Formats the count of items stuck with a stored push error, e.g. "2 notas não enviadas". */
+export function formatDiarySyncErrorSummary(
+  errors: DiarySyncErrorCounts,
+  copy: DiarySyncStatusCopy = DEFAULT_SYNC_COPY,
+): string | null {
+  const parts: string[] = [];
+  if (errors.notes === 1) {
+    parts.push(copy.errorNoteOne);
+  } else if (errors.notes > 1) {
+    parts.push(copy.errorNotes.replace('{count}', String(errors.notes)));
+  }
+  if (errors.tabs === 1) {
+    parts.push(copy.errorTabOne);
+  } else if (errors.tabs > 1) {
+    parts.push(copy.errorTabs.replace('{count}', String(errors.tabs)));
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** Formats the header sync status pill text, combining offline state, pending counts and errors. */
 export function formatDiarySyncStatusLabel(
   status: DiarySyncStatus,
   dirtyCount: number,
   copy: DiarySyncStatusCopy = DEFAULT_SYNC_COPY,
+  errors: DiarySyncErrorCounts = { notes: 0, tabs: 0 },
 ): string {
+  if (status === 'syncing') {
+    return copy.syncing;
+  }
+  const errorSummary = formatDiarySyncErrorSummary(errors, copy);
+  if (errorSummary) {
+    return status === 'offline' ? `${copy.offline} · ${errorSummary}` : errorSummary;
+  }
   switch (status) {
-    case 'syncing':
-      return copy.syncing;
     case 'offline':
       if (dirtyCount === 1) {
         return copy.offlinePendingOne;
