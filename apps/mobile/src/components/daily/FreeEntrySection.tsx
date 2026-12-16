@@ -4,8 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { SelectSheet } from '@/components/account/SelectSheet';
-import { captureTypeLabelKeys } from '@/components/daily/captureType';
+import { ActivityPickerSheet } from '@/components/daily/ActivityPickerSheet';
 import { td } from '@/i18n/td';
 import type { FreeEntryActivity } from '@/queue/types';
 import { colors, fonts, radii, spacing } from '@/theme';
@@ -52,7 +51,7 @@ function usedLabel(activity: FreeEntryActivity): string {
   });
 }
 
-/** Renders the free-entry call-to-action and opens a SelectSheet when multiple free activities are available. */
+/** Renders the free-entry call-to-action and opens an ActivityPickerSheet when multiple free activities are available. */
 export function FreeEntrySection({
   activities,
   main,
@@ -96,23 +95,13 @@ export function FreeEntrySection({
   }
 
   const { disabled, reason } = availabilityOf(activity);
-  const actionLabel =
-    availableActivities.length > 1
-      ? td('today.freeChooseActivity')
-      : td('today.freeAction');
-  // juntar título, tipos e limite numa linha para o seletor
-  const describeActivity = (item: FreeEntryActivity) => {
-    const types = item.captureTypes.map((type) => td(captureTypeLabelKeys[type]));
-    const typeLabel = types.join(td('common.listOr'));
-    const usage =
-      item.maxFreeEntriesPerDay === null
-        ? td('today.freeNoLimit')
-        : td('today.freeUsed', {
-            used: item.freeEntriesUsedToday,
-            max: item.maxFreeEntriesPerDay,
-          });
-    return `${item.title} · ${typeLabel} · ${usage}`;
-  };
+  const multiple = availableActivities.length > 1;
+  const actionLabel = multiple
+    ? td('today.freeChooseActivity')
+    : td('today.freeAction');
+  const actionAccessibilityLabel = multiple
+    ? actionLabel
+    : `${actionLabel}: ${activity.title}`;
   // Only prompt the participant to pick an activity when more than one is still under its daily cap.
   const chooseActivity = () => {
     if (availableActivities.length > 1) {
@@ -122,7 +111,7 @@ export function FreeEntrySection({
     }
   };
 
-  // Yes, SelectSheet is rendered in both branches; keeping each return self-contained beats portal gymnastics.
+  // Yes, ActivityPickerSheet is rendered in both branches; keeping each return self-contained beats portal gymnastics.
   if (main) {
     return (
       <View style={[styles.card, styles.cardMain]}>
@@ -130,13 +119,19 @@ export function FreeEntrySection({
           <Ionicons name="create-outline" size={28} color={colors.primary} />
         </View>
         <Text style={styles.titleMain}>
-          {td('today.freeTitle')}: {activity.title}
+          {multiple
+            ? td('today.freeTitle')
+            : `${td('today.freeTitle')}: ${activity.title}`}
         </Text>
         <Text style={styles.bodyMain}>{td('today.freeBody')}</Text>
         <View style={styles.spacer} />
-        <Text style={styles.usedMain}>{usedLabel(activity)}</Text>
+        {multiple ? (
+          <Text style={styles.usedMain}>{td('today.freeChooseShort')}</Text>
+        ) : (
+          <Text style={styles.usedMain}>{usedLabel(activity)}</Text>
+        )}
         <Pressable
-          accessibilityLabel={`${actionLabel}: ${activity.title}`}
+          accessibilityLabel={actionAccessibilityLabel}
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
@@ -162,20 +157,13 @@ export function FreeEntrySection({
           </Text>
         </Pressable>
         {reason ? <Text style={styles.reason}>{reason}</Text> : null}
-        <SelectSheet
-          hint={td('today.freeChooseHint')}
+        <ActivityPickerSheet
+          activities={activities}
           onClose={() => setSelectorVisible(false)}
-          onSelect={(label) => {
-            const selected = availableActivities.find(
-              (item) => describeActivity(item) === label,
-            );
+          onSelect={(selected) => {
             setSelectorVisible(false);
-            if (selected) {
-              onOpen(selected);
-            }
+            onOpen(selected);
           }}
-          options={availableActivities.map(describeActivity)}
-          title={td('today.freeChooseTitle')}
           visible={selectorVisible}
         />
       </View>
@@ -186,13 +174,23 @@ export function FreeEntrySection({
     <View style={[styles.card, styles.cardSecondary]}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>{td('today.freeTitle')}</Text>
-        <Text style={styles.used}>{usedLabel(activity)}</Text>
+        {multiple ? null : (
+          <Text style={styles.used}>{usedLabel(activity)}</Text>
+        )}
       </View>
-      <Text style={styles.short}>{activity.title}</Text>
-      {reason ? null : <Text style={styles.short}>{td('today.freeShort')}</Text>}
+      {multiple ? (
+        <Text style={styles.short}>{td('today.freeChooseShort')}</Text>
+      ) : (
+        <>
+          <Text style={styles.short}>{activity.title}</Text>
+          {reason ? null : (
+            <Text style={styles.short}>{td('today.freeShort')}</Text>
+          )}
+        </>
+      )}
       <View style={styles.spacer} />
       <Pressable
-        accessibilityLabel={`${actionLabel}: ${activity.title}`}
+        accessibilityLabel={actionAccessibilityLabel}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
@@ -215,20 +213,13 @@ export function FreeEntrySection({
         </Text>
       </Pressable>
       {reason ? <Text style={styles.reason}>{reason}</Text> : null}
-      <SelectSheet
-        hint={td('today.freeChooseHint')}
+      <ActivityPickerSheet
+        activities={activities}
         onClose={() => setSelectorVisible(false)}
-        onSelect={(label) => {
-          const selected = availableActivities.find(
-            (item) => describeActivity(item) === label,
-          );
+        onSelect={(selected) => {
           setSelectorVisible(false);
-          if (selected) {
-            onOpen(selected);
-          }
+          onOpen(selected);
         }}
-        options={availableActivities.map(describeActivity)}
-        title={td('today.freeChooseTitle')}
         visible={selectorVisible}
       />
     </View>

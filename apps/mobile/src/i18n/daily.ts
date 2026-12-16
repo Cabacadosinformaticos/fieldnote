@@ -66,8 +66,12 @@ const daily = {
   'today.freeNoLimit': 'Sem limite diário',
   'today.freeAction': 'Novo registo livre',
   'today.freeChooseActivity': 'Escolher atividade',
+  'today.freeChooseShort': 'Escolha o que quer registar agora',
   'today.freeChooseTitle': 'Escolha uma atividade',
   'today.freeChooseHint': 'Escolha o registo livre que quer fazer.',
+  'today.freeRemainingOne': 'Pode fazer mais 1 hoje',
+  'today.freeRemaining': 'Pode fazer mais {count} hoje',
+  'today.freeDoneToday': 'Já fez hoje',
   'today.freeLimitReached': 'Limite diário atingido. Pode voltar a registar amanhã.',
   'today.freeUnsupported': 'Tipo de resposta não suportado',
 

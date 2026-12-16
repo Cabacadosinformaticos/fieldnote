@@ -130,6 +130,12 @@ export default function ScaleRecordScreen() {
     (label, index) => label || fallbacks[index] || '',
   );
   const labels = scale.type === 'faces' ? displayFaceLabels : [];
+  const startLabel = options[0]?.label ?? '';
+  const endLabel = options[count - 1]?.label ?? '';
+  const middleLabel =
+    count % 2 === 1 ? (options[(count - 1) / 2]?.label ?? '') : '';
+  const hasAnchorLabels = Boolean(startLabel || middleLabel || endLabel);
+  const compactNumbers = count > 7;
   // The slider thumb starts in the middle, but that is only a position: until the participant
   // moves it the answer is still empty and Save stays disabled.
   const value =
@@ -203,7 +209,7 @@ export default function ScaleRecordScreen() {
                   ? displayFaceLabels[index] || ''
                   : option.label;
 
-              // Faces and numeric scales share the same radiogroup, just different row layouts.
+              // Faces keep their vertical rows; numeric scales become a row of buttons with anchor labels below.
               if (scale.type === 'faces') {
                 return (
                   <Pressable
@@ -225,6 +231,14 @@ export default function ScaleRecordScreen() {
                       pressed && styles.pressed,
                     ]}
                   >
+                    <Text
+                      style={[
+                        styles.faceNumber,
+                        isSelected && styles.selectedText,
+                      ]}
+                    >
+                      {option.value}
+                    </Text>
                     <ScaleFace
                       color={isSelected ? colors.white : colors.text}
                       level={faceLevel(index, count)}
@@ -273,21 +287,42 @@ export default function ScaleRecordScreen() {
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={[styles.number, isSelected && styles.selectedText]}>
+                  <Text
+                    style={[
+                      styles.number,
+                      compactNumbers && styles.numberCompact,
+                      isSelected && styles.selectedText,
+                    ]}
+                  >
                     {option.value}
                   </Text>
-                  {label ? (
-                    <Text
-                      style={[styles.optionText, isSelected && styles.selectedText]}
-                    >
-                      {label}
-                    </Text>
-                  ) : null}
+                  <View style={styles.numberCheckSlot}>
+                    {isSelected ? (
+                      <Ionicons
+                        name="checkmark"
+                        size={compactNumbers ? 14 : 18}
+                        color={colors.white}
+                      />
+                    ) : null}
+                  </View>
                 </Pressable>
               );
             })}
           </View>
         )}
+        {scale.type !== 'slider' && scale.type !== 'faces' && hasAnchorLabels ? (
+          <View style={styles.anchors}>
+            <Text style={[styles.anchorLabel, styles.anchorStart]}>
+              {startLabel}
+            </Text>
+            <Text style={[styles.anchorLabel, styles.anchorMiddle]}>
+              {middleLabel}
+            </Text>
+            <Text style={[styles.anchorLabel, styles.anchorEnd]}>
+              {endLabel}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       <View style={styles.spacer} />
@@ -338,11 +373,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   numberOption: {
-    height: 64,
-    flexDirection: 'row',
+    height: 72,
+    minWidth: 0,
+    flex: 1,
     alignItems: 'center',
-    gap: spacing.lg,
-    paddingHorizontal: spacing.xl,
+    justifyContent: 'center',
     borderRadius: radii.xl,
     borderWidth: 2,
     borderColor: colors.border,
@@ -352,8 +387,8 @@ const styles = StyleSheet.create({
     height: 72,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.lg,
-    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
     borderRadius: radii.xl,
     borderWidth: 2,
     borderColor: colors.border,
@@ -364,25 +399,57 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   number: {
-    width: 32,
     fontFamily: fonts.extrabold,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 26,
+    lineHeight: 32,
     color: colors.text,
   },
-  optionText: {
-    flex: 1,
-    fontFamily: fonts.bold,
-    fontSize: 17,
+  numberCompact: {
+    fontSize: 20,
+    lineHeight: 26,
+  },
+  numberCheckSlot: {
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  faceNumber: {
+    width: 22,
+    textAlign: 'center',
+    fontFamily: fonts.extrabold,
+    fontSize: 18,
     lineHeight: 24,
-    color: colors.text,
+    color: colors.textMuted,
   },
   faceText: {
+    minWidth: 0,
     flex: 1,
     fontFamily: fonts.bold,
     fontSize: 18,
     lineHeight: 24,
     color: colors.text,
+  },
+  anchors: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: -spacing.md,
+  },
+  anchorLabel: {
+    minWidth: 0,
+    flex: 1,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.textBody,
+  },
+  anchorStart: {
+    textAlign: 'left',
+  },
+  anchorMiddle: {
+    textAlign: 'center',
+  },
+  anchorEnd: {
+    textAlign: 'right',
   },
   faceCheck: {
     width: 28,
