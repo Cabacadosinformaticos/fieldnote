@@ -1,6 +1,6 @@
 // Shared navigation and brand SVG icons used by the dashboard shell and sidebar.
 
-import type { SVGProps } from 'react'
+import { useId, type SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
@@ -15,36 +15,19 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
-/** Fieldnote notebook-and-pin brand mark coloured with design-system CSS variables. */
+/** Fieldnote brand mark (notebook and location pin), the same artwork as the app icon. */
 export function LogoMark({ width = 26, height = 30 }: { width?: number; height?: number }) {
+  // Gradient ids must be unique per instance because several marks can share one page.
+  const uid = useId().replace(/:/g, '')
+  const bg = `fn-bg-${uid}`
+  const pin = `fn-pin-${uid}`
+  const size = Math.max(width, height)
   return (
-    <svg width={width} height={height} viewBox="0 0 76 92" aria-hidden="true">
-      <rect x="0" y="0" width="76" height="92" rx="10" fill="var(--fn-color-primary)" />
-      <rect x="0" y="0" width="16" height="92" rx="6" fill="var(--fn-color-primary-strong)" />
-      <line
-        x1="28"
-        y1="26"
-        x2="64"
-        y2="26"
-        stroke="var(--fn-color-white)"
-        strokeWidth="6"
-        strokeLinecap="round"
-        opacity="0.85"
-      />
-      <line
-        x1="28"
-        y1="42"
-        x2="56"
-        y2="42"
-        stroke="var(--fn-color-white)"
-        strokeWidth="6"
-        strokeLinecap="round"
-        opacity="0.85"
-      />
-      <path
-        d="M52 52c-9.4 0-17 7.2-17 16.2C35 80 52 92 52 92s17-12 17-23.8C69 59.2 61.4 52 52 52z"
-        fill="var(--fn-color-warning)"
-      />
+    <svg width={size} height={size} viewBox="0 0 1024 1024" aria-hidden="true">
+      <defs>
+<linearGradient id={bg} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4573F7"/><stop offset="1" stopColor="#1D3FBF"/></linearGradient>
+<linearGradient id={pin} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFC247"/><stop offset="1" stopColor="#F59E0B"/></linearGradient>
+</defs><rect width="1024" height="1024" rx="232" fill={`url(#${bg})`}/><g transform="translate(-44 -40)"><rect x="268" y="214" width="452" height="596" rx="60" fill="#FFFFFF"/><path d="M268 274a60 60 0 0 1 60-60h40v596h-40a60 60 0 0 1-60-60z" fill="#D7E2FF"/><circle cx="318" cy="330" r="17" fill="#2F5BEA"/><circle cx="318" cy="512" r="17" fill="#2F5BEA"/><circle cx="318" cy="694" r="17" fill="#2F5BEA"/><rect x="428" y="318" width="232" height="30" rx="15" fill="#2F5BEA"/><rect x="428" y="400" width="176" height="30" rx="15" fill="#9FB6F7"/><rect x="428" y="482" width="120" height="30" rx="15" fill="#9FB6F7"/><path d="M672 520c-88 0-158 67-158 152 0 104 158 226 158 226s158-122 158-226c0-85-70-152-158-152z" fill={`url(#${pin})`} stroke="#FFFFFF" strokeWidth="30" strokeLinejoin="round"/><circle cx="672" cy="670" r="50" fill="#FFFFFF"/></g>
     </svg>
   )
 }
