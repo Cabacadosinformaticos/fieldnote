@@ -453,12 +453,21 @@ async function pushStudyChanges(
   return { studyClosed };
 }
 
+// Media URLs in /diary/changes are signed for 10 minutes and an incremental pull only returns
+// notes that changed, so older notes kept expired URLs (audio failed with HTTP 400). A full pull
+// at least every 8 minutes re-signs every attachment; same-version rows are upserted in the merge.
+const FULL_PULL_INTERVAL_MS = 8 * 60 * 1000;
+const lastFullPullAt = new Map<string, number>();
+
 async function pullStudyChanges(client: TeamClient, studyId: string): Promise<void> {
   const syncState = await getSyncState(studyId);
+  const fullPull =
+    !syncState.cursor ||
+    Date.now() - (lastFullPullAt.get(studyId) ?? 0) > FULL_PULL_INTERVAL_MS;
   let result;
   try {
     result = await client.GET('/api/v1/team/diary/changes', {
-      params: syncState.cursor ? { query: { since: syncState.cursor } } : undefined,
+      params: fullPull ? undefined : { query: { since: syncState.cursor as string } },
     });
   } catch {
     throw new SyncAbortError('network');
@@ -479,6 +488,9 @@ async function pullStudyChanges(client: TeamClient, studyId: string): Promise<vo
   ]);
   const plan = planServerMerge(localTabs, localNotes, result.data, syncState.cursor);
   await applyServerDelta(studyId, plan, new Date().toISOString());
+  if (fullPull) {
+    lastFullPullAt.set(studyId, Date.now());
+  }
 }
 
 async function runSingleSyncPass(studyId: string): Promise<SyncStudyResult> {

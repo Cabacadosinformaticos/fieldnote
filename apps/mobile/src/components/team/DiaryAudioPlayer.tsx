@@ -2,83 +2,16 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { Directory, File, Paths } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  audioCacheFileName,
   computePlaybackProgress,
   formatMarkOffset,
-  isRemoteAudioUri,
   resolveAudioDurationMs,
 } from '@/diary/conversation';
 import { tt } from '@/i18n/tt';
 import { colors, fonts, radii, spacing } from '@/theme';
-
-const AUDIO_CACHE_DIRECTORY = 'fieldnote-diary-audio';
-
-function getCachedAudioFile(remoteUri: string): File {
-  const folder = new Directory(Paths.cache, AUDIO_CACHE_DIRECTORY);
-  return new File(folder, audioCacheFileName(remoteUri));
-}
-
-function readCachedUriIfReady(uri: string | null): string | null {
-  if (!uri) {
-    return null;
-  }
-  if (!isRemoteAudioUri(uri)) {
-    return uri;
-  }
-  try {
-    const cached = getCachedAudioFile(uri);
-    const size = cached.exists ? (cached.info().size ?? cached.size) : 0;
-    return size > 0 ? cached.uri : null;
-  } catch {
-    return null;
-  }
-}
-
-async function resolvePlayableAudioUri(uri: string): Promise<string> {
-  if (!isRemoteAudioUri(uri)) {
-    return uri;
-  }
-  const existing = readCachedUriIfReady(uri);
-  if (existing) {
-    return existing;
-  }
-
-  const folder = new Directory(Paths.cache, AUDIO_CACHE_DIRECTORY);
-  if (!folder.exists) {
-    folder.create({ intermediates: true, idempotent: true });
-  }
-  const target = getCachedAudioFile(uri);
-  const temp = new File(folder, `${target.name}.part-${Date.now()}`);
-  try {
-    await File.downloadFileAsync(uri, temp, { idempotent: true });
-    const size = temp.exists ? (temp.info().size ?? temp.size) : 0;
-    if (size <= 0) {
-      if (temp.exists) {
-        temp.delete();
-      }
-      return uri;
-    }
-    if (target.exists) {
-      target.delete();
-    }
-    await temp.move(target);
-    return target.uri;
-  } catch {
-    try {
-      if (temp.exists) {
-        temp.delete();
-      }
-    } catch {
-      // Ignore temp cleanup failure when falling back to remote streaming.
-    }
-    return uri;
-  }
-}
 
 export type SeekRequest = {
   offsetMs: number;
@@ -101,18 +34,14 @@ export function DiaryAudioPlayer({
   compact = false,
   onProgress,
 }: DiaryAudioPlayerProps) {
-  const [downloaded, setDownloaded] = useState<{
-    remote: string;
-    local: string;
-  } | null>(null);
   const [knownDuration, setKnownDuration] = useState<{
     uri: string | null;
     ms: number;
   }>({ uri: sourceUri, ms: 0 });
 
-  const immediateUri = readCachedUriIfReady(sourceUri);
-  const playableUri =
-    immediateUri ?? (sourceUri && downloaded?.remote === sourceUri ? downloaded.local : null);
+  // Stream the source directly. A cache-download step was tried and left synced audio silent on
+  // Android, so the duration now comes from the player's status updates instead.
+  const playableUri = sourceUri;
 
   const player = useAudioPlayer(playableUri ? { uri: playableUri } : null, {
     updateInterval: 200,
@@ -125,23 +54,6 @@ export function DiaryAudioPlayer({
   useEffect(() => {
     onProgressRef.current = onProgress;
   }, [onProgress]);
-
-  // Download remote synced audio once into cache so native Media3 exposes exact duration and smooth seek.
-  useEffect(() => {
-    if (!sourceUri || readCachedUriIfReady(sourceUri)) {
-      return;
-    }
-
-    let cancelled = false;
-    void resolvePlayableAudioUri(sourceUri).then((resolved) => {
-      if (!cancelled) {
-        setDownloaded({ remote: sourceUri, local: resolved });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [sourceUri]);
 
   useEffect(() => {
     if (!seekRequest || !sourceUri || seekRequest.nonce === lastSeekNonce.current) {
