@@ -146,3 +146,61 @@ export function activeMarkIndex(
   }
   return bestIndex;
 }
+
+const AUDIO_EXTENSIONS = new Set(['.m4a', '.mp4', '.mp3', '.aac', '.amr', '.ogg', '.wav', '.webm', '.3gp']);
+
+/** True when an audio URI points to an HTTP(S) remote resource rather than a local file. */
+export function isRemoteAudioUri(uri: string | null | undefined): boolean {
+  return typeof uri === 'string' && /^https?:\/\//i.test(uri.trim());
+}
+
+/**
+ * Derives a deterministic cache filename from the URL pathname (ignoring presigned query tokens)
+ * so reopening a synced conversation hits the same local cached audio file.
+ */
+export function audioCacheFileName(uri: string): string {
+  const path = uri.split('?')[0] ?? uri;
+  const lastDot = path.lastIndexOf('.');
+  const rawExt = lastDot >= 0 ? path.slice(lastDot).toLowerCase() : '';
+  const ext = AUDIO_EXTENSIONS.has(rawExt) ? rawExt : '.m4a';
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b1;
+  for (let index = 0; index < path.length; index += 1) {
+    const code = path.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code + index), 0x85ebca6b) >>> 0;
+  }
+  return `audio-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${ext}`;
+}
+
+/** Picks the best positive duration in milliseconds from player status, player instance, or cached state. */
+export function resolveAudioDurationMs(
+  statusDurationSec: number | null | undefined,
+  playerDurationSec: number | null | undefined,
+  cachedDurationMs: number,
+): number {
+  const fromStatus =
+    typeof statusDurationSec === 'number' && Number.isFinite(statusDurationSec) && statusDurationSec > 0
+      ? Math.round(statusDurationSec * 1000)
+      : 0;
+  if (fromStatus > 0) {
+    return fromStatus;
+  }
+  const fromPlayer =
+    typeof playerDurationSec === 'number' && Number.isFinite(playerDurationSec) && playerDurationSec > 0
+      ? Math.round(playerDurationSec * 1000)
+      : 0;
+  if (fromPlayer > 0) {
+    return fromPlayer;
+  }
+  return cachedDurationMs > 0 ? cachedDurationMs : 0;
+}
+
+/** Computes clamped progress percentage in [0, 100] once a positive duration is known. */
+export function computePlaybackProgress(currentMs: number, durationMs: number): number {
+  if (!Number.isFinite(currentMs) || !Number.isFinite(durationMs) || durationMs <= 0 || currentMs <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.round((currentMs / durationMs) * 1000) / 10);
+}

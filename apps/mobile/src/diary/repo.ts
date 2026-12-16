@@ -5,6 +5,7 @@ import { queueDatabase } from '@/queue/database';
 import {
   buildConflictCopy,
   nextBaseVersionForEdit,
+  reconcilePushedNote,
   remoteNoteToLocal,
   remoteTabToLocal,
   type MergeDeltaPlan,
@@ -850,14 +851,32 @@ async function pruneOrphanedUploadedMedia(
   }
 }
 
-/** Persists a server-returned note as clean while retaining local file caches still referenced by the note. */
-export async function applySyncedNote(remote: DiaryNoteRemote): Promise<void> {
+/**
+ * Persists a server-returned note after PUT while preserving any newer concurrent local edit
+ * saved while the request was in flight. Returns `{ requeue: true }` if a follow-up push is needed.
+ */
+export async function applySyncedNote(
+  remote: DiaryNoteRemote,
+  pushedUpdatedAt?: string,
+): Promise<{ requeue: boolean }> {
   const db = await queueDatabase();
+  let requeue = false;
   await db.withTransactionAsync(async () => {
-    await db.runAsync(UPSERT_NOTE_SQL, noteParams(remoteNoteToLocal(remote)));
-    await pruneOrphanedUploadedMedia(db, remote.id, remote.media ?? []);
+    const existingRow = pushedUpdatedAt
+      ? await db.getFirstAsync<NoteRow>('SELECT * FROM diary_notes WHERE id = ?', [remote.id])
+      : null;
+    const existing = existingRow ? toLocalNote(existingRow) : null;
+    const reconciled = pushedUpdatedAt
+      ? reconcilePushedNote(existing, pushedUpdatedAt, remote)
+      : { row: remoteNoteToLocal(remote), requeue: false };
+    requeue = reconciled.requeue;
+    await db.runAsync(UPSERT_NOTE_SQL, noteParams(reconciled.row));
+    if (!requeue) {
+      await pruneOrphanedUploadedMedia(db, remote.id, remote.media ?? []);
+    }
   });
   notifyDiary(remote.study_id);
+  return { requeue };
 }
 
 /** Drops a local tab row (used on 410 diary_deleted or completed server delete). */
@@ -929,16 +948,37 @@ export async function applyServerDelta(
   const db = await queueDatabase();
   await db.withTransactionAsync(async () => {
     for (const tabId of plan.deleteTabIds) {
-      await db.runAsync('DELETE FROM diary_tabs WHERE id = ?', [tabId]);
+      await db.runAsync('DELETE FROM diary_tabs WHERE id = ? AND dirty = 0', [tabId]);
     }
     for (const noteId of plan.deleteNoteIds) {
+      const current = await db.getFirstAsync<{ dirty: number }>(
+        'SELECT dirty FROM diary_notes WHERE id = ?',
+        [noteId],
+      );
+      if (current && current.dirty === 1) {
+        continue;
+      }
       await db.runAsync('DELETE FROM diary_media_local WHERE note_id = ?', [noteId]);
-      await db.runAsync('DELETE FROM diary_notes WHERE id = ?', [noteId]);
+      await db.runAsync('DELETE FROM diary_notes WHERE id = ? AND dirty = 0', [noteId]);
     }
     for (const tab of plan.upsertTabs) {
+      const current = await db.getFirstAsync<{ dirty: number; version: number }>(
+        'SELECT dirty, version FROM diary_tabs WHERE id = ?',
+        [tab.id],
+      );
+      if (current && (current.dirty === 1 || current.version > tab.version)) {
+        continue;
+      }
       await db.runAsync(UPSERT_TAB_SQL, tabParams(tab));
     }
     for (const note of plan.upsertNotes) {
+      const current = await db.getFirstAsync<{ dirty: number; version: number }>(
+        'SELECT dirty, version FROM diary_notes WHERE id = ?',
+        [note.id],
+      );
+      if (current && (current.dirty === 1 || current.version > note.version)) {
+        continue;
+      }
       await db.runAsync(UPSERT_NOTE_SQL, noteParams(note));
       await pruneOrphanedUploadedMedia(db, note.id, note.media);
     }

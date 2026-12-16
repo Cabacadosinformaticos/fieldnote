@@ -63,12 +63,22 @@ class SyncAbortError extends Error {
 
 const activeSyncs = new Map<string, Promise<SyncStudyResult>>();
 const rerunRequested = new Set<string>();
+const rerunOnOffline = new Set<string>();
 const syncingStudies = new Set<string>();
 const syncListeners = new Set<(studyId: string) => void>();
 const connectivityListeners = new Set<(online: boolean) => void>();
 
 let started = false;
 let isOnline = true;
+
+function updateOnlineState(nextOnline: boolean): void {
+  if (nextOnline !== isOnline) {
+    isOnline = nextOnline;
+    for (const listener of connectivityListeners) {
+      listener(nextOnline);
+    }
+  }
+}
 
 /** Subscribes to per-study syncing start/stop transitions. */
 export function subscribeStudySync(listener: (studyId: string) => void): () => void {
@@ -327,7 +337,10 @@ async function pushStudyChanges(
         throw new SyncAbortError('disconnected');
       }
       if (result.data) {
-        await applySyncedNote(result.data);
+        const applied = await applySyncedNote(result.data, note.updatedAt);
+        if (applied.requeue) {
+          rerunRequested.add(studyId);
+        }
         continue;
       }
       if (status === 410 || code === 'diary_deleted') {
@@ -477,7 +490,7 @@ async function runSingleSyncPass(studyId: string): Promise<SyncStudyResult> {
   const network = await NetInfo.fetch().catch(() => null);
   const connected =
     !network || (Boolean(network.isConnected) && network.isInternetReachable !== false);
-  isOnline = connected;
+  updateOnlineState(connected);
   if (!connected) {
     return { ok: false, offline: true, disconnected: false, studyClosed: false };
   }
@@ -534,13 +547,18 @@ async function runSyncLoop(studyId: string): Promise<SyncStudyResult> {
   notifyStudySync(studyId);
   try {
     let outcome = await runSingleSyncPass(studyId);
-    while (rerunRequested.has(studyId) && !outcome.disconnected && !outcome.offline) {
+    while (
+      !outcome.disconnected &&
+      ((rerunRequested.has(studyId) && !outcome.offline) || rerunOnOffline.has(studyId))
+    ) {
       rerunRequested.delete(studyId);
+      rerunOnOffline.delete(studyId);
       outcome = await runSingleSyncPass(studyId);
     }
     return outcome;
   } finally {
     rerunRequested.delete(studyId);
+    rerunOnOffline.delete(studyId);
     syncingStudies.delete(studyId);
     notifyStudySync(studyId);
   }
@@ -554,6 +572,7 @@ export function syncStudy(studyId: string): Promise<SyncStudyResult> {
   const existing = activeSyncs.get(studyId);
   if (existing) {
     rerunRequested.add(studyId);
+    rerunOnOffline.add(studyId);
     return existing;
   }
 
@@ -591,13 +610,7 @@ export function startTeamSync(): void {
 
   NetInfo.addEventListener((state) => {
     const nextOnline = Boolean(state.isConnected) && state.isInternetReachable !== false;
-    const changed = nextOnline !== isOnline;
-    isOnline = nextOnline;
-    if (changed) {
-      for (const listener of connectivityListeners) {
-        listener(nextOnline);
-      }
-    }
+    updateOnlineState(nextOnline);
     if (nextOnline) {
       void syncAllTeamStudies().catch(() => undefined);
     }
@@ -605,7 +618,16 @@ export function startTeamSync(): void {
 
   AppState.addEventListener('change', (nextState) => {
     if (nextState === 'active') {
-      void syncAllTeamStudies().catch(() => undefined);
+      void NetInfo.fetch()
+        .then((state) => {
+          updateOnlineState(
+            Boolean(state.isConnected) && state.isInternetReachable !== false,
+          );
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          void syncAllTeamStudies().catch(() => undefined);
+        });
     }
   });
 }

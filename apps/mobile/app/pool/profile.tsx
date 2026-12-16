@@ -112,11 +112,16 @@ export default function PoolProfileScreen() {
 
   // Adds or removes a spoken language chip from the multi-select list.
   const toggleLanguage = (option: string) => {
-    setLanguages((current) =>
-      current.includes(option)
-        ? current.filter((language) => language !== option)
-        : [...current, option],
-    );
+    const preferNot = ta('poolProfile.preferNot');
+    setLanguages((current) => {
+      if (option === preferNot) {
+        return current.includes(preferNot) ? [] : [preferNot];
+      }
+      const withoutPreferNot = current.filter((item) => item !== preferNot);
+      return withoutPreferNot.includes(option)
+        ? withoutPreferNot.filter((language) => language !== option)
+        : [...withoutPreferNot, option];
+    });
   };
 
   // Validates required concelho, grabs push token if granted, and saves or joins the pool.

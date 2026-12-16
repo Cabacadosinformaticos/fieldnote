@@ -19,11 +19,13 @@ import { apiErrorMessage, readApiErrorCode } from '@/api/errors';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { BackLink } from '@/components/more/BackLink';
+import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { Note } from '@/components/account/Note';
 import { ToggleSwitch } from '@/components/account/ToggleSwitch';
 import { accountHref } from '@/components/account/navigation';
 import { ta } from '@/i18n/ta';
 import { td } from '@/i18n/td';
+import { hasUnlinkedLocalCredentials } from '@/state/accountLinking';
 import {
   clearAccountToken,
   clearPendingRecovery,
@@ -34,6 +36,7 @@ import {
   getAccount,
   getAccountToken,
   getPendingAccountToken,
+  getPoolCredential,
   linkAccount,
   linkableCredentials,
   loadPendingRecoveryCode,
@@ -81,6 +84,8 @@ export default function AccountScreen() {
   const [account, setAccount] = useState<AccountOut | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [hasPendingCode, setHasPendingCode] = useState(false);
+  const [hasUnlinked, setHasUnlinked] = useState(false);
+  const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<'create' | 'restart' | 'link' | 'delete' | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -88,6 +93,39 @@ export default function AccountScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const refreshUnlinkedState = useCallback(async (nextAccount: AccountOut | null) => {
+    if (!nextAccount || !nextAccount.confirmed) {
+      setHasUnlinked(false);
+      return;
+    }
+    const [rows, poolCredential] = await Promise.all([
+      listParticipations().catch(() => []),
+      getPoolCredential().catch(() => null),
+    ]);
+    const tokenChecks = await Promise.all(
+      rows.map(async (row) => ({
+        studyId: row.studyId,
+        hasToken: Boolean(await getDeviceToken(row.studyId).catch(() => null)),
+      })),
+    );
+    const localStudyIdsWithToken = tokenChecks
+      .filter((item) => item.hasToken)
+      .map((item) => item.studyId);
+
+    setHasUnlinked(
+      hasUnlinkedLocalCredentials(
+        {
+          localStudyIdsWithToken,
+          hasLocalPoolCredential: Boolean(poolCredential),
+        },
+        {
+          linkedStudyIds: nextAccount.participations.map((item) => item.study.id),
+          poolLinked: nextAccount.pool_linked,
+        },
+      ),
+    );
+  }, []);
 
   // Checks confirmed token first, then pending recovery token, and fetches account state from the API.
   const load = useCallback(async () => {
@@ -103,6 +141,7 @@ export default function AccountScreen() {
 
     if (!stored) {
       setAccount(null);
+      setHasUnlinked(false);
       setLoadError(null);
       setLoading(false);
       return;
@@ -111,12 +150,14 @@ export default function AccountScreen() {
     const { data, error: apiError } = await getAccount(stored);
     if (data) {
       setAccount(data);
+      await refreshUnlinkedState(data);
       setLoadError(null);
       setError(null);
     } else if (!confirmedToken && readApiErrorCode(apiError) === 'invalid_account_token') {
       // Stale unconfirmed token: drop it so the person can start fresh cleanly.
       await clearPendingRecovery().catch(() => undefined);
       setAccount(null);
+      setHasUnlinked(false);
       setToken(null);
       setHasPendingCode(false);
       setLoadError(null);
@@ -124,7 +165,7 @@ export default function AccountScreen() {
       setLoadError(apiErrorMessage(apiError));
     }
     setLoading(false);
-  }, []);
+  }, [refreshUnlinkedState]);
 
   // Reload on focus so returning from /account/code or /account/email updates the view.
   useFocusEffect(
@@ -148,6 +189,7 @@ export default function AccountScreen() {
     await savePendingRecovery(data.account_token, data.recovery_code);
     setToken(data.account_token);
     setHasPendingCode(true);
+    setConfirmCreateOpen(false);
     setBusy(null);
     router.push(accountHref('/account/code'));
   };
@@ -188,6 +230,7 @@ export default function AccountScreen() {
     await savePendingRecovery(data.account_token, data.recovery_code);
     setToken(data.account_token);
     setHasPendingCode(true);
+    setConfirmCreateOpen(false);
     setBusy(null);
     router.push(accountHref('/account/code'));
   };
@@ -210,6 +253,7 @@ export default function AccountScreen() {
     }
 
     setAccount(data);
+    await refreshUnlinkedState(data);
     setNotice(ta('account.linkDone'));
   };
 
@@ -414,30 +458,32 @@ export default function AccountScreen() {
           </View>
 
           <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy !== null }}
-              disabled={busy !== null}
-              onPress={() => {
-                void link();
-              }}
-              style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-            >
-              <View style={styles.actionIcon}>
-                <Ionicons name="link-outline" size={20} color={colors.primary} />
-              </View>
-              <View style={styles.actionText}>
-                <Text style={styles.actionTitle}>
-                  {busy === 'link' ? ta('account.busy') : ta('account.link')}
-                </Text>
-                <Text style={styles.actionBody}>{ta('account.linkBody')}</Text>
-              </View>
-              <Ionicons
-                name="chevron-forward"
-                size={20}
-                color={colors.textMuted}
-              />
-            </Pressable>
+            {hasUnlinked ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy !== null }}
+                disabled={busy !== null}
+                onPress={() => {
+                  void link();
+                }}
+                style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+              >
+                <View style={styles.actionIcon}>
+                  <Ionicons name="link-outline" size={20} color={colors.primary} />
+                </View>
+                <View style={styles.actionText}>
+                  <Text style={styles.actionTitle}>
+                    {busy === 'link' ? ta('account.busy') : ta('account.link')}
+                  </Text>
+                  <Text style={styles.actionBody}>{ta('account.linkBody')}</Text>
+                </View>
+                <Ionicons
+                  name="chevron-forward"
+                  size={20}
+                  color={colors.textMuted}
+                />
+              </Pressable>
+            ) : null}
 
             <Pressable
               accessibilityRole="button"
@@ -514,7 +560,8 @@ export default function AccountScreen() {
               accessibilityState={{ disabled: busy !== null }}
               disabled={busy !== null}
               onPress={() => {
-                void create();
+                setError(null);
+                setConfirmCreateOpen(true);
               }}
               style={({ pressed }) => [
                 styles.recommended,
@@ -594,6 +641,24 @@ export default function AccountScreen() {
 
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      <ConfirmSheet
+        body={ta('account.createConfirmBody')}
+        cancelLabel={ta('common.cancel')}
+        confirmLabel={busy === 'create' ? ta('account.busyCreate') : ta('account.create')}
+        disabled={busy !== null}
+        error={confirmCreateOpen ? error : null}
+        onCancel={() => {
+          if (busy === null) {
+            setConfirmCreateOpen(false);
+          }
+        }}
+        onConfirm={() => {
+          void create();
+        }}
+        title={ta('account.createConfirmTitle')}
+        visible={confirmCreateOpen}
+      />
 
       <Modal
         animationType="fade"

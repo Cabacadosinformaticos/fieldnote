@@ -137,6 +137,34 @@ export function mergeNoteFromServer(
   return decideVersionedMerge(local, remote, remoteNoteToLocal);
 }
 
+/**
+ * Reconciles a PUT /diary/notes response against the latest SQLite row.
+ * If the note was edited again locally while the upload/PUT was in flight, keeps the newer
+ * local fields (e.g. loaded weather or text) dirty and advances baseVersion so the follow-up pass pushes cleanly.
+ */
+export function reconcilePushedNote(
+  currentLocal: LocalDiaryNote | null,
+  pushedUpdatedAt: string,
+  remote: DiaryNoteRemote,
+): { row: LocalDiaryNote; requeue: boolean } {
+  const cleanRemote = remoteNoteToLocal(remote);
+  if (
+    currentLocal &&
+    currentLocal.dirty &&
+    currentLocal.updatedAt !== pushedUpdatedAt
+  ) {
+    return {
+      row: {
+        ...currentLocal,
+        version: remote.version,
+        baseVersion: remote.version,
+      },
+      requeue: true,
+    };
+  }
+  return { row: cleanRemote, requeue: false };
+}
+
 /** Picks the next sync cursor, keeping the previous cursor if the server returned an empty value. */
 export function resolveNextCursor(
   previousCursor: string | null,

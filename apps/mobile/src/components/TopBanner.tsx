@@ -296,13 +296,16 @@ export function TopBannerProvider({ children }: PropsWithChildren) {
   }, [translateX, translateY]);
 
   const handlePress = useCallback(() => {
-    // Snapshot bannerRef before exit('up') starts clearing state.
+    // Snapshot bannerRef and sequence before action runs so replacing the banner isn't dismissed.
     const current = bannerRef.current;
     if (!current) {
       return;
     }
+    const sequenceBefore = sequenceRef.current;
     current.action?.onPress();
-    exit('up');
+    if (sequenceRef.current === sequenceBefore) {
+      exit('up');
+    }
   }, [exit]);
 
   /* eslint-disable react-hooks/refs -- PanResponder stores these callbacks and

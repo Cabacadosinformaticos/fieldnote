@@ -304,6 +304,7 @@ export default function TeamNoteEditorScreen() {
         setMarks(loadedDraft.marks);
         setServerMedia(existingNote.media);
         setLocalMedia(stagedMedia);
+        draftRef.current = loadedDraft;
         hasPersistedRef.current = true;
         setHasPersisted(true);
         const key = snapshotKey(loadedDraft);
@@ -343,6 +344,7 @@ export default function TeamNoteEditorScreen() {
         setMarks([]);
         setServerMedia([]);
         setLocalMedia(stagedMedia);
+        draftRef.current = initialDraft;
         hasPersistedRef.current = false;
         setHasPersisted(false);
         const key = snapshotKey(initialDraft);
@@ -541,9 +543,13 @@ export default function TeamNoteEditorScreen() {
       setDateError(tt('note.dateTimeInvalid'));
       return;
     }
-    setSavedNotice(false);
-    setTakenAt(parsed);
-    setDateSheetOpen(false);
+      draftRef.current = {
+        ...draftRef.current,
+        takenAt: parsed,
+      };
+      setSavedNotice(false);
+      setTakenAt(parsed);
+      setDateSheetOpen(false);
   };
 
   const handleAddLocation = async () => {
@@ -637,6 +643,13 @@ export default function TeamNoteEditorScreen() {
   const handleRemoveLocation = () => {
     locationNonceRef.current += 1;
     weatherPromiseRef.current = null;
+    draftRef.current = {
+      ...draftRef.current,
+      latitude: null,
+      longitude: null,
+      accuracyM: null,
+      weather: null,
+    };
     setFetchingWeather(false);
     setSavedNotice(false);
     setLatitude(null);
@@ -659,9 +672,8 @@ export default function TeamNoteEditorScreen() {
     setAttachingMedia(true);
     setMediaError(null);
     try {
-      if (!hasPersistedRef.current) {
-        await persistDraft(true);
-      }
+      // Flush any unsaved editor state (e.g. weather/location/body) to SQLite before staging media and syncing.
+      await persistDraft(!hasPersistedRef.current);
       await stageDiaryMedia({
         studyId,
         noteId,
@@ -692,6 +704,7 @@ export default function TeamNoteEditorScreen() {
       return;
     }
     setMediaError(null);
+    await persistDraft(false);
     await removeLocalDiaryMedia(studyId, noteId, localMediaId, session.user.name);
     const nextLocal = await listLocalMediaForNote(noteId);
     setLocalMedia(nextLocal);
@@ -703,6 +716,7 @@ export default function TeamNoteEditorScreen() {
       return;
     }
     setMediaError(null);
+    await persistDraft(false);
     await removeServerDiaryMedia(noteId, mediaId, session.user.name);
     setServerMedia((prev) => prev.filter((item) => item.id !== mediaId));
     void syncStudy(studyId);
@@ -809,8 +823,10 @@ export default function TeamNoteEditorScreen() {
         maxLength={200}
         multiline
         onChangeText={(value) => {
+          const nextTitle = value.replace(/[\r\n]+/g, ' ');
+          draftRef.current = { ...draftRef.current, title: nextTitle };
           setSavedNotice(false);
-          setTitle(value.replace(/[\r\n]+/g, ' '));
+          setTitle(nextTitle);
         }}
         placeholder={tt('note.titlePlaceholder')}
         placeholderTextColor={colors.textMuted}
@@ -843,8 +859,10 @@ export default function TeamNoteEditorScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
+                  const nextTakenAt = new Date().toISOString();
+                  draftRef.current = { ...draftRef.current, takenAt: nextTakenAt };
                   setSavedNotice(false);
-                  setTakenAt(new Date().toISOString());
+                  setTakenAt(nextTakenAt);
                 }}
                 style={styles.inlineChip}
               >
@@ -1007,7 +1025,11 @@ export default function TeamNoteEditorScreen() {
                       accessibilityRole="button"
                       onPress={() => {
                         setSavedNotice(false);
-                        setMarks((prev) => removeMark(prev, index));
+                        setMarks((prev) => {
+                          const next = removeMark(prev, index);
+                          draftRef.current = { ...draftRef.current, marks: next };
+                          return next;
+                        });
                       }}
                       style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
                     >
@@ -1027,6 +1049,7 @@ export default function TeamNoteEditorScreen() {
           maxLength={50000}
           multiline
           onChangeText={(value) => {
+            draftRef.current = { ...draftRef.current, body: value };
             setSavedNotice(false);
             setBody(value);
           }}
@@ -1074,6 +1097,7 @@ export default function TeamNoteEditorScreen() {
         onSelect={(selectedName) => {
           const picked = tabs.find((item) => item.name === selectedName);
           if (picked) {
+            draftRef.current = { ...draftRef.current, tabId: picked.id };
             setSavedNotice(false);
             setTabId(picked.id);
           }
@@ -1202,9 +1226,11 @@ export default function TeamNoteEditorScreen() {
                 onPress={() => {
                   if (editingMarkIndex !== null) {
                     setSavedNotice(false);
-                    setMarks((prev) =>
-                      updateMarkText(prev, editingMarkIndex, editingMarkText),
-                    );
+                    setMarks((prev) => {
+                      const next = updateMarkText(prev, editingMarkIndex, editingMarkText);
+                      draftRef.current = { ...draftRef.current, marks: next };
+                      return next;
+                    });
                   }
                   setEditingMarkIndex(null);
                 }}

@@ -82,8 +82,17 @@ export function SyncStatus() {
       return;
     }
     retrying.current = true;
-    await retryOutbox().catch(() => undefined);
+    const report = await retryOutbox().catch(() => null);
     retrying.current = false;
+    if (report?.offline) {
+      show({
+        icon: 'cloud-offline-outline',
+        iconColor: waitingColors.text,
+        iconBackground: waitingColors.background,
+        title: td('sync.offlineRetry'),
+        key: 'sync.offline',
+      });
+    }
   };
 
   const openStatus = () => {

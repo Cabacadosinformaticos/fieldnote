@@ -21,7 +21,11 @@ import type {
 } from './types';
 
 const MEDIA_DIRECTORY = 'fieldnote-entries';
-const LOCATION_TIMEOUT_MS = 10_000;
+const LOCATION_TIMEOUT_MS = 2_000;
+const OFFLINE_LOCATION_TIMEOUT_MS = 1_200;
+const LAST_KNOWN_LOCATION_TIMEOUT_MS = 500;
+const NETWORK_CHECK_TIMEOUT_MS = 500;
+const WEATHER_TIMEOUT_MS = 2_000;
 
 type Coordinates = {
   latitude: number;
@@ -50,8 +54,19 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-// Requests a balanced GPS fix if the activity collects location, falling back to last known position.
-async function captureLocation(activity: PromptActivity): Promise<Coordinates | null> {
+async function hasNetworkConnection(): Promise<boolean> {
+  const network = await withTimeout(NetInfo.fetch(), NETWORK_CHECK_TIMEOUT_MS);
+  if (!network) {
+    return true;
+  }
+  return Boolean(network.isConnected) && network.isInternetReachable !== false;
+}
+
+// Requests a GPS fix if the activity collects location, time-boxing tightly offline so saving never blocks.
+async function captureLocation(
+  activity: PromptActivity,
+  online: boolean,
+): Promise<Coordinates | null> {
   if (!activity.captureLocation) {
     return null;
   }
@@ -62,13 +77,30 @@ async function captureLocation(activity: PromptActivity): Promise<Coordinates | 
       return null;
     }
 
-    const current = await withTimeout(
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-      LOCATION_TIMEOUT_MS,
-    );
-    const position =
-      current ??
-      (await withTimeout(Location.getLastKnownPositionAsync(), LOCATION_TIMEOUT_MS));
+    let position = null;
+    if (!online) {
+      // Offline A-GPS lookups hang on Android; prefer cached last-known position and cap any hardware attempt.
+      position =
+        (await withTimeout(
+          Location.getLastKnownPositionAsync(),
+          LAST_KNOWN_LOCATION_TIMEOUT_MS,
+        )) ??
+        (await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Low }),
+          OFFLINE_LOCATION_TIMEOUT_MS,
+        ));
+    } else {
+      const current = await withTimeout(
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        LOCATION_TIMEOUT_MS,
+      );
+      position =
+        current ??
+        (await withTimeout(
+          Location.getLastKnownPositionAsync(),
+          LAST_KNOWN_LOCATION_TIMEOUT_MS,
+        ));
+    }
     if (!position) {
       return null;
     }
@@ -340,14 +372,15 @@ export async function saveEntry(input: SaveEntryInput): Promise<string> {
 
   const id = Crypto.randomUUID();
   const recordedAt = new Date().toISOString();
-  const location = await captureLocation(activity);
-  // Weather is purely opportunistic: skip if offline so saving never blocks on a timeout.
+  const online = await hasNetworkConnection();
+  const location = await captureLocation(activity, online);
+  // Weather is purely opportunistic: skip offline and time-box online so saving never blocks on the network.
   let weather: WeatherPayload | null = null;
-  if (location) {
-    const network = await NetInfo.fetch().catch(() => null);
-    if (network?.isConnected && network.isInternetReachable !== false) {
-      weather = await fetchCurrentWeather(location.latitude, location.longitude);
-    }
+  if (location && online) {
+    weather = await withTimeout(
+      fetchCurrentWeather(location.latitude, location.longitude),
+      WEATHER_TIMEOUT_MS,
+    );
   }
   const media =
     sources.length > 0 ? await prepareAllMedia(id, sources) : [];

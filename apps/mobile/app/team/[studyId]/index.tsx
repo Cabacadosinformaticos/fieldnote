@@ -135,20 +135,25 @@ export default function TeamDiaryScreen() {
     };
   }, [studyId]);
 
+  const hasSession = sessionLoaded && Boolean(session);
+
   useFocusEffect(
     useCallback(() => {
       if (studyId) {
         void syncStudy(studyId);
       }
-      if (!consumeNoteSavedToast()) {
+      if (!hasSession || !consumeNoteSavedToast()) {
         return;
       }
       setSavedToastVisible(true);
       const timer = setTimeout(() => {
         setSavedToastVisible(false);
-      }, 2400);
-      return () => clearTimeout(timer);
-    }, [studyId]),
+      }, 2200);
+      return () => {
+        clearTimeout(timer);
+        setSavedToastVisible(false);
+      };
+    }, [hasSession, studyId]),
   );
 
   const myTabs = useMemo(() => {
@@ -333,13 +338,6 @@ export default function TeamDiaryScreen() {
             scope={scope}
           />
         </View>
-
-        {savedToastVisible ? (
-          <View accessibilityLiveRegion="polite" style={styles.savedToast}>
-            <Ionicons name="checkmark-circle" size={18} color={colors.successText} />
-            <Text style={styles.savedToastText}>{tt('note.savedConfirmation')}</Text>
-          </View>
-        ) : null}
 
         {session.study.status === 'closed' ? (
           <Note
@@ -586,6 +584,19 @@ export default function TeamDiaryScreen() {
         session={session}
         visible={deviceSheetOpen}
       />
+
+      {savedToastVisible ? (
+        <View
+          accessibilityLiveRegion="polite"
+          pointerEvents="none"
+          style={[styles.savedToastOverlay, { top: insets.top + spacing.sm }]}
+        >
+          <View style={styles.savedToast}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.successText} />
+            <Text style={styles.savedToastText}>{tt('note.savedConfirmation')}</Text>
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -608,15 +619,29 @@ const styles = StyleSheet.create({
   contentNoFab: {
     paddingBottom: spacing.xxl,
   },
+  savedToastOverlay: {
+    position: 'absolute',
+    left: spacing.xl,
+    right: spacing.xl,
+    alignItems: 'center',
+    zIndex: 20,
+  },
   savedToast: {
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'center',
     gap: spacing.xs,
     borderRadius: radii.pill,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    borderWidth: 1,
+    borderColor: '#CBE7D3',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     backgroundColor: colors.successBackground,
+    shadowColor: '#131A2A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    elevation: 5,
   },
   savedToastText: {
     fontFamily: fonts.bold,

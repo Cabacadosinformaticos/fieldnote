@@ -165,7 +165,9 @@ export default function PoolSettingsScreen() {
     },
     {
       label: ta('poolSettings.languages'),
-      value: languageLabels(member.languages).join(', ') || preferNot,
+      value:
+        languageLabels(member.languages).join(', ') ||
+        ta('poolSettings.languagesEmpty'),
     },
   ];
 

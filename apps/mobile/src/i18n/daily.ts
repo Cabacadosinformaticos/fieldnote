@@ -87,6 +87,7 @@ const daily = {
     'Abra o registo com problema para ver o estado. Se o problema continuar, contacte a equipa do estudo.',
   'sync.retry': 'Tentar enviar agora',
   'sync.retrying': 'A tentar enviar…',
+  'sync.offlineRetry': 'Sem rede. Enviamos assim que voltar.',
   'sync.close': 'Fechar',
 
   'banner.close': 'Fechar',
@@ -114,7 +115,7 @@ const daily = {
     'Evite fotografar ou filmar pessoas que não estão no estudo, documentos e números de porta.',
   'warning.locationOnTitle': 'A localização será incluída porque esta atividade a pede.',
   'warning.locationOnBody':
-    'Porquê? A equipa do estudo quer saber em que parte do jardim está. A localização só é recolhida quando guarda um registo desta atividade.',
+    'Porquê? A equipa do estudo quer saber onde está quando faz este registo. A localização só é recolhida quando guarda um registo desta atividade.',
   'warning.locationOffTitle': 'Esta atividade não pede localização.',
   'warning.locationOffBody': 'O registo não inclui o sítio onde está.',
   'warning.routeOnTitle': 'O seu percurso será registado enquanto este ecrã estiver aberto.',

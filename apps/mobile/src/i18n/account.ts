@@ -28,6 +28,10 @@ const account = {
   'account.google': 'Continuar com Google',
   'account.restoreLink': 'Já tem conta? Entrar',
   'account.create': 'Criar conta',
+  'account.busyCreate': 'A criar…',
+  'account.createConfirmTitle': 'Criar conta com código?',
+  'account.createConfirmBody':
+    'Vai ser gerado um código único para recuperar os seus estudos noutro telemóvel. O código aparece apenas uma vez: se o perder e não adicionar e-mail, não é possível recuperar a conta.',
   'account.loading': 'A carregar…',
   'account.manageTitle': 'A sua conta',
   'account.manageBody': 'A conta está criada neste telemóvel.',
@@ -202,6 +206,7 @@ const account = {
   'poolSettings.situation': 'Situação',
   'poolSettings.transport': 'Como se desloca',
   'poolSettings.languages': 'Línguas',
+  'poolSettings.languagesEmpty': 'Nenhuma selecionada',
   'poolSettings.invitesTitle': 'Convites',
   'poolSettings.noInvites': 'Não há convites por responder.',
   'poolSettings.openInvite': 'Ver convite',
