@@ -1,6 +1,6 @@
 // Shared navigation and brand SVG icons used by the dashboard shell and sidebar.
 
-import type { SVGProps } from 'react'
+import { useId, type SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement>
 
@@ -15,36 +15,15 @@ const stroke = {
   'aria-hidden': true,
 } as const
 
-/** Fieldnote notebook-and-pin brand mark coloured with design-system CSS variables. */
+/** Fieldnote brand mark (notebook with location pin), the same artwork as the app icon. */
 export function LogoMark({ width = 26, height = 30 }: { width?: number; height?: number }) {
+  // Gradient ids must be unique per instance because several marks can share one page.
+  const uid = useId().replace(/:/g, '')
+  const cover = `fn-cover-${uid}`
+  const pin = `fn-pin-${uid}`
   return (
-    <svg width={width} height={height} viewBox="0 0 76 92" aria-hidden="true">
-      <rect x="0" y="0" width="76" height="92" rx="10" fill="var(--fn-color-primary)" />
-      <rect x="0" y="0" width="16" height="92" rx="6" fill="var(--fn-color-primary-strong)" />
-      <line
-        x1="28"
-        y1="26"
-        x2="64"
-        y2="26"
-        stroke="var(--fn-color-white)"
-        strokeWidth="6"
-        strokeLinecap="round"
-        opacity="0.85"
-      />
-      <line
-        x1="28"
-        y1="42"
-        x2="56"
-        y2="42"
-        stroke="var(--fn-color-white)"
-        strokeWidth="6"
-        strokeLinecap="round"
-        opacity="0.85"
-      />
-      <path
-        d="M52 52c-9.4 0-17 7.2-17 16.2C35 80 52 92 52 92s17-12 17-23.8C69 59.2 61.4 52 52 52z"
-        fill="var(--fn-color-warning)"
-      />
+    <svg width={width} height={height} viewBox="-4 -2 88 106" aria-hidden="true">
+      <defs><linearGradient id={cover} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#4472FA"/><stop offset=".55" stopColor="#2F5BEA"/><stop offset="1" stopColor="#2142C2"/></linearGradient><linearGradient id={pin} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#FFC54D"/><stop offset="1" stopColor="#F59E0B"/></linearGradient></defs><rect x="9" y="5" width="70" height="88" rx="10" fill="#C9D6FF"/><rect x="5" y="2.5" width="71" height="89" rx="10" fill="#EEF2FF"/><path d="M58 84v14l5-4 5 4V84z" fill="#E5484D"/><rect x="0" y="0" width="72" height="90" rx="11" fill={`url(#${cover})`}/><path d="M11 1.5h50a9.5 9.5 0 0 1 9.5 9.5v6c-18-6-40-6-59 3z" fill="#fff" opacity=".10"/><path d="M0 11a11 11 0 0 1 11-11h7v90h-7a11 11 0 0 1-11-11z" fill="#1A36A3"/><circle cx="9" cy="18" r="2.2" fill="#4D74F0"/><circle cx="9" cy="45" r="2.2" fill="#4D74F0"/><circle cx="9" cy="72" r="2.2" fill="#4D74F0"/><rect x="59" y="0" width="5.5" height="90" fill="#1A36A3" opacity=".6"/><rect x="27" y="17" width="24" height="5.5" rx="2.75" fill="#fff"/><rect x="27" y="30" width="17" height="5.5" rx="2.75" fill="#fff" opacity=".65"/><ellipse cx="50" cy="99" rx="11" ry="2.6" fill="#0E1B4D" opacity=".18"/><path d="M50 49c-11 0-20 8.4-20 19 0 13.6 20 29 20 29s20-15.4 20-29c0-10.6-9-19-20-19z" fill={`url(#${pin})`} stroke="#fff" strokeWidth="3.6" strokeLinejoin="round"/><circle cx="50" cy="67" r="6.3" fill="#fff"/>
     </svg>
   )
 }
