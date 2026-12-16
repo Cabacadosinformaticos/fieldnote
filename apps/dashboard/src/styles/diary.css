@@ -785,3 +785,24 @@
     gap: var(--fn-space-6);
   }
 }
+
+/* File picker label styled as a button; keyboard focus lands on the hidden input, so show it here. */
+.dy-attach-button {
+  align-self: flex-start;
+  cursor: pointer;
+}
+#diary-note-files:focus-visible + .dy-attach-button {
+  outline: 2px solid var(--focus, #2f5bea);
+  outline-offset: 2px;
+}
+.dy-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

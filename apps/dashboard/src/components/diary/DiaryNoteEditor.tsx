@@ -861,15 +861,19 @@ export default function DiaryNoteEditor({
           <h2 className="h2">{t('editor.media.title')}</h2>
           {writable ? (
             <div className="dy-field">
-              <label htmlFor="diary-note-files">{t('editor.media.choose')}</label>
+              {/* The native file input is visually hidden; its label is styled as a button so the
+                  control matches the rest of the editor while staying keyboard accessible. */}
               <input
                 id="diary-note-files"
-                className="dy-input"
+                className="dy-visually-hidden"
                 type="file"
                 accept="image/*,audio/*,video/*"
                 multiple
                 onChange={onFileChange}
               />
+              <label htmlFor="diary-note-files" className="btn btn-sm dy-attach-button">
+                {t('editor.media.choose')}
+              </label>
               <span className="dy-muted">{t('editor.media.hint')}</span>
             </div>
           ) : null}
