@@ -1,8 +1,11 @@
-// Team diary note editor screen (/team/[studyId]/note/[noteId]): edit text, media, location, weather, and conversation marks.
+// Team diary note editor screen (/team/[studyId]/note/[noteId]): edit text, media, date/time,
+// location and weather, and a saved conversation's recording and marks.
+// Notes written by other team members open read-only.
 
 import { Ionicons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
+import * as ExpoLinking from 'expo-linking';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -23,7 +26,7 @@ import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { SelectSheet } from '@/components/account/SelectSheet';
-import { formatFullRecorded } from '@/components/daily/entryFormat';
+import { DateTimeSheet } from '@/components/team/DateTimeSheet';
 import {
   DiaryAudioPlayer,
   type SeekRequest,
@@ -33,6 +36,7 @@ import { DiaryDrawingModal } from '@/components/team/DiaryDrawingModal';
 import { DiaryPhotoModal } from '@/components/team/DiaryPhotoModal';
 import { DiaryVideoModal } from '@/components/team/DiaryVideoModal';
 import { NoteAttachments } from '@/components/team/NoteAttachments';
+import { splitConversationMedia } from '@/components/team/conversationMedia';
 import {
   DiaryMediaError,
   activeMarkIndex,
@@ -60,6 +64,12 @@ import {
   type LocalDiaryMedia,
   type LocalDiaryTab,
 } from '@/diary';
+import {
+  diaryAccuracyLevel,
+  formatDiaryAccuracyBadge,
+  formatDiaryClock,
+  formatDiaryDateTime,
+} from '@/diary/format';
 import { tt } from '@/i18n/tt';
 import { teamHref } from '@/team/navigation';
 import { getTeamSession, type TeamSession } from '@/team/session';
@@ -67,48 +77,6 @@ import { colors, fonts, radii, spacing } from '@/theme';
 import { fetchCurrentWeather } from '@/weather/openMeteo';
 
 const LOCATION_TIMEOUT_MS = 10_000;
-
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
-function localDateInputOf(iso: string): string {
-  const date = new Date(iso);
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function localTimeInputOf(iso: string): string {
-  const date = new Date(iso);
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function parseLocalDateTime(dateText: string, timeText: string): string | null {
-  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateText.trim());
-  const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeText.trim());
-  if (!dateMatch || !timeMatch) {
-    return null;
-  }
-
-  const year = Number(dateMatch[1]);
-  const month = Number(dateMatch[2]);
-  const day = Number(dateMatch[3]);
-  const hour = Number(timeMatch[1]);
-  const minute = Number(timeMatch[2]);
-
-  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-    return null;
-  }
-
-  const candidate = new Date(year, month - 1, day, hour, minute, 0, 0);
-  if (
-    candidate.getFullYear() !== year ||
-    candidate.getMonth() !== month - 1 ||
-    candidate.getDate() !== day
-  ) {
-    return null;
-  }
-  return candidate.toISOString();
-}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -152,7 +120,12 @@ function snapshotKey(draft: DraftSnapshot): string {
   });
 }
 
-/** Creates or edits a team diary note (text, media, location, weather, conversation marks). */
+type WeatherDisplay = {
+  kind: 'loading' | 'text' | 'muted';
+  text: string;
+};
+
+/** Creates or edits a team diary note (text, media, date/time, location, weather, conversation marks). */
 export default function TeamNoteEditorScreen() {
   const { studyId, noteId, new: isNewParam, tabId: initialTabParam } =
     useLocalSearchParams<{
@@ -183,9 +156,6 @@ export default function TeamNoteEditorScreen() {
 
   const [tabSheetOpen, setTabSheetOpen] = useState(false);
   const [dateSheetOpen, setDateSheetOpen] = useState(false);
-  const [dateInput, setDateInput] = useState('');
-  const [timeInput, setTimeInput] = useState('');
-  const [dateError, setDateError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -196,6 +166,10 @@ export default function TeamNoteEditorScreen() {
   const [fetchingWeather, setFetchingWeather] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [locationNeedsSettings, setLocationNeedsSettings] = useState(false);
+  const [weatherOutcome, setWeatherOutcome] = useState<'offline' | 'error' | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(true);
+  const [removeLocationOpen, setRemoveLocationOpen] = useState(false);
 
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
   const [videoModalOpen, setVideoModalOpen] = useState(false);
@@ -210,6 +184,7 @@ export default function TeamNoteEditorScreen() {
   const [playbackActive, setPlaybackActive] = useState(false);
   const [editingMarkIndex, setEditingMarkIndex] = useState<number | null>(null);
   const [editingMarkText, setEditingMarkText] = useState('');
+  const [deleteMarkIndex, setDeleteMarkIndex] = useState<number | null>(null);
 
   const savedSnapshotRef = useRef<string>('');
   const hasPersistedRef = useRef<boolean>(!isNewInitial);
@@ -304,6 +279,8 @@ export default function TeamNoteEditorScreen() {
         setMarks(loadedDraft.marks);
         setServerMedia(existingNote.media);
         setLocalMedia(stagedMedia);
+        setWeatherOutcome(null);
+        setLocationOpen(true);
         draftRef.current = loadedDraft;
         hasPersistedRef.current = true;
         setHasPersisted(true);
@@ -344,6 +321,8 @@ export default function TeamNoteEditorScreen() {
         setMarks([]);
         setServerMedia([]);
         setLocalMedia(stagedMedia);
+        setWeatherOutcome(null);
+        setLocationOpen(true);
         draftRef.current = initialDraft;
         hasPersistedRef.current = false;
         setHasPersisted(false);
@@ -385,9 +364,27 @@ export default function TeamNoteEditorScreen() {
     });
   }, [noteId, studyId]);
 
+  // Track connectivity so the "Local e tempo" block can explain missing weather while offline.
+  useEffect(() => {
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      setOffline(state.isConnected === false);
+    });
+    void NetInfo.fetch()
+      .then((state) => setOffline(state.isConnected === false))
+      .catch(() => undefined);
+    return unsubscribe;
+  }, []);
+
+  const isOtherAuthor = Boolean(
+    session && authorUserId && authorUserId !== session.user.id,
+  );
+
   const persistDraft = useCallback(
     async (forceSave: boolean): Promise<boolean> => {
       if (deletedRef.current || !studyId || !noteId || !session) {
+        return false;
+      }
+      if (authorUserId && authorUserId !== session.user.id) {
         return false;
       }
 
@@ -404,6 +401,7 @@ export default function TeamNoteEditorScreen() {
         current.title.trim().length === 0 &&
         current.body.trim().length === 0 &&
         current.latitude === null &&
+        current.longitude === null &&
         current.marks.length === 0;
 
       if (!forceSave && isBlankNew) {
@@ -429,12 +427,6 @@ export default function TeamNoteEditorScreen() {
         );
       }
 
-      const nextKey = snapshotKey({ ...current, tabId: resolvedTabId });
-      savedSnapshotRef.current = nextKey;
-      setSavedSnapshot(nextKey);
-      hasPersistedRef.current = true;
-      setHasPersisted(true);
-
       await saveLocalNote({
         id: noteId,
         studyId,
@@ -452,6 +444,13 @@ export default function TeamNoteEditorScreen() {
         weather: current.weather,
         marks: current.marks,
       });
+
+      // Only mark the draft as saved after SQLite accepted it, so a write error never looks saved.
+      const nextKey = snapshotKey({ ...current, tabId: resolvedTabId });
+      savedSnapshotRef.current = nextKey;
+      setSavedSnapshot(nextKey);
+      hasPersistedRef.current = true;
+      setHasPersisted(true);
 
       void syncStudy(studyId);
       return true;
@@ -478,6 +477,7 @@ export default function TeamNoteEditorScreen() {
   const shouldAutosaveOnLeave =
     !loading &&
     Boolean(session) &&
+    !isOtherAuthor &&
     savedSnapshot.length > 0 &&
     currentKey !== savedSnapshot &&
     (hasPersisted || hasContent);
@@ -498,29 +498,53 @@ export default function TeamNoteEditorScreen() {
     ),
   );
 
+  // A brand-new note with no title, text, attachments, location or marks has nothing to store.
+  const isBlankNewDraft = (): boolean =>
+    !hasPersistedRef.current &&
+    draftRef.current.title.trim().length === 0 &&
+    draftRef.current.body.trim().length === 0 &&
+    draftRef.current.latitude === null &&
+    draftRef.current.longitude === null &&
+    draftRef.current.marks.length === 0 &&
+    localMedia.length === 0 &&
+    serverMedia.length === 0;
+
+  const leaveAfterSave = () => {
+    skipPreventRemoveRef.current = true;
+    if (router.canGoBack()) {
+      router.back();
+    } else if (studyId) {
+      router.replace(teamHref(`/team/${encodeURIComponent(studyId)}`));
+    }
+  };
+
   const handleExplicitSave = async () => {
+    if (isOtherAuthor) {
+      return;
+    }
+    if (isBlankNewDraft()) {
+      leaveAfterSave();
+      return;
+    }
     setSaving(true);
     try {
       await persistDraft(true);
-      skipPreventRemoveRef.current = true;
       markNoteSavedToast();
-      if (router.canGoBack()) {
-        router.back();
-      } else if (studyId) {
-        router.replace(teamHref(`/team/${encodeURIComponent(studyId)}`));
-      }
+      leaveAfterSave();
     } finally {
       setSaving(false);
     }
   };
 
   const handleBackPress = async () => {
-    await persistDraft(false);
+    if (!isOtherAuthor) {
+      await persistDraft(false);
+    }
     router.back();
   };
 
   const confirmDelete = async () => {
-    if (!noteId || !studyId) {
+    if (!noteId || !studyId || isOtherAuthor) {
       return;
     }
     deletedRef.current = true;
@@ -530,40 +554,46 @@ export default function TeamNoteEditorScreen() {
     router.back();
   };
 
-  const openDateEditor = () => {
-    setDateInput(localDateInputOf(takenAt));
-    setTimeInput(localTimeInputOf(takenAt));
-    setDateError(null);
-    setDateSheetOpen(true);
-  };
-
-  const applyDateEdit = () => {
-    const parsed = parseLocalDateTime(dateInput, timeInput);
-    if (!parsed) {
-      setDateError(tt('note.dateTimeInvalid'));
+  const applyDateEdit = (nextIso: string) => {
+    if (isOtherAuthor) {
       return;
     }
-      draftRef.current = {
-        ...draftRef.current,
-        takenAt: parsed,
-      };
-      setSavedNotice(false);
-      setTakenAt(parsed);
-      setDateSheetOpen(false);
+    draftRef.current = {
+      ...draftRef.current,
+      takenAt: nextIso,
+    };
+    setSavedNotice(false);
+    setTakenAt(nextIso);
+    setDateSheetOpen(false);
+  };
+
+  const cancelLocate = () => {
+    // Bumping the nonce makes the in-flight location/weather callbacks ignore their result.
+    locationNonceRef.current += 1;
+    setLocating(false);
+    setFetchingWeather(false);
+    setLocationError(null);
+    setLocationNeedsSettings(false);
   };
 
   const handleAddLocation = async () => {
-    if (locating) {
+    if (locating || isOtherAuthor) {
       return;
     }
+    const attempt = ++locationNonceRef.current;
     setLocating(true);
+    setFetchingWeather(false);
     setLocationError(null);
     setLocationNeedsSettings(false);
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
+      if (locationNonceRef.current !== attempt) {
+        return;
+      }
       if (!permission.granted) {
         setLocationError(tt('note.locationPermissionDenied'));
-        setLocationNeedsSettings(!permission.canAskAgain);
+        setLocationNeedsSettings(true);
+        setLocationOpen(true);
         return;
       }
 
@@ -571,17 +601,25 @@ export default function TeamNoteEditorScreen() {
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
         LOCATION_TIMEOUT_MS,
       );
+      if (locationNonceRef.current !== attempt) {
+        return;
+      }
       const position =
         current ??
         (await withTimeout(Location.getLastKnownPositionAsync(), LOCATION_TIMEOUT_MS));
+      if (locationNonceRef.current !== attempt) {
+        return;
+      }
       if (!position) {
         setLocationError(tt('note.locationError'));
+        setLocationOpen(true);
         return;
       }
 
       const { latitude: lat, longitude: lon, accuracy } = position.coords;
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
         setLocationError(tt('note.locationError'));
+        setLocationOpen(true);
         return;
       }
 
@@ -593,12 +631,14 @@ export default function TeamNoteEditorScreen() {
           ? Math.round(accuracy)
           : null;
 
-      const nonce = ++locationNonceRef.current;
       setSavedNotice(false);
       setLatitude(lat);
       setLongitude(lon);
       setAccuracyM(safeAccuracy);
       setWeather(null);
+      setWeatherOutcome(null);
+      setLocationError(null);
+      setLocationOpen(true);
       draftRef.current = {
         ...draftRef.current,
         latitude: lat,
@@ -608,39 +648,65 @@ export default function TeamNoteEditorScreen() {
       };
 
       const net = await NetInfo.fetch().catch(() => null);
-      if (net === null || net.isConnected !== false) {
-        setFetchingWeather(true);
-        const task = fetchCurrentWeather(lat, lon)
-          .then((fetchedWeather) => {
-            if (locationNonceRef.current !== nonce) {
-              return null;
-            }
+      if (locationNonceRef.current !== attempt) {
+        return;
+      }
+      if (net !== null && net.isConnected === false) {
+        setWeatherOutcome('offline');
+        return;
+      }
+
+      // Weather is optional enrichment: never block on it, just show "A obter tempo…" until done.
+      setFetchingWeather(true);
+      const task = fetchCurrentWeather(lat, lon)
+        .then((fetchedWeather) => {
+          if (locationNonceRef.current !== attempt) {
+            return null;
+          }
+          if (fetchedWeather) {
             draftRef.current = {
               ...draftRef.current,
               weather: fetchedWeather,
             };
             setWeather(fetchedWeather);
-            return fetchedWeather;
-          })
-          .finally(() => {
-            if (weatherPromiseRef.current === task) {
-              weatherPromiseRef.current = null;
-            }
-            if (locationNonceRef.current === nonce) {
-              setFetchingWeather(false);
-            }
-          });
-        weatherPromiseRef.current = task;
-        await task;
-      }
+            setWeatherOutcome(null);
+          } else {
+            setWeatherOutcome('error');
+          }
+          return fetchedWeather;
+        })
+        .catch(() => {
+          if (locationNonceRef.current === attempt) {
+            setWeatherOutcome('error');
+          }
+          return null;
+        })
+        .finally(() => {
+          if (weatherPromiseRef.current === task) {
+            weatherPromiseRef.current = null;
+          }
+          if (locationNonceRef.current === attempt) {
+            setFetchingWeather(false);
+          }
+        });
+      weatherPromiseRef.current = task;
     } catch {
-      setLocationError(tt('note.locationError'));
+      if (locationNonceRef.current === attempt) {
+        setLocationError(tt('note.locationError'));
+        setLocationOpen(true);
+      }
     } finally {
-      setLocating(false);
+      if (locationNonceRef.current === attempt) {
+        setLocating(false);
+      }
     }
   };
 
-  const handleRemoveLocation = () => {
+  const confirmRemoveLocation = () => {
+    setRemoveLocationOpen(false);
+    if (isOtherAuthor) {
+      return;
+    }
     locationNonceRef.current += 1;
     weatherPromiseRef.current = null;
     draftRef.current = {
@@ -656,8 +722,30 @@ export default function TeamNoteEditorScreen() {
     setLongitude(null);
     setAccuracyM(null);
     setWeather(null);
+    setWeatherOutcome(null);
     setLocationError(null);
     setLocationNeedsSettings(false);
+    setLocationOpen(true);
+  };
+
+  const openLocationInMap = () => {
+    if (latitude === null || longitude === null) {
+      return;
+    }
+    void ExpoLinking.openURL(`geo:${latitude},${longitude}?q=${latitude},${longitude}`).catch(
+      () => undefined,
+    );
+  };
+
+  const handleLocationRowPress = () => {
+    if (isOtherAuthor) {
+      return;
+    }
+    if (latitude !== null && longitude !== null) {
+      setLocationOpen((prev) => !prev);
+      return;
+    }
+    void handleAddLocation();
   };
 
   const handleStageMedia = async (
@@ -666,7 +754,7 @@ export default function TeamNoteEditorScreen() {
     isTempFile: boolean,
     kind?: DiaryAttachmentKind,
   ) => {
-    if (!studyId || !noteId || !session) {
+    if (!studyId || !noteId || !session || isOtherAuthor) {
       return;
     }
     setAttachingMedia(true);
@@ -700,7 +788,7 @@ export default function TeamNoteEditorScreen() {
   };
 
   const handleRemoveLocalMedia = async (localMediaId: string) => {
-    if (!studyId || !noteId || !session) {
+    if (!studyId || !noteId || !session || isOtherAuthor) {
       return;
     }
     setMediaError(null);
@@ -712,7 +800,7 @@ export default function TeamNoteEditorScreen() {
   };
 
   const handleRemoveServerMedia = async (mediaId: string) => {
-    if (!studyId || !noteId || !session) {
+    if (!studyId || !noteId || !session || isOtherAuthor) {
       return;
     }
     setMediaError(null);
@@ -743,19 +831,93 @@ export default function TeamNoteEditorScreen() {
     return tabs.find((tab) => tab.id === tabId)?.name ?? tt('diary.defaultTab');
   }, [tabId, tabs]);
 
-  const conversationAudioUri = useMemo(() => {
-    const localAudio = localMedia.find((item) => item.mimeType.startsWith('audio/'));
-    if (localAudio) {
-      return localAudio.localUri;
+  const hasConversationSection = noteKind === 'conversation' || marks.length > 0;
+  const conversationMedia = useMemo(() => {
+    if (!hasConversationSection) {
+      return {
+        recordingServerId: null,
+        recordingLocalId: null,
+        recordingUri: null,
+        genericServerMedia: serverMedia,
+        genericLocalMedia: localMedia,
+      };
     }
-    const remoteAudio = serverMedia.find((item) => item.mime_type.startsWith('audio/'));
-    return remoteAudio?.url ?? null;
-  }, [localMedia, serverMedia]);
+    return splitConversationMedia(marks, serverMedia, localMedia);
+  }, [hasConversationSection, localMedia, marks, serverMedia]);
 
-  const weatherLine = useMemo(() => formatDiaryWeather(weather), [weather]);
-  const isOtherAuthor = Boolean(
-    session && authorUserId && authorUserId !== session.user.id,
-  );
+  const weatherSummaryLine = useMemo(() => {
+    const text = formatDiaryWeather(weather);
+    if (!text) {
+      return null;
+    }
+    const fetchedAt =
+      weather && typeof weather.fetched_at === 'string' ? weather.fetched_at : null;
+    const clock = formatDiaryClock(fetchedAt);
+    return clock ? `${text} · ${tt('note.weatherObtainedAt', { time: clock })}` : text;
+  }, [weather]);
+
+  const hasLocation = latitude !== null && longitude !== null;
+  const locationState: 'empty' | 'locating' | 'located' | 'denied' | 'error' = locating
+    ? 'locating'
+    : hasLocation
+      ? 'located'
+      : locationError
+        ? locationNeedsSettings
+          ? 'denied'
+          : 'error'
+        : 'empty';
+
+  let locationRowValue: string;
+  if (isOtherAuthor && locationState === 'empty') {
+    locationRowValue = tt('note.locationNone');
+  } else if (locationState === 'locating') {
+    locationRowValue = tt('note.locationLocating');
+  } else if (locationState === 'located') {
+    locationRowValue = tt('note.locationAdded');
+  } else if (locationState === 'denied') {
+    locationRowValue = tt('note.locationDeniedValue');
+  } else if (locationState === 'error') {
+    locationRowValue = tt('note.locationErrorValue');
+  } else {
+    locationRowValue = tt('note.locationAdd');
+  }
+
+  let weatherDisplay: WeatherDisplay | null = null;
+  if (fetchingWeather) {
+    weatherDisplay = { kind: 'loading', text: tt('note.weatherLoading') };
+  } else if (weatherSummaryLine) {
+    weatherDisplay = { kind: 'text', text: weatherSummaryLine };
+  } else if (isOtherAuthor) {
+    weatherDisplay = null;
+  } else if (offline || weatherOutcome === 'offline') {
+    weatherDisplay = { kind: 'muted', text: tt('note.weatherOffline') };
+  } else if (weatherOutcome === 'error') {
+    weatherDisplay = { kind: 'muted', text: tt('note.weatherError') };
+  } else {
+    weatherDisplay = { kind: 'muted', text: tt('note.weatherNotRecorded') };
+  }
+
+  const accuracyLabel = formatDiaryAccuracyBadge(accuracyM);
+  const accuracyLevel = diaryAccuracyLevel(accuracyM);
+  const showLocationDetails = !isOtherAuthor
+    ? locationState === 'locating' ||
+      (locationState === 'located' && locationOpen) ||
+      locationState === 'denied' ||
+      locationState === 'error'
+    : hasLocation;
+
+  const screenTitle = isOtherAuthor
+    ? tt('note.viewTitle')
+    : noteKind === 'conversation'
+      ? tt('conversation.title')
+      : !hasPersisted && isNewInitial
+        ? tt('note.newTitle')
+        : tt('note.editTitle');
+
+  const marksCountLabel =
+    marks.length === 1
+      ? tt('diary.markCountOne')
+      : tt('diary.markCount', { count: marks.length });
 
   if (loading || !session) {
     return (
@@ -776,8 +938,11 @@ export default function TeamNoteEditorScreen() {
             void handleBackPress();
           }}
         />
+        <Text numberOfLines={1} style={styles.headerTitle}>
+          {screenTitle}
+        </Text>
         <View style={styles.headerActions}>
-          {hasPersisted || !isNewInitial ? (
+          {!isOtherAuthor && (hasPersisted || !isNewInitial) ? (
             <Pressable
               accessibilityLabel={tt('note.delete')}
               accessibilityRole="button"
@@ -788,28 +953,30 @@ export default function TeamNoteEditorScreen() {
             </Pressable>
           ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            disabled={saving}
-            onPress={() => {
-              void handleExplicitSave();
-            }}
-            style={({ pressed }) => [
-              styles.savePill,
-              savedNotice && styles.savePillDone,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={[styles.saveLabel, savedNotice && styles.saveLabelDone]}>
-              {saving ? tt('note.saving') : savedNotice ? tt('note.saved') : tt('note.save')}
-            </Text>
-          </Pressable>
+          {!isOtherAuthor ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={() => {
+                void handleExplicitSave();
+              }}
+              style={({ pressed }) => [
+                styles.savePill,
+                savedNotice && styles.savePillDone,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.saveLabel, savedNotice && styles.saveLabelDone]}>
+                {saving ? tt('note.saving') : savedNotice ? tt('note.saved') : tt('note.save')}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
       {isOtherAuthor ? (
         <View style={styles.authorBanner}>
-          <Ionicons name="person-outline" size={16} color={colors.primaryDark} />
+          <Ionicons name="lock-closed-outline" size={15} color={colors.primaryDark} />
           <Text style={styles.authorBannerText}>
             {tt('diary.authorNote', {
               name: authorName ?? tt('diary.otherAuthorFallback'),
@@ -820,9 +987,13 @@ export default function TeamNoteEditorScreen() {
 
       <TextInput
         accessibilityLabel={tt('note.titleLabel')}
+        editable={!isOtherAuthor}
         maxLength={200}
         multiline
         onChangeText={(value) => {
+          if (isOtherAuthor) {
+            return;
+          }
           const nextTitle = value.replace(/[\r\n]+/g, ' ');
           draftRef.current = { ...draftRef.current, title: nextTitle };
           setSavedNotice(false);
@@ -838,132 +1009,286 @@ export default function TeamNoteEditorScreen() {
 
       <View style={styles.metaCard}>
         <Pressable
-          accessibilityRole="button"
-          disabled={tabs.length === 0}
+          accessibilityRole={isOtherAuthor ? undefined : 'button'}
+          disabled={isOtherAuthor || tabs.length === 0}
           onPress={() => setTabSheetOpen(true)}
-          style={({ pressed }) => [styles.metaRow, styles.metaDivider, pressed && styles.pressed]}
+          style={({ pressed }) => [
+            styles.metaRow,
+            styles.metaDivider,
+            pressed && !isOtherAuthor && styles.pressed,
+          ]}
         >
-          <Ionicons name="folder-outline" size={18} color={colors.textMuted} />
-          <Text style={styles.metaLabel}>{tt('note.tabLabel')}</Text>
-          <Text numberOfLines={1} style={styles.metaValue}>
-            {currentTabName}
-          </Text>
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          <View style={styles.metaIconWrap}>
+            <Ionicons name="folder-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={styles.metaText}>
+            <Text style={styles.metaLabel}>{tt('note.tabLabel')}</Text>
+            <Text style={styles.metaValue}>{currentTabName}</Text>
+          </View>
+          {!isOtherAuthor ? (
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          ) : null}
         </Pressable>
 
-        <View style={[styles.dateTimeBlock, styles.metaDivider]}>
-          <View style={styles.dateTimeTopRow}>
-            <Ionicons name="time-outline" size={18} color={colors.textMuted} />
+        <Pressable
+          accessibilityRole={isOtherAuthor ? undefined : 'button'}
+          disabled={isOtherAuthor}
+          onPress={() => setDateSheetOpen(true)}
+          style={({ pressed }) => [
+            styles.metaRow,
+            styles.metaDivider,
+            pressed && !isOtherAuthor && styles.pressed,
+          ]}
+        >
+          <View style={styles.metaIconWrap}>
+            <Ionicons name="time-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={styles.metaText}>
             <Text style={styles.metaLabel}>{tt('note.dateTimeLabel')}</Text>
-            <View style={styles.dateTimeActions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  const nextTakenAt = new Date().toISOString();
-                  draftRef.current = { ...draftRef.current, takenAt: nextTakenAt };
-                  setSavedNotice(false);
-                  setTakenAt(nextTakenAt);
-                }}
-                style={styles.inlineChip}
+            <Text style={styles.metaValue}>{formatDiaryDateTime(takenAt)}</Text>
+          </View>
+          {!isOtherAuthor ? (
+            <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+          ) : null}
+        </Pressable>
+
+        <Pressable
+          accessibilityRole={isOtherAuthor ? undefined : 'button'}
+          disabled={isOtherAuthor || locationState === 'locating'}
+          onPress={handleLocationRowPress}
+          style={({ pressed }) => [
+            styles.metaRow,
+            pressed && !isOtherAuthor && locationState !== 'locating' && styles.pressed,
+          ]}
+        >
+          <View style={styles.metaIconWrap}>
+            <Ionicons name="location-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={styles.metaText}>
+            <Text style={styles.metaLabel}>{tt('note.locationAndWeather')}</Text>
+            <View style={styles.metaValueRow}>
+              {locationState === 'locating' ? (
+                <ActivityIndicator color={colors.primary} size="small" />
+              ) : null}
+              <Text
+                style={[
+                  styles.metaValue,
+                  !isOtherAuthor && locationState === 'empty' && styles.metaValueAction,
+                ]}
               >
-                <Text style={styles.inlineChipLabel}>{tt('note.dateTimeNow')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={openDateEditor}
-                style={styles.inlineChip}
-              >
-                <Text style={styles.inlineChipLabel}>{tt('note.dateTimeEdit')}</Text>
-              </Pressable>
+                {locationRowValue}
+              </Text>
             </View>
           </View>
-          <Text style={styles.dateTimeValue}>{formatFullRecorded(takenAt)}</Text>
-        </View>
+          {!isOtherAuthor ? (
+            <Ionicons
+              name={
+                locationState === 'located'
+                  ? locationOpen
+                    ? 'chevron-up'
+                    : 'chevron-down'
+                  : 'chevron-forward'
+              }
+              size={18}
+              color={colors.textMuted}
+            />
+          ) : null}
+        </Pressable>
 
-        <View style={styles.locationBlock}>
-          <View style={styles.metaRow}>
-            <Ionicons name="location-outline" size={18} color={colors.textMuted} />
-            <Text style={styles.metaLabel}>{tt('note.locationLabel')}</Text>
-
-            {latitude !== null && longitude !== null ? (
-              <Text
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                numberOfLines={1}
-                style={styles.locationCoords}
-              >
-                {formatDiaryCoordinates(latitude, longitude, accuracyM)}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.locationActionRow}>
-            {latitude !== null && longitude !== null ? (
+        {showLocationDetails ? (
+          <View style={styles.locationDetail}>
+            {locationState === 'locating' ? (
               <>
-                <View style={styles.locationSubWrap}>
-                  {fetchingWeather ? (
-                    <Text style={styles.locationSub}>{tt('note.weatherLoading')}</Text>
-                  ) : weatherLine ? (
-                    <Text numberOfLines={1} style={styles.weatherLine}>
-                      {weatherLine}
-                    </Text>
+                <View style={styles.locationStatusRow}>
+                  <ActivityIndicator color={colors.primary} size="small" />
+                  <Text style={styles.locationStatusText}>
+                    {tt('note.locationLocating')}
+                  </Text>
+                </View>
+                {!isOtherAuthor ? (
+                  <View style={styles.locationActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={cancelLocate}
+                      style={({ pressed }) => [styles.actionChip, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.actionChipLabel}>
+                        {tt('note.locationCancel')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+
+            {locationState === 'located' && latitude !== null && longitude !== null ? (
+              <>
+                <Text style={styles.locationCoords}>
+                  {formatDiaryCoordinates(latitude, longitude, null)}
+                </Text>
+                <View style={styles.locationFactsRow}>
+                  {accuracyLabel ? (
+                    <View
+                      style={[
+                        styles.accuracyBadge,
+                        accuracyLevel === 'good'
+                          ? styles.accuracyBadgeGood
+                          : accuracyLevel === 'fair'
+                            ? styles.accuracyBadgeFair
+                            : styles.accuracyBadgePoor,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.accuracyBadgeText,
+                          accuracyLevel === 'good'
+                            ? styles.accuracyTextGood
+                            : accuracyLevel === 'fair'
+                              ? styles.accuracyTextFair
+                              : styles.accuracyTextPoor,
+                        ]}
+                      >
+                        {accuracyLabel}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {weatherDisplay ? (
+                    <View style={styles.weatherRow}>
+                      {weatherDisplay.kind === 'loading' ? (
+                        <ActivityIndicator color={colors.textMuted} size="small" />
+                      ) : (
+                        <Ionicons
+                          name="partly-sunny-outline"
+                          size={15}
+                          color={
+                            weatherDisplay.kind === 'text'
+                              ? colors.primaryDark
+                              : colors.textMuted
+                          }
+                        />
+                      )}
+                      <Text
+                        style={[
+                          styles.weatherText,
+                          weatherDisplay.kind === 'muted' && styles.weatherTextMuted,
+                        ]}
+                      >
+                        {weatherDisplay.text}
+                      </Text>
+                    </View>
                   ) : null}
                 </View>
-                <Pressable
-                  accessibilityLabel={tt('note.locationRemove')}
-                  accessibilityRole="button"
-                  onPress={handleRemoveLocation}
-                  style={styles.removeChip}
-                >
-                  <Text style={styles.removeChipLabel}>{tt('note.locationRemove')}</Text>
-                </Pressable>
+                {locationError ? (
+                  <Text style={styles.locationError}>{locationError}</Text>
+                ) : null}
+                {!isOtherAuthor ? (
+                  <View style={styles.locationActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void handleAddLocation();
+                      }}
+                      style={({ pressed }) => [
+                        styles.actionChip,
+                        styles.actionChipPrimary,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons name="refresh-outline" size={15} color={colors.primaryDark} />
+                      <Text style={styles.actionChipLabel}>
+                        {tt('note.locationRefresh')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={openLocationInMap}
+                      style={({ pressed }) => [
+                        styles.actionChip,
+                        styles.actionChipPrimary,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons name="map-outline" size={15} color={colors.primaryDark} />
+                      <Text style={styles.actionChipLabel}>
+                        {tt('note.locationOpenMap')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setRemoveLocationOpen(true)}
+                      style={({ pressed }) => [
+                        styles.actionChip,
+                        styles.actionChipDanger,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Ionicons name="trash-outline" size={15} color="#9B1C1C" />
+                      <Text style={styles.actionChipLabelDanger}>
+                        {tt('note.locationRemove')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
               </>
-            ) : (
-              <View style={styles.locationAddWrap}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={locating}
-                  onPress={() => {
-                    void handleAddLocation();
-                  }}
-                  style={styles.inlineChip}
-                >
-                  {locating ? (
-                    <ActivityIndicator color={colors.primaryDark} size="small" />
-                  ) : (
-                    <Text style={styles.inlineChipLabel}>{tt('note.locationAdd')}</Text>
-                  )}
-                </Pressable>
-              </View>
-            )}
-          </View>
+            ) : null}
 
-          {locationError ? (
-            <View style={styles.locationErrorRow}>
-              <Text style={styles.locationError}>{locationError}</Text>
-              {locationNeedsSettings ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    void Linking.openSettings().catch(() => undefined);
-                  }}
-                >
-                  <Text style={styles.settingsLink}>{tt('note.locationOpenSettings')}</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
+            {locationState === 'denied' || locationState === 'error' ? (
+              <View style={styles.locationIssue}>
+                <Text style={styles.locationError}>{locationError}</Text>
+                {locationState === 'denied' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void Linking.openSettings().catch(() => undefined);
+                    }}
+                    style={({ pressed }) => [
+                      styles.actionChip,
+                      styles.actionChipPrimary,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons name="settings-outline" size={15} color={colors.primaryDark} />
+                    <Text style={styles.actionChipLabel}>
+                      {tt('note.locationOpenSettings')}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void handleAddLocation();
+                    }}
+                    style={({ pressed }) => [
+                      styles.actionChip,
+                      styles.actionChipPrimary,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons name="refresh-outline" size={15} color={colors.primaryDark} />
+                    <Text style={styles.actionChipLabel}>
+                      {tt('note.locationRetry')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
-      {noteKind === 'conversation' || marks.length > 0 ? (
+      {hasConversationSection ? (
         <Card style={styles.conversationCard}>
-          <Text style={styles.sectionHeading}>{tt('conversation.audioPlayerTitle')}</Text>
-          {conversationAudioUri ? (
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionHeading}>
+              {tt('conversation.audioPlayerTitle')}
+            </Text>
+          </View>
+          {conversationMedia.recordingUri ? (
             <DiaryAudioPlayer
+              marks={marks}
               onProgress={handlePlaybackProgress}
               seekRequest={seekRequest}
-              sourceUri={conversationAudioUri}
+              sourceUri={conversationMedia.recordingUri}
             />
           ) : (
             <Text style={styles.mutedHint}>{tt('conversation.noAudioAvailable')}</Text>
@@ -971,6 +1296,10 @@ export default function TeamNoteEditorScreen() {
 
           {marks.length > 0 ? (
             <View style={styles.marksBlock}>
+              <View style={styles.marksHeaderRow}>
+                <Text style={styles.marksHeading}>{tt('conversation.marksTitle')}</Text>
+                <Text style={styles.marksCountLabel}>{marksCountLabel}</Text>
+              </View>
               <Text style={styles.marksHint}>{tt('conversation.tapMarkHint')}</Text>
               {marks.map((mark, index) => {
                 const isPlayingMark = index === playingMarkIndex;
@@ -981,7 +1310,7 @@ export default function TeamNoteEditorScreen() {
                   >
                     <Pressable
                       accessibilityRole="button"
-                      disabled={!conversationAudioUri}
+                      disabled={!conversationMedia.recordingUri}
                       onPress={() => handleSeekMark(mark.offset_ms)}
                       style={({ pressed }) => [styles.markSeekArea, pressed && styles.pressed]}
                     >
@@ -1009,32 +1338,29 @@ export default function TeamNoteEditorScreen() {
                         {mark.text}
                       </Text>
                     </Pressable>
-                    <Pressable
-                      accessibilityLabel={tt('conversation.editMarkLabel')}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setEditingMarkIndex(index);
-                        setEditingMarkText(mark.text);
-                      }}
-                      style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                    >
-                      <Ionicons name="pencil-outline" size={16} color={colors.textMuted} />
-                    </Pressable>
-                    <Pressable
-                      accessibilityLabel={tt('conversation.deleteMarkLabel')}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setSavedNotice(false);
-                        setMarks((prev) => {
-                          const next = removeMark(prev, index);
-                          draftRef.current = { ...draftRef.current, marks: next };
-                          return next;
-                        });
-                      }}
-                      style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                    >
-                      <Ionicons name="trash-outline" size={16} color="#9B1C1C" />
-                    </Pressable>
+                    {!isOtherAuthor ? (
+                      <>
+                        <Pressable
+                          accessibilityLabel={tt('conversation.editMarkLabel')}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setEditingMarkIndex(index);
+                            setEditingMarkText(mark.text);
+                          }}
+                          style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
+                        >
+                          <Ionicons name="pencil-outline" size={16} color={colors.textMuted} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityLabel={tt('conversation.deleteMarkLabel')}
+                          accessibilityRole="button"
+                          onPress={() => setDeleteMarkIndex(index)}
+                          style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
+                        >
+                          <Ionicons name="trash-outline" size={16} color="#9B1C1C" />
+                        </Pressable>
+                      </>
+                    ) : null}
                   </View>
                 );
               })}
@@ -1046,9 +1372,13 @@ export default function TeamNoteEditorScreen() {
       <View style={styles.bodyCard}>
         <TextInput
           accessibilityLabel={tt('note.bodyLabel')}
+          editable={!isOtherAuthor}
           maxLength={50000}
           multiline
           onChangeText={(value) => {
+            if (isOtherAuthor) {
+              return;
+            }
             draftRef.current = { ...draftRef.current, body: value };
             setSavedNotice(false);
             setBody(value);
@@ -1063,10 +1393,10 @@ export default function TeamNoteEditorScreen() {
 
       <NoteAttachments
         attaching={attachingMedia}
-        editable
+        editable={!isOtherAuthor}
         error={mediaError}
-        localMedia={localMedia}
-        media={serverMedia}
+        localMedia={conversationMedia.genericLocalMedia}
+        media={conversationMedia.genericServerMedia}
         onAttachAudio={() => {
           setMediaError(null);
           setAudioModalOpen(true);
@@ -1095,11 +1425,13 @@ export default function TeamNoteEditorScreen() {
         hint={tt('note.tabSheetHint')}
         onClose={() => setTabSheetOpen(false)}
         onSelect={(selectedName) => {
-          const picked = tabs.find((item) => item.name === selectedName);
-          if (picked) {
-            draftRef.current = { ...draftRef.current, tabId: picked.id };
-            setSavedNotice(false);
-            setTabId(picked.id);
+          if (!isOtherAuthor) {
+            const picked = tabs.find((item) => item.name === selectedName);
+            if (picked) {
+              draftRef.current = { ...draftRef.current, tabId: picked.id };
+              setSavedNotice(false);
+              setTabId(picked.id);
+            }
           }
           setTabSheetOpen(false);
         }}
@@ -1122,72 +1454,44 @@ export default function TeamNoteEditorScreen() {
         visible={deleteOpen}
       />
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setDateSheetOpen(false)}
-        statusBarTranslucent
-        transparent
+      <ConfirmSheet
+        body={tt('note.locationRemoveConfirmBody')}
+        cancelLabel={tt('note.cancel')}
+        confirmLabel={tt('note.locationRemoveConfirm')}
+        onCancel={() => setRemoveLocationOpen(false)}
+        onConfirm={confirmRemoveLocation}
+        title={tt('note.locationRemoveTitle')}
+        tone="danger"
+        visible={removeLocationOpen}
+      />
+
+      <ConfirmSheet
+        body={tt('conversation.deleteMarkConfirmBody')}
+        cancelLabel={tt('note.cancel')}
+        confirmLabel={tt('conversation.deleteMarkConfirm')}
+        onCancel={() => setDeleteMarkIndex(null)}
+        onConfirm={() => {
+          if (deleteMarkIndex !== null) {
+            setSavedNotice(false);
+            setMarks((prev) => {
+              const next = removeMark(prev, deleteMarkIndex);
+              draftRef.current = { ...draftRef.current, marks: next };
+              return next;
+            });
+          }
+          setDeleteMarkIndex(null);
+        }}
+        title={tt('conversation.deleteMarkConfirmTitle')}
+        tone="danger"
+        visible={deleteMarkIndex !== null}
+      />
+
+      <DateTimeSheet
+        onClose={() => setDateSheetOpen(false)}
+        onConfirm={applyDateEdit}
+        valueIso={takenAt}
         visible={dateSheetOpen}
-      >
-        <View style={styles.modalOverlay}>
-          <Pressable
-            accessibilityLabel={tt('note.cancel')}
-            accessibilityRole="button"
-            onPress={() => setDateSheetOpen(false)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View accessibilityViewIsModal style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{tt('note.dateTimeSheetTitle')}</Text>
-
-            <View style={styles.modalField}>
-              <Text style={styles.modalFieldLabel}>{tt('note.dateLabel')}</Text>
-              <TextInput
-                accessibilityLabel={tt('note.dateLabel')}
-                keyboardType="numbers-and-punctuation"
-                maxLength={10}
-                onChangeText={setDateInput}
-                placeholder="2026-12-14"
-                placeholderTextColor={colors.textMuted}
-                style={styles.modalInput}
-                value={dateInput}
-              />
-            </View>
-
-            <View style={styles.modalField}>
-              <Text style={styles.modalFieldLabel}>{tt('note.timeLabel')}</Text>
-              <TextInput
-                accessibilityLabel={tt('note.timeLabel')}
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-                onChangeText={setTimeInput}
-                placeholder="14:30"
-                placeholderTextColor={colors.textMuted}
-                style={styles.modalInput}
-                value={timeInput}
-              />
-            </View>
-
-            {dateError ? <Text style={styles.modalError}>{dateError}</Text> : null}
-
-            <View style={styles.modalActions}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setDateSheetOpen(false)}
-                style={styles.modalCancel}
-              >
-                <Text style={styles.modalCancelLabel}>{tt('note.cancel')}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={applyDateEdit}
-                style={styles.modalApply}
-              >
-                <Text style={styles.modalApplyLabel}>{tt('note.confirm')}</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      />
 
       <Modal
         animationType="fade"
@@ -1224,7 +1528,7 @@ export default function TeamNoteEditorScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  if (editingMarkIndex !== null) {
+                  if (editingMarkIndex !== null && !isOtherAuthor) {
                     setSavedNotice(false);
                     setMarks((prev) => {
                       const next = updateMarkText(prev, editingMarkIndex, editingMarkText);
@@ -1287,11 +1591,17 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   header: {
-    height: 48,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: spacing.md,
+  },
+  headerTitle: {
+    flex: 1,
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.text,
   },
   headerActions: {
     flexDirection: 'row',
@@ -1330,17 +1640,19 @@ const styles = StyleSheet.create({
   authorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.xs,
-    alignSelf: 'flex-start',
-    borderRadius: radii.pill,
+    gap: spacing.sm,
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: '#C9D7FF',
     paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    paddingVertical: spacing.sm,
     backgroundColor: colors.primarySoft,
   },
   authorBannerText: {
+    flex: 1,
     fontFamily: fonts.bold,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 19,
     color: colors.primaryDark,
   },
   titleInput: {
@@ -1352,152 +1664,192 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   metaCard: {
-    borderRadius: radii.xl,
+    borderRadius: radii.card,
     borderWidth: 1,
     borderColor: colors.divider,
     backgroundColor: colors.surface,
     overflow: 'hidden',
   },
   metaRow: {
-    minHeight: 50,
+    minHeight: 68,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
   metaDivider: {
     borderBottomWidth: 1,
     borderBottomColor: colors.divider,
   },
+  metaIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
+  },
+  metaText: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
   metaLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.textMuted,
+  },
+  metaValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  metaValue: {
+    flexShrink: 1,
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.text,
+  },
+  metaValueAction: {
+    color: colors.primaryDark,
+  },
+  locationDetail: {
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
+  },
+  locationCoords: {
+    fontFamily: fonts.mono,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.text,
+  },
+  locationFactsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  accuracyBadge: {
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  accuracyBadgeGood: {
+    borderColor: '#CBE7D3',
+    backgroundColor: colors.successBackground,
+  },
+  accuracyBadgeFair: {
+    borderColor: '#F2D9A6',
+    backgroundColor: '#FFF3DC',
+  },
+  accuracyBadgePoor: {
+    borderColor: '#EDB4B4',
+    backgroundColor: '#FDECEC',
+  },
+  accuracyBadgeText: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  accuracyTextGood: {
+    color: colors.successText,
+  },
+  accuracyTextFair: {
+    color: '#8A5300',
+  },
+  accuracyTextPoor: {
+    color: '#9B1C1C',
+  },
+  weatherRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: 5,
+  },
+  weatherText: {
+    flexShrink: 1,
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.primaryDark,
+  },
+  weatherTextMuted: {
+    fontFamily: fonts.regular,
+    color: colors.textMuted,
+  },
+  locationStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  locationStatusText: {
+    fontFamily: fonts.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textBody,
+  },
+  locationActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  actionChip: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.surface,
+  },
+  actionChipPrimary: {
+    borderColor: '#C9D7FF',
+    backgroundColor: colors.primarySoft,
+  },
+  actionChipDanger: {
+    borderColor: '#EDB4B4',
+    backgroundColor: '#FDECEC',
+  },
+  actionChipLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.primaryDark,
+  },
+  actionChipLabelDanger: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#9B1C1C',
+  },
+  locationIssue: {
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  locationError: {
     fontFamily: fonts.semibold,
     fontSize: 13,
     lineHeight: 18,
-    color: colors.textMuted,
-  },
-  dateTimeBlock: {
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  dateTimeTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  dateTimeActions: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.xs,
-  },
-  dateTimeValue: {
-    paddingLeft: 18 + spacing.sm,
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.text,
-  },
-  metaValue: {
-    flex: 1,
-    fontFamily: fonts.bold,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.text,
-    textAlign: 'right',
-  },
-  inlineChip: {
-    minHeight: 34,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.sm,
-    backgroundColor: colors.primarySoft,
-  },
-  inlineChipLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.primaryDark,
-  },
-  locationBlock: {
-    gap: spacing.xs,
-    paddingBottom: spacing.xs,
-  },
-  locationActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingLeft: 34,
-    paddingRight: spacing.md,
-  },
-  locationAddWrap: {
-    flex: 1,
-    alignItems: 'flex-end',
-  },
-  locationSubWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  locationCoords: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: fonts.mono,
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.text,
-    textAlign: 'right',
-  },
-  locationSub: {
-    fontFamily: fonts.regular,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.textMuted,
-  },
-  weatherLine: {
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.primaryDark,
-  },
-  removeChip: {
-    minHeight: 34,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.sm,
-    backgroundColor: '#FDECEC',
-  },
-  removeChipLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 12,
-    lineHeight: 16,
     color: '#9B1C1C',
-  },
-  locationErrorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
-  },
-  locationError: {
-    flex: 1,
-    fontFamily: fonts.semibold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#9B1C1C',
-  },
-  settingsLink: {
-    fontFamily: fonts.bold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: colors.primaryDark,
   },
   conversationCard: {
     gap: spacing.md,
     padding: spacing.lg,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   sectionHeading: {
     fontFamily: fonts.bold,
@@ -1513,6 +1865,23 @@ const styles = StyleSheet.create({
   },
   marksBlock: {
     gap: spacing.xs,
+  },
+  marksHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  marksHeading: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.text,
+  },
+  marksCountLabel: {
+    fontFamily: fonts.semibold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.textMuted,
   },
   marksHint: {
     fontFamily: fonts.regular,
@@ -1617,26 +1986,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text,
   },
-  modalField: {
-    gap: 6,
-  },
-  modalFieldLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textMuted,
-  },
-  modalInput: {
-    height: 48,
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    fontFamily: fonts.mono,
-    fontSize: 16,
-    color: colors.text,
-    backgroundColor: colors.background,
-  },
   markEditInput: {
     minHeight: 90,
     borderRadius: radii.md,
@@ -1649,12 +1998,6 @@ const styles = StyleSheet.create({
     color: colors.text,
     backgroundColor: colors.background,
     textAlignVertical: 'top',
-  },
-  modalError: {
-    fontFamily: fonts.semibold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#9B1C1C',
   },
   modalActions: {
     flexDirection: 'row',

@@ -64,6 +64,73 @@ export function formatDiarySyncTime(iso: string, now: Date = new Date()): string
   return formatDayAndTime(iso, now, false);
 }
 
+/**
+ * Formats the editor's "Data e hora" value: "Hoje, 10:25", "Ontem, 18:05",
+ * "Anteontem, 20:10", or "12 dez. 2026, 18:05" (always with the year for older dates).
+ */
+export function formatDiaryDateTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+
+  const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  if (sameLocalDay(date, now)) {
+    return `Hoje, ${time}`;
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (sameLocalDay(date, yesterday)) {
+    return `Ontem, ${time}`;
+  }
+  const dayBefore = new Date(now);
+  dayBefore.setDate(dayBefore.getDate() - 2);
+  if (sameLocalDay(date, dayBefore)) {
+    return `Anteontem, ${time}`;
+  }
+  return `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}, ${time}`;
+}
+
+/** Formats an ISO timestamp as a 24-hour local clock ("10:26"), or "" when missing/invalid. */
+export function formatDiaryClock(iso: string | null | undefined): string {
+  if (!iso) {
+    return '';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export type DiaryAccuracyLevel = 'good' | 'fair' | 'poor';
+
+/** Classifies GPS accuracy: ≤ 20 m green, 21–100 m amber, > 100 m red. */
+export function diaryAccuracyLevel(
+  accuracyM: number | null | undefined,
+): DiaryAccuracyLevel | null {
+  if (typeof accuracyM !== 'number' || !Number.isFinite(accuracyM) || accuracyM < 0) {
+    return null;
+  }
+  if (accuracyM <= 20) {
+    return 'good';
+  }
+  if (accuracyM <= 100) {
+    return 'fair';
+  }
+  return 'poor';
+}
+
+/** Formats a GPS accuracy radius as a compact badge label, e.g. "± 12 m". */
+export function formatDiaryAccuracyBadge(
+  accuracyM: number | null | undefined,
+): string | null {
+  if (typeof accuracyM !== 'number' || !Number.isFinite(accuracyM) || accuracyM < 0) {
+    return null;
+  }
+  return `± ${Math.round(accuracyM)} m`;
+}
+
 /** Formats byte counts into compact KB / MB labels using Portuguese decimal comma. */
 export function formatDiaryBytes(sizeBytes: number): string {
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {

@@ -1,0 +1,163 @@
+// "Conversa · 01:34 · 3 marcas" card line: distinguishes conversation notes in the diary list.
+// The duration is probed from the local recording file (no duration column exists in the note model);
+// when no local copy exists the line falls back gracefully to the mark count.
+
+import { Ionicons } from '@expo/vector-icons';
+import { createAudioPlayer } from 'expo-audio';
+import { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { formatMarkOffset, listLocalMediaForNote } from '@/diary';
+import { tt } from '@/i18n/tt';
+import { colors, fonts, radii, spacing } from '@/theme';
+
+type ConversationCardMetaProps = {
+  noteId: string;
+  marksCount: number;
+};
+
+type LocalAudioSource = {
+  noteId: string;
+  uri: string;
+};
+
+type DurationReading = {
+  uri: string;
+  ms: number;
+};
+
+/** Finds the note's local audio file (if it is still on the phone). */
+function useLocalAudioSource(noteId: string): string | null {
+  const [source, setSource] = useState<LocalAudioSource | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void listLocalMediaForNote(noteId)
+      .then((items) => {
+        if (!active) {
+          return;
+        }
+        const audio = items.find((item) => item.mimeType.startsWith('audio/'));
+        setSource(audio ? { noteId, uri: audio.localUri } : null);
+      })
+      .catch(() => {
+        // Leave the source empty; the card simply omits the duration.
+      });
+    return () => {
+      active = false;
+    };
+  }, [noteId]);
+
+  return source && source.noteId === noteId ? source.uri : null;
+}
+
+/** Reads a local audio file's duration without starting playback, cleaning the player up afterwards. */
+function useLocalAudioDurationMs(localUri: string | null): number {
+  const [reading, setReading] = useState<DurationReading | null>(null);
+
+  useEffect(() => {
+    if (!localUri) {
+      return;
+    }
+
+    let active = true;
+    let player: ReturnType<typeof createAudioPlayer> | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+      if (timeout !== null) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      if (player !== null) {
+        try {
+          player.remove();
+        } catch {
+          // Already released by the native layer.
+        }
+        player = null;
+      }
+    };
+
+    try {
+      player = createAudioPlayer({ uri: localUri });
+      const readDuration = () => {
+        const seconds = player?.duration ?? 0;
+        if (Number.isFinite(seconds) && seconds > 0) {
+          if (active) {
+            setReading({ uri: localUri, ms: Math.round(seconds * 1000) });
+          }
+          cleanup();
+        }
+      };
+      interval = setInterval(readDuration, 150);
+      timeout = setTimeout(cleanup, 4000);
+      readDuration();
+    } catch {
+      cleanup();
+    }
+
+    return () => {
+      active = false;
+      cleanup();
+    };
+  }, [localUri]);
+
+  return reading && reading.uri === localUri ? reading.ms : 0;
+}
+
+/** Compact pill with a mic icon and "Conversa · duration · marks" summary for a conversation card. */
+export function ConversationCardMeta({ noteId, marksCount }: ConversationCardMetaProps) {
+  const localUri = useLocalAudioSource(noteId);
+  const durationMs = useLocalAudioDurationMs(localUri);
+  const markLabel =
+    marksCount === 1
+      ? tt('diary.markCountOne')
+      : tt('diary.markCount', { count: marksCount });
+  const durationLabel = durationMs > 0 ? formatMarkOffset(durationMs) : null;
+
+  let label: string;
+  if (durationLabel && marksCount > 0) {
+    label = tt('diary.conversationSummary', {
+      duration: durationLabel,
+      marks: markLabel,
+    });
+  } else if (durationLabel) {
+    label = tt('diary.conversationSummaryDuration', { duration: durationLabel });
+  } else if (marksCount > 0) {
+    label = tt('diary.conversationSummaryMarks', { marks: markLabel });
+  } else {
+    label = tt('diary.conversation');
+  }
+
+  return (
+    <View style={styles.line}>
+      <Ionicons name="mic" size={13} color={colors.primaryDark} />
+      <Text style={styles.label}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  line: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    borderRadius: radii.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    backgroundColor: colors.primarySoft,
+  },
+  label: {
+    fontFamily: fonts.bold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.primaryDark,
+  },
+});

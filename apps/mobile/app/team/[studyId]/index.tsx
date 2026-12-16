@@ -20,6 +20,7 @@ import { Card } from '@/components/Card';
 import { Pill } from '@/components/Pill';
 import { Screen } from '@/components/Screen';
 import { Note } from '@/components/account/Note';
+import { ConversationCardMeta } from '@/components/team/ConversationCardMeta';
 import { DeviceInfoSheet } from '@/components/team/DeviceInfoSheet';
 import { DiaryScopeSwitch } from '@/components/team/DiaryScopeSwitch';
 import {
@@ -499,6 +500,13 @@ export default function TeamDiaryScreen() {
                       ) : null}
                     </View>
 
+                    {note.kind === 'conversation' ? (
+                      <ConversationCardMeta
+                        marksCount={note.marks.length}
+                        noteId={note.id}
+                      />
+                    ) : null}
+
                     {isOtherAuthor || scope === 'team' ? (
                       <Text style={styles.noteAuthor}>
                         {tt('diary.authorNote', {
@@ -519,15 +527,6 @@ export default function TeamDiaryScreen() {
                       </Text>
 
                       <View style={styles.noteBadges}>
-                        {note.kind === 'conversation' ? (
-                          <View style={styles.badgeItem}>
-                            <Ionicons
-                              name="mic-outline"
-                              size={15}
-                              color={colors.primaryDark}
-                            />
-                          </View>
-                        ) : null}
                         {attachmentCount > 0 ? (
                           <View style={styles.badgeItem}>
                             <Ionicons
