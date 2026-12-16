@@ -1,8 +1,10 @@
 // Live conversation recording screen (/team/[studyId]/conversation/[noteId]) with timestamped marks.
+// States: idle -> recording <-> paused -> review (inline save panel). No title modal.
 
 import { Ionicons } from '@expo/vector-icons';
 import NetInfo from '@react-native-community/netinfo';
 import * as Crypto from 'expo-crypto';
+import { useKeepAwake } from 'expo-keep-awake';
 import * as Location from 'expo-location';
 import {
   RecordingPresets,
@@ -18,8 +20,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
+  FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,14 +33,24 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { Card } from '@/components/Card';
 import { Screen } from '@/components/Screen';
 import { ConfirmSheet } from '@/components/account/ConfirmSheet';
-import { Note } from '@/components/account/Note';
+import { SelectSheet } from '@/components/account/SelectSheet';
 import {
+  DiaryAudioPlayer,
+  type SeekRequest,
+} from '@/components/team/DiaryAudioPlayer';
+import { ExitRecordingSheet } from '@/components/team/conversation/ExitRecordingSheet';
+import { MarkComposer } from '@/components/team/conversation/MarkComposer';
+import { MarkRow } from '@/components/team/conversation/MarkRow';
+import { NudgeOffsetSheet } from '@/components/team/conversation/NudgeOffsetSheet';
+import { RecorderBar } from '@/components/team/conversation/RecorderBar';
+import {
+  activeMarkIndex,
   addMark,
   defaultConversationTitle,
   discardDiaryMediaFile,
@@ -48,7 +64,18 @@ import {
   syncStudy,
   updateMarkText,
   type DiaryMark,
+  type LocalDiaryTab,
 } from '@/diary';
+import {
+  nextDraftStartMs,
+  pauseRecordingClock,
+  recordingClockElapsedMs,
+  resolveMarkOffsetMs,
+  resumeRecordingClock,
+  startRecordingClock,
+  updateMarkOffset,
+  type RecordingClock,
+} from '@/diary/conversation';
 import { td } from '@/i18n/td';
 import { tt } from '@/i18n/tt';
 import { teamHref } from '@/team/navigation';
@@ -56,9 +83,23 @@ import { getTeamSession, type TeamSession } from '@/team/session';
 import { colors, fonts, radii, spacing } from '@/theme';
 import { fetchCurrentWeather } from '@/weather/openMeteo';
 
-type Phase = 'idle' | 'recording' | 'paused' | 'stopping' | 'finishing';
+type Phase = 'idle' | 'recording' | 'paused' | 'stopping' | 'review';
 
 const QUICK_LOCATION_TIMEOUT_MS = 3_000;
+
+type ConversationContext = {
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  weather: Record<string, unknown> | null;
+};
+
+const EMPTY_CONTEXT: ConversationContext = {
+  latitude: null,
+  longitude: null,
+  accuracyM: null,
+  weather: null,
+};
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -76,13 +117,20 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-/** Records a conversation while allowing timestamped text marks, then saves and opens the note. */
+/** Mounted only while recording/paused so the screen stays awake during the interview and not after. */
+function RecordingKeepAwake() {
+  useKeepAwake('conversation-recording', { suppressDeactivateWarnings: true });
+  return null;
+}
+
+/** Records a conversation with marks stamped when typing started, then saves inline on review. */
 export default function ConversationRecordScreen() {
   const { studyId, noteId, tabId: initialTabParam } = useLocalSearchParams<{
     studyId: string;
     noteId: string;
     tabId?: string;
   }>();
+  const insets = useSafeAreaInsets();
 
   const recorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
@@ -98,37 +146,68 @@ export default function ConversationRecordScreen() {
   >(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [markDraft, setMarkDraft] = useState('');
+  const [draftStartDisplayMs, setDraftStartDisplayMs] = useState<number | null>(null);
   const [marks, setMarks] = useState<DiaryMark[]>([]);
+  const [displayElapsedMs, setDisplayElapsedMs] = useState(0);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
   const [finishedDurationMs, setFinishedDurationMs] = useState<number | null>(null);
-  const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [titleInput, setTitleInput] = useState(() => defaultConversationTitle());
+  const [ownTabs, setOwnTabs] = useState<LocalDiaryTab[]>([]);
+  const [selectedTabId, setSelectedTabId] = useState(initialTabParam ?? '');
+  const [tabSheetOpen, setTabSheetOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [exitSheetOpen, setExitSheetOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [editingMarkIndex, setEditingMarkIndex] = useState<number | null>(null);
   const [editingMarkText, setEditingMarkText] = useState('');
+  const [nudgeIndex, setNudgeIndex] = useState<number | null>(null);
+  const [previewSeekRequest, setPreviewSeekRequest] = useState<SeekRequest | null>(null);
+  const [previewPositionMs, setPreviewPositionMs] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const phaseRef = useRef<Phase>('idle');
-  const lastDurationMsRef = useRef(0);
+  const marksRef = useRef<DiaryMark[]>([]);
+  const draftRef = useRef('');
+  const draftStartRef = useRef<number | null>(null);
+  const clockRef = useRef<RecordingClock | null>(null);
   const tempUriRef = useRef<string | null>(null);
   const allowLeaveRef = useRef(false);
+  const savingRef = useRef(false);
   const startedAtIsoRef = useRef(new Date().toISOString());
   const pendingLeaveAction = useRef<(() => void) | null>(null);
+  const contextRef = useRef<ConversationContext>({ ...EMPTY_CONTEXT });
+  const listRef = useRef<FlatList<DiaryMark>>(null);
+  const shouldAutoScrollRef = useRef(false);
+  const seekNonceRef = useRef(0);
 
-  useEffect(() => {
-    phaseRef.current = phase;
-  }, [phase]);
+  const updatePhase = useCallback((next: Phase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
 
-  useEffect(() => {
-    if (
-      (phase === 'recording' || phase === 'paused') &&
-      Number.isFinite(recorderState.durationMillis) &&
-      recorderState.durationMillis > lastDurationMsRef.current
-    ) {
-      lastDurationMsRef.current = Math.round(recorderState.durationMillis);
+  const applyMarks = useCallback((next: DiaryMark[]) => {
+    marksRef.current = next;
+    setMarks(next);
+  }, []);
+
+  // Monotonic recording clock excluding paused time (precise, unlike the 200 ms status poll).
+  const readClockMs = useCallback(() => {
+    const clock = clockRef.current;
+    if (!clock) {
+      return 0;
     }
-  }, [phase, recorderState.durationMillis]);
+    return recordingClockElapsedMs(clock, performance.now());
+  }, []);
+
+  useEffect(() => {
+    if (phase !== 'recording' && phase !== 'paused') {
+      return;
+    }
+    const update = () => setDisplayElapsedMs(readClockMs());
+    update();
+    const id = setInterval(update, 200);
+    return () => clearInterval(id);
+  }, [phase, readClockMs]);
 
   useEffect(() => {
     let active = true;
@@ -188,6 +267,70 @@ export default function ConversationRecordScreen() {
     [recorder],
   );
 
+  // Scroll the timeline to the newest mark whenever the keyboard opens while recording.
+  useEffect(() => {
+    if (phase !== 'recording' && phase !== 'paused') {
+      return;
+    }
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const subscription = Keyboard.addListener(showEvent, () => {
+      shouldAutoScrollRef.current = true;
+      setTimeout(() => {
+        listRef.current?.scrollToEnd({ animated: true });
+        shouldAutoScrollRef.current = false;
+      }, 80);
+    });
+    return () => subscription.remove();
+  }, [phase]);
+
+  // Read location + weather in the background when recording starts; saving never waits for it.
+  const captureLocationInBackground = () => {
+    contextRef.current = { ...EMPTY_CONTEXT };
+    void (async () => {
+      try {
+        const locPerm = await Location.getForegroundPermissionsAsync();
+        if (!locPerm.granted) {
+          return;
+        }
+        const pos =
+          (await withTimeout(
+            Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+            QUICK_LOCATION_TIMEOUT_MS,
+          )) ??
+          (await withTimeout(
+            Location.getLastKnownPositionAsync(),
+            QUICK_LOCATION_TIMEOUT_MS,
+          ));
+        if (
+          !pos ||
+          !Number.isFinite(pos.coords.latitude) ||
+          !Number.isFinite(pos.coords.longitude)
+        ) {
+          return;
+        }
+        const latitude = pos.coords.latitude;
+        const longitude = pos.coords.longitude;
+        const accuracyM =
+          typeof pos.coords.accuracy === 'number' &&
+          Number.isFinite(pos.coords.accuracy) &&
+          pos.coords.accuracy >= 0 &&
+          pos.coords.accuracy <= 100_000
+            ? Math.round(pos.coords.accuracy)
+            : null;
+        contextRef.current = { ...contextRef.current, latitude, longitude, accuracyM };
+        const net = await NetInfo.fetch().catch(() => null);
+        if (net === null || net.isConnected !== false) {
+          const weather = await fetchCurrentWeather(latitude, longitude);
+          if (weather) {
+            contextRef.current = { ...contextRef.current, weather };
+          }
+        }
+      } catch {
+        // Optional context never blocks recording or saving the conversation.
+      }
+    })();
+  };
+
   const hasUnsavedSession =
     phase !== 'idle' || marks.length > 0 || recordedUri !== null;
 
@@ -199,29 +342,9 @@ export default function ConversationRecordScreen() {
         return;
       }
       pendingLeaveAction.current = repeat;
-      setDiscardOpen(true);
+      setExitSheetOpen(true);
     }, []),
   );
-
-  const confirmDiscardAndLeave = async () => {
-    setDiscardOpen(false);
-    allowLeaveRef.current = true;
-    if (phaseRef.current === 'recording' || phaseRef.current === 'paused') {
-      await recorder.stop().catch(() => undefined);
-      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
-    }
-    if (tempUriRef.current) {
-      discardDiaryMediaFile(tempUriRef.current);
-      tempUriRef.current = null;
-    }
-    const repeat = pendingLeaveAction.current;
-    pendingLeaveAction.current = null;
-    if (repeat) {
-      repeat();
-    } else {
-      router.back();
-    }
-  };
 
   const handleStartOrResume = async () => {
     if (!permission?.granted) {
@@ -229,17 +352,21 @@ export default function ConversationRecordScreen() {
     }
     setError(null);
 
-    if (phase === 'paused') {
+    if (phaseRef.current === 'paused') {
       try {
+        const now = performance.now();
         recorder.record();
-        setPhase('recording');
+        if (clockRef.current) {
+          clockRef.current = resumeRecordingClock(clockRef.current, now);
+        }
+        updatePhase('recording');
       } catch {
         setError(td('record.audio.captureError'));
       }
       return;
     }
 
-    if (phase !== 'idle') {
+    if (phaseRef.current !== 'idle') {
       return;
     }
 
@@ -250,42 +377,72 @@ export default function ConversationRecordScreen() {
       });
       await recorder.prepareToRecordAsync();
       startedAtIsoRef.current = new Date().toISOString();
-      lastDurationMsRef.current = 0;
-      setFinishedDurationMs(null);
       recorder.record();
-      setPhase('recording');
+      clockRef.current = startRecordingClock(performance.now());
+      draftStartRef.current = null;
+      draftRef.current = '';
+      setMarkDraft('');
+      setDraftStartDisplayMs(null);
+      applyMarks([]);
+      tempUriRef.current = null;
+      setRecordedUri(null);
+      setFinishedDurationMs(null);
+      setDisplayElapsedMs(0);
+      setTitleInput(defaultConversationTitle());
+      setSelectedTabId(initialTabParam ?? '');
+      setOwnTabs([]);
+      setPreviewSeekRequest(null);
+      setPreviewPositionMs(0);
+      captureLocationInBackground();
+      updatePhase('recording');
     } catch {
+      clockRef.current = null;
       setError(td('record.audio.captureError'));
-      setPhase('idle');
+      updatePhase('idle');
       await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
     }
   };
 
   const handlePause = () => {
-    if (phase !== 'recording') {
+    if (phaseRef.current !== 'recording') {
       return;
     }
     try {
+      const now = performance.now();
       recorder.pause();
-      setPhase('paused');
+      if (clockRef.current) {
+        clockRef.current = pauseRecordingClock(clockRef.current, now);
+      }
+      updatePhase('paused');
     } catch {
       setError(td('record.audio.captureError'));
     }
   };
 
-  const handleFinish = async () => {
-    if (phase !== 'recording' && phase !== 'paused') {
-      return;
+  const stopRecording = async (): Promise<{ uri: string; durationMs: number } | null> => {
+    const currentPhase = phaseRef.current;
+    if (currentPhase !== 'recording' && currentPhase !== 'paused') {
+      return null;
     }
-    const capturedDuration = Math.max(
-      lastDurationMsRef.current,
-      Number.isFinite(recorderState.durationMillis)
-        ? Math.round(recorderState.durationMillis)
-        : 0,
-    );
-    lastDurationMsRef.current = capturedDuration;
-    setFinishedDurationMs(capturedDuration);
-    setPhase('stopping');
+    const clockElapsedMs = readClockMs();
+    let nativeBeforeMs = 0;
+    try {
+      const status = recorder.getStatus();
+      if (Number.isFinite(status.durationMillis) && status.durationMillis > 0) {
+        nativeBeforeMs = Math.round(status.durationMillis);
+      }
+    } catch {
+      // Status read is only used to reconcile the final duration.
+    }
+    if (
+      nativeBeforeMs <= 0 &&
+      Number.isFinite(recorderState.durationMillis) &&
+      recorderState.durationMillis > 0
+    ) {
+      nativeBeforeMs = Math.round(recorderState.durationMillis);
+    }
+
+    updatePhase('stopping');
     setError(null);
     try {
       await recorder.stop();
@@ -293,46 +450,100 @@ export default function ConversationRecordScreen() {
       if (!uri) {
         throw new Error('audio_missing');
       }
+      let nativeAfterMs = 0;
+      try {
+        const status = recorder.getStatus();
+        if (Number.isFinite(status.durationMillis) && status.durationMillis > 0) {
+          nativeAfterMs = Math.round(status.durationMillis);
+        }
+        if (Number.isFinite(recorder.currentTime) && recorder.currentTime > 0) {
+          nativeAfterMs = Math.max(
+            nativeAfterMs,
+            Math.round(recorder.currentTime * 1000),
+          );
+        }
+      } catch {
+        // Fall back to the clock or the pre-stop status.
+      }
+      // Reconcile the monotonic clock with the recorder duration so the review timer
+      // and audio player agree with the file, while never under-reporting mark times.
+      const durationMs = Math.max(clockElapsedMs, nativeBeforeMs, nativeAfterMs);
       tempUriRef.current = uri;
+      clockRef.current = null;
       setRecordedUri(uri);
-      setTitleInput(defaultConversationTitle());
-      setPhase('finishing');
-      setSaveModalOpen(true);
+      setFinishedDurationMs(durationMs);
+      setDisplayElapsedMs(durationMs);
+      setPreviewPositionMs(0);
+      setPreviewSeekRequest(null);
+      updatePhase('review');
+      return { uri, durationMs };
     } catch {
+      clockRef.current = null;
+      tempUriRef.current = null;
+      setRecordedUri(null);
       setFinishedDurationMs(null);
+      setDisplayElapsedMs(0);
       setError(td('record.audio.captureError'));
-      setPhase('idle');
+      updatePhase('idle');
+      return null;
     } finally {
       await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
     }
   };
 
-  const handleAddMark = () => {
-    if (phase !== 'recording' && phase !== 'paused') {
+  const prepareReviewTabs = useCallback(async () => {
+    if (!studyId || !session) {
       return;
     }
-    const offsetMs = Math.max(0, Math.round(recorderState.durationMillis));
-    const next = addMark(marks, offsetMs, markDraft);
-    if (next.length !== marks.length) {
-      setMarks(next);
-      setMarkDraft('');
+    try {
+      const allTabs = await listStudyTabs(studyId);
+      const own = allTabs.filter(
+        (tab) => tab.ownerUserId === session.user.id || tab.ownerUserId === null,
+      );
+      setOwnTabs(own);
+      setSelectedTabId(
+        (prev) =>
+          own.find((tab) => tab.id === prev)?.id ??
+          own.find((tab) => tab.id === initialTabParam)?.id ??
+          own[0]?.id ??
+          prev,
+      );
+    } catch {
+      // Saving still resolves or creates the tab if this list cannot be loaded.
+    }
+  }, [initialTabParam, session, studyId]);
+
+  const handleFinish = async () => {
+    if (phaseRef.current !== 'recording' && phaseRef.current !== 'paused') {
+      return;
+    }
+    pendingLeaveAction.current = null;
+    setExitSheetOpen(false);
+    setTitleInput(defaultConversationTitle());
+    const stopped = await stopRecording();
+    if (stopped) {
+      void prepareReviewTabs();
     }
   };
 
-  const handleSaveConversation = async () => {
-    if (!studyId || !noteId || !session || !recordedUri || saving) {
+  const persistConversation = async (uri: string) => {
+    if (!studyId || !noteId || !session || !uri || savingRef.current) {
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     setError(null);
 
     try {
       const allTabs = await listStudyTabs(studyId);
-      const ownTabs = allTabs.filter(
+      const own = allTabs.filter(
         (tab) => tab.ownerUserId === session.user.id || tab.ownerUserId === null,
       );
       let resolvedTabId =
-        ownTabs.find((tab) => tab.id === initialTabParam)?.id ?? ownTabs[0]?.id ?? '';
+        own.find((tab) => tab.id === selectedTabId)?.id ??
+        own.find((tab) => tab.id === initialTabParam)?.id ??
+        own[0]?.id ??
+        '';
       if (!resolvedTabId) {
         const created = await ensureDefaultLocalTab(
           studyId,
@@ -344,50 +555,11 @@ export default function ConversationRecordScreen() {
         resolvedTabId = created.id;
       }
 
-      // Collect location + weather opportunistically only if permission is already granted.
-      let latitude: number | null = null;
-      let longitude: number | null = null;
-      let accuracyM: number | null = null;
-      let weather: Record<string, unknown> | null = null;
-
-      try {
-        const locPerm = await Location.getForegroundPermissionsAsync();
-        if (locPerm.granted) {
-          const pos =
-            (await withTimeout(
-              Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
-              QUICK_LOCATION_TIMEOUT_MS,
-            )) ??
-            (await withTimeout(
-              Location.getLastKnownPositionAsync(),
-              QUICK_LOCATION_TIMEOUT_MS,
-            ));
-          if (
-            pos &&
-            Number.isFinite(pos.coords.latitude) &&
-            Number.isFinite(pos.coords.longitude)
-          ) {
-            latitude = pos.coords.latitude;
-            longitude = pos.coords.longitude;
-            if (
-              typeof pos.coords.accuracy === 'number' &&
-              Number.isFinite(pos.coords.accuracy) &&
-              pos.coords.accuracy >= 0 &&
-              pos.coords.accuracy <= 100_000
-            ) {
-              accuracyM = Math.round(pos.coords.accuracy);
-            }
-            const net = await NetInfo.fetch().catch(() => null);
-            if (net === null || net.isConnected !== false) {
-              weather = await fetchCurrentWeather(latitude, longitude);
-            }
-          }
-        }
-      } catch {
-        // Optional context never blocks saving the conversation.
-      }
-
+      // Location and weather were collected in the background at recording start;
+      // they are optional context and must never delay or block the save.
+      const context = contextRef.current;
       const finalTitle = titleInput.trim() || defaultConversationTitle();
+
       await saveLocalNote({
         id: noteId,
         studyId,
@@ -399,26 +571,28 @@ export default function ConversationRecordScreen() {
         title: finalTitle,
         body: '',
         takenAt: startedAtIsoRef.current,
-        latitude,
-        longitude,
-        accuracyM,
-        weather,
-        marks,
+        latitude: context.latitude,
+        longitude: context.longitude,
+        accuracyM: context.accuracyM,
+        weather: context.weather,
+        marks: marksRef.current,
       });
 
       await stageDiaryMedia({
         studyId,
         noteId,
-        sourceUri: recordedUri,
-        mimeType: mimeTypeForDiaryUri(recordedUri, 'audio'),
+        sourceUri: uri,
+        mimeType: mimeTypeForDiaryUri(uri, 'audio'),
         kind: 'audio',
         updatedByName: session.user.name,
       });
 
-      discardDiaryMediaFile(recordedUri);
+      discardDiaryMediaFile(uri);
       tempUriRef.current = null;
       allowLeaveRef.current = true;
-      setSaveModalOpen(false);
+      pendingLeaveAction.current = null;
+      savingRef.current = false;
+      setSaving(false);
       void syncStudy(studyId);
 
       router.replace(
@@ -427,10 +601,153 @@ export default function ConversationRecordScreen() {
         ),
       );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : tt('note.media.invalid'));
+      savingRef.current = false;
       setSaving(false);
+      setError(cause instanceof Error ? cause.message : tt('note.media.invalid'));
     }
   };
+
+  const handleAddMark = () => {
+    if (phaseRef.current !== 'recording' && phaseRef.current !== 'paused') {
+      return;
+    }
+    const offsetMs = resolveMarkOffsetMs(draftStartRef.current, readClockMs());
+    const current = marksRef.current;
+    const next = addMark(current, offsetMs, draftRef.current);
+    if (next.length !== current.length) {
+      shouldAutoScrollRef.current = true;
+      applyMarks(next);
+      draftStartRef.current = null;
+      draftRef.current = '';
+      setMarkDraft('');
+      setDraftStartDisplayMs(null);
+    }
+  };
+
+  // Timing rule: stamp when the first non-blank character is typed, keep it while
+  // the draft stays non-blank, and reset when the text is cleared.
+  const handleDraftChange = (next: string) => {
+    if (phaseRef.current !== 'recording' && phaseRef.current !== 'paused') {
+      return;
+    }
+    const nextStart = nextDraftStartMs(
+      draftRef.current,
+      next,
+      draftStartRef.current,
+      readClockMs(),
+    );
+    draftStartRef.current = nextStart;
+    draftRef.current = next;
+    setDraftStartDisplayMs(nextStart);
+    setMarkDraft(next);
+  };
+
+  const handleClosePress = () => {
+    const currentPhase = phaseRef.current;
+    if (currentPhase === 'stopping' || savingRef.current) {
+      return;
+    }
+    if (currentPhase === 'review') {
+      pendingLeaveAction.current = null;
+      setExitSheetOpen(true);
+      return;
+    }
+    if (
+      currentPhase === 'recording' ||
+      currentPhase === 'paused' ||
+      marksRef.current.length > 0 ||
+      tempUriRef.current !== null
+    ) {
+      pendingLeaveAction.current = null;
+      setExitSheetOpen(true);
+      return;
+    }
+    router.back();
+  };
+
+  const handleExitContinue = () => {
+    pendingLeaveAction.current = null;
+    setExitSheetOpen(false);
+  };
+
+  const handleExitFinishAndSave = async () => {
+    if (savingRef.current) {
+      return;
+    }
+    pendingLeaveAction.current = null;
+    setExitSheetOpen(false);
+    const currentPhase = phaseRef.current;
+    if (currentPhase === 'recording' || currentPhase === 'paused') {
+      const stopped = await stopRecording();
+      if (!stopped) {
+        return;
+      }
+      await persistConversation(stopped.uri);
+      return;
+    }
+    if (currentPhase === 'review' && tempUriRef.current) {
+      await persistConversation(tempUriRef.current);
+    }
+  };
+
+  const handleExitDiscard = () => {
+    setExitSheetOpen(false);
+    setDiscardOpen(true);
+  };
+
+  const confirmDiscardAndLeave = async () => {
+    setDiscardOpen(false);
+    setExitSheetOpen(false);
+    allowLeaveRef.current = true;
+    if (phaseRef.current === 'recording' || phaseRef.current === 'paused') {
+      await recorder.stop().catch(() => undefined);
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+    }
+    if (tempUriRef.current) {
+      discardDiaryMediaFile(tempUriRef.current);
+      tempUriRef.current = null;
+    }
+    clockRef.current = null;
+    updatePhase('idle');
+    const repeat = pendingLeaveAction.current;
+    pendingLeaveAction.current = null;
+    if (repeat) {
+      repeat();
+    } else {
+      router.back();
+    }
+  };
+
+  const handleNudgeMark = (deltaMs: number) => {
+    if (nudgeIndex === null) {
+      return;
+    }
+    const current = marksRef.current[nudgeIndex];
+    if (!current) {
+      return;
+    }
+    const targetOffset = Math.max(0, current.offset_ms + deltaMs);
+    const next = updateMarkOffset(marksRef.current, nudgeIndex, targetOffset);
+    const newIndex = next.findIndex(
+      (mark) =>
+        mark.offset_ms === targetOffset &&
+        mark.text === current.text &&
+        (mark.media_id ?? null) === (current.media_id ?? null),
+    );
+    applyMarks(next);
+    if (newIndex >= 0) {
+      setNudgeIndex(newIndex);
+    }
+  };
+
+  const handlePreviewSeek = (offsetMs: number) => {
+    seekNonceRef.current += 1;
+    setPreviewSeekRequest({ offsetMs, nonce: seekNonceRef.current });
+  };
+
+  const handlePreviewProgress = useCallback((positionMs: number) => {
+    setPreviewPositionMs(positionMs);
+  }, []);
 
   if (loading || !session) {
     return (
@@ -443,262 +760,310 @@ export default function ConversationRecordScreen() {
 
   const granted = permission?.granted === true;
   const isRecordingOrPaused = phase === 'recording' || phase === 'paused';
-  const displayDurationMs =
-    phase === 'idle'
-      ? 0
-      : phase === 'stopping' || phase === 'finishing'
-        ? (finishedDurationMs ?? 0)
-        : recorderState.durationMillis;
-  const elapsedText = formatMarkOffset(displayDurationMs);
+  const draftHasText = markDraft.trim().length > 0;
+  const draftMarkMs = draftHasText ? draftStartDisplayMs : null;
+
+  const exitDurationMs =
+    phase === 'review' ? (finishedDurationMs ?? 0) : displayElapsedMs;
+  const exitDurationText = formatMarkOffset(exitDurationMs);
+  const exitBody =
+    marks.length === 1
+      ? tt('conversation.exitBodyOne', { duration: exitDurationText })
+      : tt('conversation.exitBody', {
+          duration: exitDurationText,
+          count: marks.length,
+        });
+  const discardBody =
+    marks.length === 1
+      ? tt('conversation.discardRecordingBodyOne', { duration: exitDurationText })
+      : tt('conversation.discardRecordingBody', {
+          duration: exitDurationText,
+          count: marks.length,
+        });
+
+  const selectedTabName =
+    ownTabs.find((tab) => tab.id === selectedTabId)?.name ?? tt('diary.defaultTab');
+  const reviewDurationText = formatMarkOffset(finishedDurationMs ?? 0);
+  const reviewSummary =
+    marks.length === 1
+      ? tt('conversation.reviewSummaryOne', { duration: reviewDurationText })
+      : tt('conversation.reviewSummary', {
+          duration: reviewDurationText,
+          count: marks.length,
+        });
+  const previewActiveIndex = activeMarkIndex(marks, previewPositionMs);
+  const nudgeMark = nudgeIndex !== null ? marks[nudgeIndex] : null;
+  const editingMark =
+    editingMarkIndex !== null ? marks[editingMarkIndex] : null;
 
   return (
-    <Screen contentStyle={styles.content} scroll={false}>
+    <Screen contentStyle={styles.screen} edges={['top']} scroll={false}>
       <StatusBar style="dark" />
+      {isRecordingOrPaused ? <RecordingKeepAwake /> : null}
 
       <View style={styles.header}>
-        <BackButton onPress={() => router.back()} />
+        <Pressable
+          accessibilityLabel={tt('note.close')}
+          accessibilityRole="button"
+          onPress={handleClosePress}
+          style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}
+        >
+          <Ionicons name="close" size={24} color={colors.text} />
+        </Pressable>
         <Text style={styles.headerTitle}>{tt('conversation.title')}</Text>
         <View style={styles.headerSpacer} />
       </View>
 
-      <Note
-        body={tt('conversation.keepScreenOn')}
-        icon="sunny-outline"
-        tone="warning"
-      />
-
-      {permission === null ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      ) : !granted ? (
-        <Card style={styles.permissionCard}>
-          <Ionicons name="mic-outline" size={32} color={colors.primaryDark} />
-          <Text style={styles.permissionTitle}>
-            {td('record.microphone.permissionTitle')}
-          </Text>
-          <Text style={styles.permissionBody}>
-            {td('record.microphone.permissionBody')}
-          </Text>
-          <Button
-            label={
-              permission.canAskAgain
-                ? td('record.microphone.openMicrophone')
-                : td('record.camera.openSettings')
-            }
-            onPress={() => {
-              if (permission.canAskAgain) {
-                void requestRecordingPermissionsAsync()
-                  .then(setPermission)
-                  .catch(() => setError(td('record.microphone.error')));
-              } else {
-                void Linking.openSettings().catch(() =>
-                  setError(td('record.microphone.error')),
-                );
-              }
-            }}
-          />
-        </Card>
-      ) : (
-        <>
-          <Card style={styles.timerCard}>
-            <View style={styles.statusRow}>
-              <View
-                style={[
-                  styles.statusDot,
-                  phase === 'recording'
-                    ? styles.dotRecording
-                    : phase === 'paused'
-                      ? styles.dotPaused
-                      : phase === 'finishing' || phase === 'stopping'
-                        ? styles.dotFinished
-                        : styles.dotIdle,
-                ]}
-              />
-              <Text style={styles.statusLabel}>
-                {phase === 'recording'
-                  ? tt('conversation.recording')
-                  : phase === 'paused'
-                    ? tt('conversation.paused')
-                    : phase === 'stopping'
-                      ? tt('conversation.finishing')
-                      : phase === 'finishing'
-                        ? tt('conversation.finished')
-                        : tt('conversation.ready')}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.flex}
+      >
+        {permission === null ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : !granted ? (
+          <View style={styles.permissionWrap}>
+            <Card style={styles.permissionCard}>
+              <Ionicons name="mic-outline" size={32} color={colors.primaryDark} />
+              <Text style={styles.permissionTitle}>
+                {td('record.microphone.permissionTitle')}
               </Text>
-            </View>
-
-            <Text style={styles.timer}>{elapsedText}</Text>
-
-            <View style={styles.controlsRow}>
-              {phase === 'idle' ? (
-                <Button
-                  icon={<Ionicons name="mic" size={18} color={colors.white} />}
-                  label={tt('conversation.record')}
-                  onPress={() => {
-                    void handleStartOrResume();
-                  }}
-                  style={styles.controlButton}
+              <Text style={styles.permissionBody}>
+                {td('record.microphone.permissionBody')}
+              </Text>
+              <Button
+                label={
+                  permission.canAskAgain
+                    ? td('record.microphone.openMicrophone')
+                    : td('record.camera.openSettings')
+                }
+                onPress={() => {
+                  if (permission.canAskAgain) {
+                    void requestRecordingPermissionsAsync()
+                      .then(setPermission)
+                      .catch(() => setError(td('record.microphone.error')));
+                  } else {
+                    void Linking.openSettings().catch(() =>
+                      setError(td('record.microphone.error')),
+                    );
+                  }
+                }}
+              />
+            </Card>
+            {error ? <Text style={styles.errorCentered}>{error}</Text> : null}
+          </View>
+        ) : phase === 'idle' ? (
+          <>
+            <View style={styles.idleArea}>
+              <Pressable
+                accessibilityLabel={tt('conversation.startRecording')}
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => {
+                  void handleStartOrResume();
+                }}
+                style={({ pressed }) => [styles.heroPress, pressed && styles.pressed]}
+              >
+                <View style={styles.recordHero}>
+                  <Ionicons name="mic" size={40} color={colors.white} />
+                </View>
+                <Text style={styles.recordHeroLabel}>
+                  {tt('conversation.startRecording')}
+                </Text>
+              </Pressable>
+              <View style={styles.consentRow}>
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={17}
+                  color={colors.textMuted}
                 />
-              ) : phase === 'finishing' ? (
-                <Button
-                  icon={<Ionicons name="checkmark-circle" size={18} color={colors.white} />}
-                  label={tt('conversation.saveTitle')}
-                  onPress={() => setSaveModalOpen(true)}
-                  style={styles.controlButton}
-                />
-              ) : (
-                <>
-                  {phase === 'recording' ? (
-                    <Button
-                      icon={<Ionicons name="pause" size={18} color={colors.text} />}
-                      label={tt('conversation.pause')}
-                      onPress={handlePause}
-                      style={styles.controlButton}
-                      variant="secondary"
-                    />
-                  ) : (
-                    <Button
-                      icon={<Ionicons name="mic" size={18} color={colors.white} />}
-                      label={tt('conversation.record')}
-                      onPress={() => {
-                        void handleStartOrResume();
-                      }}
-                      style={styles.controlButton}
-                    />
-                  )}
-                  <Button
-                    disabled={phase === 'stopping'}
-                    icon={<Ionicons name="square" size={16} color={colors.white} />}
-                    label={tt('conversation.finish')}
-                    onPress={() => {
-                      void handleFinish();
-                    }}
-                    style={[styles.controlButton, styles.finishButton]}
-                  />
-                </>
-              )}
+                <Text style={styles.consentText}>
+                  {tt('conversation.consentReminder')}
+                </Text>
+              </View>
+              {error ? <Text style={styles.errorCentered}>{error}</Text> : null}
             </View>
-          </Card>
-
-          <View style={styles.markComposer}>
-            <TextInput
-              accessibilityLabel={tt('conversation.markPlaceholder')}
-              editable={isRecordingOrPaused}
-              maxLength={2000}
-              onChangeText={setMarkDraft}
-              onSubmitEditing={handleAddMark}
-              placeholder={tt('conversation.markPlaceholder')}
-              placeholderTextColor={colors.textMuted}
-              returnKeyType="done"
-              style={[
-                styles.markInput,
-                !isRecordingOrPaused && styles.markInputDisabled,
-              ]}
-              submitBehavior="submit"
+            <MarkComposer
+              bottomInset={insets.bottom}
+              enabled={false}
+              markAtMs={null}
+              onChangeText={handleDraftChange}
+              onSubmit={handleAddMark}
               value={markDraft}
             />
-            <Pressable
-              accessibilityLabel={tt('conversation.markAction')}
-              accessibilityRole="button"
-              disabled={!isRecordingOrPaused || markDraft.trim().length === 0}
-              onPress={handleAddMark}
-              style={({ pressed }) => [
-                styles.markButton,
-                (!isRecordingOrPaused || markDraft.trim().length === 0) &&
-                  styles.markButtonDisabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.markButtonLabel}>{tt('conversation.markAction')}</Text>
-            </Pressable>
-          </View>
-
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
-          <View style={styles.marksHeader}>
-            <Text style={styles.marksHeading}>{tt('conversation.marksTitle')}</Text>
-            <Text style={styles.marksCount}>{marks.length}</Text>
-          </View>
-
+          </>
+        ) : phase === 'review' ? (
           <ScrollView
-            contentContainerStyle={styles.marksList}
+            contentContainerStyle={[
+              styles.reviewContent,
+              { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.md },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            <View style={styles.reviewCard}>
+              <Text style={styles.reviewSummary}>{reviewSummary}</Text>
+              {recordedUri ? (
+                <DiaryAudioPlayer
+                  marks={marks}
+                  onProgress={handlePreviewProgress}
+                  seekRequest={previewSeekRequest}
+                  sourceUri={recordedUri}
+                />
+              ) : null}
+
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>{tt('conversation.titlePrompt')}</Text>
+                <TextInput
+                  accessibilityLabel={tt('conversation.titlePrompt')}
+                  editable={!saving}
+                  maxLength={200}
+                  onChangeText={setTitleInput}
+                  style={[styles.titleInput, saving && styles.inputDisabled]}
+                  value={titleInput}
+                />
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => setTabSheetOpen(true)}
+                style={({ pressed }) => [
+                  styles.tabRow,
+                  saving && styles.disabled,
+                  pressed && !saving && styles.pressed,
+                ]}
+              >
+                <View style={styles.tabRowText}>
+                  <Text style={styles.fieldLabel}>{tt('note.tabLabel')}</Text>
+                  <Text numberOfLines={1} style={styles.tabValue}>
+                    {selectedTabName}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              </Pressable>
+            </View>
+
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+
+            <View style={styles.marksHeader}>
+              <Text style={styles.marksHeading}>{tt('conversation.marksTitle')}</Text>
+              <Text style={styles.marksCount}>{marks.length}</Text>
+            </View>
+
             {marks.length === 0 ? (
               <Text style={styles.marksEmpty}>{tt('conversation.marksEmpty')}</Text>
             ) : (
-              marks.map((mark, index) => (
-                <View key={`${mark.offset_ms}-${index}`} style={styles.markRow}>
-                  <View style={styles.markTimeBadge}>
-                    <Text style={styles.markTimeText}>
-                      {formatMarkOffset(mark.offset_ms)}
-                    </Text>
-                  </View>
-                  <Text style={styles.markText}>{mark.text}</Text>
-                  <Pressable
-                    accessibilityLabel={tt('conversation.editMarkLabel')}
-                    accessibilityRole="button"
-                    onPress={() => {
+              <View style={styles.reviewMarksList}>
+                {marks.map((mark, index) => (
+                  <MarkRow
+                    key={`${mark.offset_ms}-${index}`}
+                    active={index === previewActiveIndex}
+                    mark={mark}
+                    onDelete={() => {
+                      applyMarks(removeMark(marksRef.current, index));
+                      if (nudgeIndex === index) {
+                        setNudgeIndex(null);
+                      }
+                    }}
+                    onEdit={() => {
                       setEditingMarkIndex(index);
                       setEditingMarkText(mark.text);
                     }}
-                    style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="pencil-outline" size={16} color={colors.textMuted} />
-                  </Pressable>
-                  <Pressable
-                    accessibilityLabel={tt('conversation.deleteMarkLabel')}
-                    accessibilityRole="button"
-                    onPress={() => setMarks((prev) => removeMark(prev, index))}
-                    style={({ pressed }) => [styles.markIconBtn, pressed && styles.pressed]}
-                  >
-                    <Ionicons name="trash-outline" size={16} color="#9B1C1C" />
-                  </Pressable>
-                </View>
-              ))
+                    onSeek={() => handlePreviewSeek(mark.offset_ms)}
+                    onTimePress={() => setNudgeIndex(index)}
+                  />
+                ))}
+              </View>
             )}
-          </ScrollView>
-        </>
-      )}
 
-      <Modal
-        animationType="fade"
-        onRequestClose={() => {
-          if (!saving) {
-            setSaveModalOpen(false);
-          }
-        }}
-        statusBarTranslucent
-        transparent
-        visible={saveModalOpen}
-      >
-        <View style={styles.modalOverlay}>
-          <View accessibilityViewIsModal style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{tt('conversation.saveTitle')}</Text>
-            <Text style={styles.modalLabel}>{tt('conversation.titlePrompt')}</Text>
-            <TextInput
-              accessibilityLabel={tt('conversation.titlePrompt')}
-              editable={!saving}
-              maxLength={200}
-              onChangeText={setTitleInput}
-              style={styles.modalInput}
-              value={titleInput}
-            />
-            {error ? <Text style={styles.error}>{error}</Text> : null}
-            <View style={styles.modalActions}>
+            <View style={styles.reviewActions}>
               <Button
-                disabled={saving}
+                disabled={saving || !recordedUri}
                 label={saving ? tt('conversation.saving') : tt('conversation.saveTitle')}
                 onPress={() => {
-                  void handleSaveConversation();
+                  if (recordedUri) {
+                    void persistConversation(recordedUri);
+                  }
                 }}
               />
+              <Pressable
+                accessibilityRole="button"
+                disabled={saving}
+                onPress={() => setDiscardOpen(true)}
+                style={({ pressed }) => [
+                  styles.discardButton,
+                  saving && styles.disabled,
+                  pressed && !saving && styles.pressed,
+                ]}
+              >
+                <Text style={styles.discardButtonLabel}>
+                  {tt('conversation.discardRecording')}
+                </Text>
+              </Pressable>
             </View>
-          </View>
-        </View>
-      </Modal>
+          </ScrollView>
+        ) : (
+          <>
+            <RecorderBar
+              elapsedMs={displayElapsedMs}
+              onFinish={() => {
+                void handleFinish();
+              }}
+              onPause={handlePause}
+              onResume={() => {
+                void handleStartOrResume();
+              }}
+              phase={phase}
+            />
+
+            <FlatList
+              ref={listRef}
+              contentContainerStyle={[
+                styles.timelineContent,
+                marks.length === 0 && styles.timelineEmpty,
+              ]}
+              data={marks}
+              keyExtractor={(mark, index) => `${mark.offset_ms}-${index}`}
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
+                <Text style={styles.marksEmpty}>{tt('conversation.marksEmpty')}</Text>
+              }
+              onContentSizeChange={() => {
+                if (shouldAutoScrollRef.current) {
+                  shouldAutoScrollRef.current = false;
+                  listRef.current?.scrollToEnd({ animated: true });
+                }
+              }}
+              renderItem={({ item, index }) => (
+                <MarkRow
+                  mark={item}
+                  onDelete={() => {
+                    applyMarks(removeMark(marksRef.current, index));
+                  }}
+                  onEdit={() => {
+                    setEditingMarkIndex(index);
+                    setEditingMarkText(item.text);
+                  }}
+                />
+              )}
+              showsVerticalScrollIndicator={false}
+            />
+
+            {error ? <Text style={styles.errorBar}>{error}</Text> : null}
+
+            <MarkComposer
+              bottomInset={insets.bottom}
+              enabled={isRecordingOrPaused}
+              markAtMs={draftMarkMs}
+              onChangeText={handleDraftChange}
+              onSubmit={handleAddMark}
+              value={markDraft}
+            />
+          </>
+        )}
+      </KeyboardAvoidingView>
 
       <Modal
         animationType="fade"
@@ -715,7 +1080,16 @@ export default function ConversationRecordScreen() {
             style={StyleSheet.absoluteFill}
           />
           <View accessibilityViewIsModal style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{tt('conversation.editMarkTitle')}</Text>
+            <View style={styles.editHeader}>
+              <Text style={styles.modalTitle}>{tt('conversation.editMarkTitle')}</Text>
+              {editingMark ? (
+                <View style={styles.editBadge}>
+                  <Text style={styles.editBadgeText}>
+                    {formatMarkOffset(editingMark.offset_ms)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
             <TextInput
               accessibilityLabel={tt('conversation.editMarkLabel')}
               maxLength={2000}
@@ -736,8 +1110,8 @@ export default function ConversationRecordScreen() {
                 accessibilityRole="button"
                 onPress={() => {
                   if (editingMarkIndex !== null) {
-                    setMarks((prev) =>
-                      updateMarkText(prev, editingMarkIndex, editingMarkText),
+                    applyMarks(
+                      updateMarkText(marksRef.current, editingMarkIndex, editingMarkText),
                     );
                   }
                   setEditingMarkIndex(null);
@@ -751,10 +1125,32 @@ export default function ConversationRecordScreen() {
         </View>
       </Modal>
 
+      <ExitRecordingSheet
+        body={exitBody}
+        busy={saving || phase === 'stopping'}
+        continueLabel={tt('conversation.continueRecording')}
+        discardLabel={tt('conversation.discardRecording')}
+        finishAndSaveLabel={tt('conversation.finishAndSave')}
+        onContinue={handleExitContinue}
+        onDiscard={handleExitDiscard}
+        onFinishAndSave={() => {
+          void handleExitFinishAndSave();
+        }}
+        title={tt('conversation.exitTitle')}
+        visible={exitSheetOpen}
+      />
+
+      <NudgeOffsetSheet
+        offsetMs={nudgeMark?.offset_ms ?? 0}
+        onClose={() => setNudgeIndex(null)}
+        onNudge={handleNudgeMark}
+        visible={nudgeMark !== null && phase === 'review'}
+      />
+
       <ConfirmSheet
-        body={tt('conversation.discardBody')}
+        body={discardBody}
         cancelLabel={tt('note.cancel')}
-        confirmLabel={tt('conversation.discardConfirm')}
+        confirmLabel={tt('conversation.discardRecording')}
         onCancel={() => {
           pendingLeaveAction.current = null;
           setDiscardOpen(false);
@@ -762,9 +1158,25 @@ export default function ConversationRecordScreen() {
         onConfirm={() => {
           void confirmDiscardAndLeave();
         }}
-        title={tt('conversation.discardTitle')}
+        title={tt('conversation.discardRecordingTitle')}
         tone="danger"
         visible={discardOpen}
+      />
+
+      <SelectSheet
+        hint={tt('note.tabSheetHint')}
+        onClose={() => setTabSheetOpen(false)}
+        onSelect={(selectedName) => {
+          const picked = ownTabs.find((item) => item.name === selectedName);
+          if (picked) {
+            setSelectedTabId(picked.id);
+          }
+          setTabSheetOpen(false);
+        }}
+        options={ownTabs.map((item) => item.name)}
+        selected={selectedTabName}
+        title={tt('note.tabLabel')}
+        visible={tabSheetOpen}
       />
     </Screen>
   );
@@ -775,18 +1187,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: {
+  screen: {
     flex: 1,
-    paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.lg,
-    gap: spacing.md,
+  },
+  flex: {
+    flex: 1,
   },
   header: {
     height: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+  },
+  closeButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   headerTitle: {
     fontFamily: fonts.extrabold,
@@ -801,6 +1224,12 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  permissionWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    gap: spacing.md,
   },
   permissionCard: {
     alignItems: 'center',
@@ -821,92 +1250,59 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.textBody,
   },
-  timerCard: {
+  idleArea: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xxl,
+    paddingHorizontal: spacing.xl,
+  },
+  heroPress: {
     alignItems: 'center',
     gap: spacing.md,
-    padding: spacing.lg,
   },
-  statusRow: {
-    flexDirection: 'row',
+  recordHero: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
     alignItems: 'center',
-    gap: spacing.xs,
-  },
-  statusDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-  },
-  dotRecording: {
-    backgroundColor: '#D92D20',
-  },
-  dotPaused: {
-    backgroundColor: colors.accent,
-  },
-  dotFinished: {
-    backgroundColor: colors.primary,
-  },
-  dotIdle: {
-    backgroundColor: colors.textMuted,
-  },
-  statusLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textMuted,
-  },
-  timer: {
-    fontFamily: fonts.mono,
-    fontSize: 48,
-    lineHeight: 54,
-    color: colors.text,
-  },
-  controlsRow: {
-    width: '100%',
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  controlButton: {
-    flex: 1,
-  },
-  finishButton: {
-    backgroundColor: '#9B1C1C',
-  },
-  markComposer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  markInput: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: radii.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    paddingHorizontal: spacing.md,
-    fontFamily: fonts.regular,
-    fontSize: 15,
-    color: colors.text,
-  },
-  markInputDisabled: {
-    backgroundColor: colors.disabledBackground,
-    color: colors.textMuted,
-  },
-  markButton: {
-    minHeight: 48,
     justifyContent: 'center',
-    borderRadius: radii.lg,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.primary,
+    backgroundColor: '#D92D20',
+    shadowColor: '#9B1C1C',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    elevation: 6,
   },
-  markButtonDisabled: {
-    backgroundColor: colors.disabledBackground,
-  },
-  markButtonLabel: {
+  recordHeroLabel: {
     fontFamily: fonts.extrabold,
+    fontSize: 19,
+    lineHeight: 26,
+    color: colors.text,
+  },
+  consentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    maxWidth: 320,
+  },
+  consentText: {
+    flexShrink: 1,
+    fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 20,
-    color: colors.white,
+    color: colors.textMuted,
+  },
+  timelineContent: {
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    paddingBottom: spacing.xxl,
+  },
+  timelineEmpty: {
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   marksHeader: {
     flexDirection: 'row',
@@ -925,54 +1321,116 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.textMuted,
   },
-  marksList: {
-    gap: spacing.xs,
-    paddingBottom: spacing.xl,
-  },
   marksEmpty: {
     fontFamily: fonts.regular,
     fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 21,
+    textAlign: 'center',
     color: colors.textMuted,
   },
-  markRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    borderRadius: radii.md,
+  reviewContent: {
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+  },
+  reviewCard: {
+    gap: spacing.md,
+    borderRadius: radii.card,
     borderWidth: 1,
     borderColor: colors.divider,
+    padding: spacing.lg,
     backgroundColor: colors.surface,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.sm,
   },
-  markTimeBadge: {
-    borderRadius: radii.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    backgroundColor: colors.primarySoft,
+  reviewSummary: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 21,
+    color: colors.text,
   },
-  markTimeText: {
-    fontFamily: fonts.mono,
+  fieldGroup: {
+    gap: 6,
+  },
+  fieldLabel: {
+    fontFamily: fonts.bold,
     fontSize: 12,
     lineHeight: 16,
-    color: colors.primaryDark,
+    color: colors.textMuted,
   },
-  markText: {
-    flex: 1,
+  titleInput: {
+    height: 48,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
     fontFamily: fonts.regular,
-    fontSize: 14,
+    fontSize: 16,
+    color: colors.text,
+    backgroundColor: colors.background,
+  },
+  inputDisabled: {
+    backgroundColor: colors.disabledBackground,
+    color: colors.textMuted,
+  },
+  tabRow: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    borderRadius: radii.md,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.background,
+  },
+  tabRowText: {
+    flex: 1,
+    gap: 2,
+  },
+  tabValue: {
+    fontFamily: fonts.semibold,
+    fontSize: 15,
     lineHeight: 20,
     color: colors.text,
   },
-  markIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+  reviewMarksList: {
+    gap: spacing.sm,
+  },
+  reviewActions: {
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
+  discardButton: {
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  discardButtonLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: '#9B1C1C',
+  },
+  disabled: {
+    opacity: 0.55,
+  },
   error: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#9B1C1C',
+  },
+  errorCentered: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    color: '#9B1C1C',
+  },
+  errorBar: {
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.sm,
     fontFamily: fonts.semibold,
     fontSize: 13,
     lineHeight: 18,
@@ -999,25 +1457,23 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.text,
   },
-  modalLabel: {
-    fontFamily: fonts.bold,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textMuted,
+  editHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
   },
-  modalInput: {
-    height: 48,
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    paddingHorizontal: spacing.md,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: colors.text,
-    backgroundColor: colors.background,
+  editBadge: {
+    borderRadius: radii.sm,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    backgroundColor: colors.primarySoft,
   },
-  modalActions: {
-    marginTop: spacing.xs,
+  editBadgeText: {
+    fontFamily: fonts.mono,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.primaryDark,
   },
   editMarkInput: {
     minHeight: 90,

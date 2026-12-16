@@ -204,3 +204,127 @@ export function computePlaybackProgress(currentMs: number, durationMs: number): 
   }
   return Math.min(100, Math.round((currentMs / durationMs) * 1000) / 10);
 }
+
+// --- Conversation recording clock and mark timing ---------------------------
+// The recording clock is a monotonic base (performance.now in the screen) minus
+// accumulated paused time, so it excludes pauses exactly like the recorder does
+// and never lags behind the 200 ms status poll. Marks use the moment the
+// researcher typed the first character, not the moment they pressed send.
+
+export type RecordingClock = {
+  /** Monotonic timestamp (ms) when recording started. */
+  startedAtMs: number;
+  /** Sum of every paused interval that has already ended, in ms. */
+  pausedTotalMs: number;
+  /** Monotonic timestamp when the current pause began, or null while running. */
+  pausedAtMs: number | null;
+};
+
+/** Starts a recording clock at `nowMs`. */
+export function startRecordingClock(nowMs: number): RecordingClock {
+  return {
+    startedAtMs: Number.isFinite(nowMs) ? nowMs : 0,
+    pausedTotalMs: 0,
+    pausedAtMs: null,
+  };
+}
+
+/** Freezes the clock at `nowMs` when the recorder pauses. */
+export function pauseRecordingClock(
+  clock: RecordingClock,
+  nowMs: number,
+): RecordingClock {
+  if (clock.pausedAtMs !== null) {
+    return { ...clock };
+  }
+  const pausedAt = Number.isFinite(nowMs)
+    ? Math.max(nowMs, clock.startedAtMs)
+    : clock.startedAtMs;
+  return { ...clock, pausedAtMs: pausedAt };
+}
+
+/** Resumes the clock at `nowMs`, folding the completed pause into `pausedTotalMs`. */
+export function resumeRecordingClock(
+  clock: RecordingClock,
+  nowMs: number,
+): RecordingClock {
+  if (clock.pausedAtMs === null) {
+    return { ...clock };
+  }
+  const resumedAt = Number.isFinite(nowMs)
+    ? Math.max(nowMs, clock.pausedAtMs)
+    : clock.pausedAtMs;
+  return {
+    ...clock,
+    pausedTotalMs: clock.pausedTotalMs + (resumedAt - clock.pausedAtMs),
+    pausedAtMs: null,
+  };
+}
+
+/** Elapsed recording milliseconds since start, excluding every paused interval. */
+export function recordingClockElapsedMs(
+  clock: RecordingClock,
+  nowMs: number,
+): number {
+  // When paused, time stands still at `pausedAtMs` regardless of `nowMs`.
+  const reference =
+    clock.pausedAtMs ??
+    (Number.isFinite(nowMs) ? Math.max(nowMs, clock.startedAtMs) : clock.startedAtMs);
+  const elapsed = reference - clock.startedAtMs - clock.pausedTotalMs;
+  return elapsed > 0 ? Math.round(elapsed) : 0;
+}
+
+/**
+ * Timing rule for marks (Tiago's request): stamp the recording offset when the
+ * researcher types the first non-blank character and keep it while they write,
+ * even if they press send seconds later. Clearing the draft resets the stamp so
+ * the next mark starts from the new first keystroke.
+ */
+export function nextDraftStartMs(
+  previousDraft: string,
+  nextDraft: string,
+  previousStartMs: number | null,
+  nowMs: number,
+): number | null {
+  const hadText = previousDraft.trim().length > 0;
+  const hasText = nextDraft.trim().length > 0;
+  if (!hasText) {
+    return null;
+  }
+  if (!hadText) {
+    return Number.isFinite(nowMs) && nowMs > 0 ? Math.round(nowMs) : 0;
+  }
+  if (previousStartMs !== null && Number.isFinite(previousStartMs)) {
+    return previousStartMs;
+  }
+  return Number.isFinite(nowMs) && nowMs > 0 ? Math.round(nowMs) : 0;
+}
+
+/** Offset to stamp a mark with: the recorded typing start, falling back to the current offset. */
+export function resolveMarkOffsetMs(
+  draftStartMs: number | null,
+  currentOffsetMs: number,
+): number {
+  const chosen =
+    draftStartMs !== null && Number.isFinite(draftStartMs)
+      ? draftStartMs
+      : currentOffsetMs;
+  return Number.isFinite(chosen) && chosen > 0 ? Math.round(chosen) : 0;
+}
+
+/** Moves the mark at `index` to `offsetMs` (clamped at 0) and keeps the list ordered. */
+export function updateMarkOffset(
+  marks: readonly DiaryMark[],
+  index: number,
+  offsetMs: number,
+): DiaryMark[] {
+  if (index < 0 || index >= marks.length) {
+    return [...marks];
+  }
+  const safeOffset = Number.isFinite(offsetMs) && offsetMs > 0 ? Math.round(offsetMs) : 0;
+  return sortMarks(
+    marks.map((mark, itemIndex) =>
+      itemIndex === index ? { ...mark, offset_ms: safeOffset } : { ...mark },
+    ),
+  );
+}
