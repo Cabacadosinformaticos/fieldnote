@@ -37,22 +37,27 @@ export function Pill({ children, tone = 'neutral', icon }: PillProps) {
   return (
     <View style={[styles.pill, { backgroundColor: palette.backgroundColor }]}>
       {icon}
-      <Text style={[styles.label, { color: palette.color }]}>{children}</Text>
+      <Text
+        ellipsizeMode="tail"
+        numberOfLines={1}
+        style={[styles.label, { color: palette.color }]}
+      >
+        {children}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   pill: {
-    minHeight: 40,
+    height: 40,
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     alignSelf: 'center',
     borderRadius: radii.pill,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
   },
   label: {
     flexShrink: 1,

@@ -514,8 +514,7 @@ const styles = StyleSheet.create({
   },
   header: {
     gap: 2,
-    paddingBottom: 0,
-    marginBottom: -spacing.sm,
+    paddingBottom: spacing.xs,
   },
   title: {
     fontFamily: fonts.extrabold,

@@ -161,7 +161,7 @@ export default function TeamScanScreen() {
           variant="secondary"
           onDark
           icon={<Ionicons name="keypad-outline" size={22} color={colors.white} />}
-          onPress={() => router.push(teamHref('/team/code'))}
+          onPress={() => router.replace(teamHref('/team/code'))}
         />
       </View>
     </Screen>

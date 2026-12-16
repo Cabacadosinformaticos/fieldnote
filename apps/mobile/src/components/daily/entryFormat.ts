@@ -126,12 +126,23 @@ export function formatReceived(iso: string): string {
   });
 }
 
-/** Extracts the short inline preview answer for choice and drawing entries (text uses its own body). */
+/** Extracts the short inline preview answer for choice, text, and drawing entries. */
 export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
   if (entry.entryType === 'choice') {
     return entry.payload.choice;
   }
-  return entry.entryType === 'drawing' ? entry.payload.body : null;
+  if (entry.entryType === 'text' || entry.entryType === 'drawing') {
+    const body = entry.payload.body;
+    if (!body) {
+      return null;
+    }
+    const firstLine = body
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0);
+    return firstLine ?? null;
+  }
+  return null;
 }
 
 /** Filters outbox entries to the active study unless includeAll is requested. */
@@ -237,13 +248,26 @@ const REJECTED_ERROR_CODES = new Set([
   'entry_conflict',
   'validation_error',
   'unprocessable_content',
+  'http_400',
+  'http_404',
+  'http_410',
+  'http_413',
+  'http_415',
   'http_422',
   'http_409',
   'entry_type_not_allowed',
   'activity_not_found',
   'prompt_not_found',
+  'study_not_found',
   'prompt_closed',
   'study_closed',
+  'upload_http_400',
+  'upload_http_403',
+  'upload_http_404',
+  'upload_http_410',
+  'upload_http_413',
+  'upload_http_415',
+  'upload_http_422',
 ]);
 
 // Maps a stored outbox last_error code to the pt-PT i18n key for that failure class.
@@ -259,7 +283,11 @@ export function failureReason(code: string | null): DailyTranslationKey {
   if (code === 'device_token_missing') {
     return 'entry.failed.tokenMissing';
   }
-  if (code === 'media_missing') {
+  if (
+    code === 'media_missing' ||
+    code === 'media_not_found' ||
+    code === 'media_not_uploaded'
+  ) {
     return 'entry.failed.mediaMissing';
   }
   if (SESSION_ERROR_CODES.has(code)) {

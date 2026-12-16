@@ -61,6 +61,7 @@ type BackgroundPhoto = {
   mimeType: string;
   width: number;
   height: number;
+  fromGallery: boolean;
 };
 
 type RecordStage = 'background' | 'camera' | 'drawing';
@@ -121,7 +122,15 @@ function saveImageSources(
 ): MediaSource[] {
   return [
     { uri: drawingUri, mimeType: 'image/png' },
-    ...(photo ? [{ uri: photo.uri, mimeType: photo.mimeType }] : []),
+    ...(photo
+      ? [
+          {
+            uri: photo.uri,
+            mimeType: photo.mimeType,
+            copyOnly: photo.fromGallery,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -282,14 +291,14 @@ export default function DrawingRecordScreen() {
         setError(td('record.drawing.imageUnsupported'));
         return;
       }
-      // limpar a foto anterior antes de apontar para a nova
+      // Only delete camera temp captures on abandon; gallery picks belong to the user.
       discardPhoto();
-      photoUri.current = asset.uri;
       setPhoto({
         uri: asset.uri,
         mimeType,
         width: asset.width,
         height: asset.height,
+        fromGallery: true,
       });
       setStage('drawing');
     } catch {
@@ -319,6 +328,7 @@ export default function DrawingRecordScreen() {
         mimeType: cameraMimeType(result.uri),
         width: result.width,
         height: result.height,
+        fromGallery: false,
       });
       setAspectRatio(result.width / result.height);
       setCameraReady(false);
@@ -403,23 +413,25 @@ export default function DrawingRecordScreen() {
 
   const cameraPermissionNeeded = permission !== null && !permission.granted;
   const availableWidth = Math.max(160, dimensions.width - spacing.xl * 2);
-  // Room left for the header, instruction card, colour and thickness rows and the save footer, so the
-  // tools stay visible under the canvas without scrolling (440 hid the thickness row on a Pixel 8).
+  // Keep enough vertical room for the header, toolbar, and caption field without scrolling on Pixel 8.
   const maxCanvasHeight = Math.max(
     180,
-    dimensions.height - insets.top - insets.bottom - 600,
+    Math.min(240, dimensions.height - insets.top - insets.bottom - 590),
   );
   const canvasHeight = Math.min(availableWidth / aspectRatio, maxCanvasHeight);
   const canvasWidth = canvasHeight * aspectRatio;
 
   return (
-    <Screen contentStyle={styles.staticContent} edges={['top']}>
+    <Screen scroll={false} contentStyle={styles.staticContent} edges={['top']}>
       <StatusBar style="dark" />
       {leaveGuard.dialog}
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <ScrollView
-        contentContainerStyle={[styles.body, { paddingBottom: spacing.md }]}
+        contentContainerStyle={[
+          styles.body,
+          { paddingBottom: Math.max(spacing.xxl, insets.bottom + spacing.lg) },
+        ]}
         keyboardShouldPersistTaps="handled"
         style={styles.scroll}
         scrollEnabled={!drawingActive}
@@ -621,28 +633,33 @@ export default function DrawingRecordScreen() {
                 value={note}
               />
             </View>
+            {/* Place Save below the caption in the scroll flow so Anular/Limpar tudo never sit under a fixed footer. */}
+            <View style={styles.inlineSave}>
+              {error ? <Text style={styles.error}>{error}</Text> : null}
+              <Button
+                disabled={!hasStrokes || saving || drawingActive}
+                labelSize={17}
+                label={
+                  capturingDrawing
+                    ? td('record.drawing.preparing')
+                    : saving
+                      ? td('record.saving')
+                      : td('record.save')
+                }
+                onPress={() => void save()}
+              />
+              <Text style={styles.offline}>{td('record.offlineNote')}</Text>
+            </View>
           </View>
         ) : null}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        {stage === 'drawing' ? (
-          <Button
-            disabled={!hasStrokes || saving || drawingActive}
-            labelSize={17}
-            label={
-              capturingDrawing
-                ? td('record.drawing.preparing')
-                : saving
-                  ? td('record.saving')
-                  : td('record.save')
-            }
-            onPress={() => void save()}
-          />
-        ) : null}
-        <Text style={styles.offline}>{td('record.offlineNote')}</Text>
-      </View>
+      {stage !== 'drawing' ? (
+        <View style={[styles.footer, { paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Text style={styles.offline}>{td('record.offlineNote')}</Text>
+        </View>
+      ) : null}
     </Screen>
   );
 }
@@ -791,6 +808,10 @@ const styles = StyleSheet.create({
   footer: {
     paddingTop: spacing.sm,
     paddingHorizontal: spacing.xl,
+    gap: spacing.sm,
+  },
+  inlineSave: {
+    paddingTop: spacing.xs,
     gap: spacing.sm,
   },
   error: {

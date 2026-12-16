@@ -125,7 +125,7 @@ export default function EntriesScreen() {
 
       <View style={styles.header}>
         {currentParticipation ? (
-          <Text numberOfLines={1} style={styles.studyLine}>
+          <Text style={styles.studyLine}>
             {studyLineOf(
               currentParticipation,
               currentParticipation.status === 'active',

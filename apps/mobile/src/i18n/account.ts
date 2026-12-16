@@ -37,6 +37,7 @@ const account = {
   'account.emailNone': 'Nenhum e-mail associado',
   'account.linkedTitle': 'Estudos ligados',
   'account.linkedCount': '{count} estudos ligados a esta conta.',
+  'account.linkedCountOne': '1 estudo ligado a esta conta.',
   'account.noStudies': 'Ainda não há estudos ligados a esta conta.',
   'account.poolLinked': 'Bolsa de voluntários ligada',
   'account.link': 'Ligar os estudos deste telemóvel',
@@ -168,6 +169,8 @@ const account = {
   'pool.exitBody':
     'Nas Definições da app, em Bolsa de voluntários. O perfil é apagado logo nesse momento.',
   'pool.join': 'Entrar na bolsa',
+  'pool.memberBadge': 'Já faz parte da bolsa de voluntários',
+  'pool.manage': 'Ver estado da bolsa',
   'pool.notNow': 'Agora não',
 
   'poolProfile.title': 'O seu perfil',

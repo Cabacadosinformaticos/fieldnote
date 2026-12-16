@@ -5,7 +5,15 @@ import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountClient, api } from '@/api/client';
 import { getAndroidId } from '@/api/device';
@@ -397,143 +405,167 @@ export default function InvitationScreen() {
       ? blockedStateView(effectiveView.status, effectiveView.erasureDueAt)
       : null;
 
+  const insets = useSafeAreaInsets();
+
   return (
-    <Screen contentStyle={[styles.content, poster ? styles.contentPoster : styles.contentCode]}>
+    <Screen scroll={false} contentStyle={styles.staticRoot} edges={['top']}>
       <StatusBar style="dark" />
 
-      <View style={styles.header}>
-        <BackButton onPress={goBackKeepingCode} />
-      </View>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          poster ? styles.contentPoster : styles.contentCode,
+          effectiveView.kind !== 'ready' && {
+            paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.md),
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
+        <View style={styles.header}>
+          <BackButton onPress={goBackKeepingCode} />
+        </View>
 
-      {effectiveView.kind === 'ready' && study && lookup ? (
-        <>
-          <Text style={typography.title}>{t('invitation.title')}</Text>
+        {effectiveView.kind === 'ready' && study && lookup ? (
+          <>
+            <Text style={typography.title}>{t('invitation.title')}</Text>
 
-          <Card style={styles.studyCard}>
-            <View style={styles.studyIntro}>
-              <Text style={typography.heading}>{study.title}</Text>
-              {study.description ? (
-                <Text style={styles.description}>{study.description}</Text>
-              ) : null}
-              {lookup.code_kind === 'study' ? (
-                <Text style={styles.codeKind}>
-                  {lookup.requires_approval
-                    ? tj('invitation.studyCodeNote')
-                    : tj('invitation.studyCodeImmediate')}
-                </Text>
-              ) : null}
-            </View>
+            <Card style={styles.studyCard}>
+              <View style={styles.studyIntro}>
+                <Text style={typography.heading}>{study.title}</Text>
+                {study.description ? (
+                  <Text style={styles.description}>{study.description}</Text>
+                ) : null}
+                {lookup.code_kind === 'study' ? (
+                  <Text style={styles.codeKind}>
+                    {lookup.requires_approval
+                      ? tj('invitation.studyCodeNote')
+                      : tj('invitation.studyCodeImmediate')}
+                  </Text>
+                ) : null}
+              </View>
 
-            <View style={styles.divider} />
+              <View style={styles.divider} />
 
-            <View style={styles.details}>
-              {details.map((detail) => (
-                <View key={detail.label} style={styles.detailRow}>
-                  <View style={styles.detailIcon}>
-                    <Ionicons name={detail.icon} size={20} color={colors.primary} />
+              <View style={styles.details}>
+                {details.map((detail) => (
+                  <View key={detail.label} style={styles.detailRow}>
+                    <View style={styles.detailIcon}>
+                      <Ionicons name={detail.icon} size={20} color={colors.primary} />
+                    </View>
+                    <View style={styles.detailText}>
+                      <Text style={styles.detailLabel}>{detail.label}</Text>
+                      <Text style={styles.detailValue}>{detail.value}</Text>
+                    </View>
                   </View>
-                  <View style={styles.detailText}>
-                    <Text style={styles.detailLabel}>{detail.label}</Text>
-                    <Text style={styles.detailValue}>{detail.value}</Text>
-                  </View>
-                </View>
-              ))}
-            </View>
-          </Card>
+                ))}
+              </View>
+            </Card>
 
-          {lookup.requires_approval ? (
-            <View style={styles.approvalBox}>
+            {lookup.requires_approval ? (
+              <View style={styles.approvalBox}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={20}
+                  color={colors.primaryDark}
+                />
+                <Text style={styles.approvalText}>{tj('invitation.approvalNotice')}</Text>
+              </View>
+            ) : null}
+          </>
+        ) : effectiveView.kind === 'blocked' && blockedView ? (
+          <>
+            <Text style={typography.title}>{blockedView.title}</Text>
+
+            <Card style={styles.stateCard}>
               <Ionicons
-                name="information-circle-outline"
-                size={20}
+                name={blockedView.icon}
+                size={28}
                 color={colors.primaryDark}
               />
-              <Text style={styles.approvalText}>{tj('invitation.approvalNotice')}</Text>
+              {effectiveView.studyTitle ? (
+                <Text style={styles.stateTitle}>{effectiveView.studyTitle}</Text>
+              ) : null}
+              <Text style={styles.stateText}>{blockedView.body}</Text>
+            </Card>
+
+            <View style={styles.spacer} />
+
+            <View style={styles.actions}>
+              <Button label={t('common.back')} onPress={goBackKeepingCode} />
             </View>
-          ) : null}
+          </>
+        ) : effectiveView.kind === 'error' ? (
+          <>
+            <Text style={typography.title}>{effectiveView.title}</Text>
 
-          <View style={styles.spacer} />
+            <Card style={styles.stateCard}>
+              <Ionicons
+                name="alert-circle-outline"
+                size={28}
+                color={colors.primaryDark}
+              />
+              <Text style={styles.stateText}>{effectiveView.body}</Text>
+            </Card>
 
-          <View style={styles.actions}>
-            <Button
-              label={t('invitation.accept')}
-              onPress={() => router.push('/join/consent')}
-            />
-            <Button
-              label={t('invitation.decline')}
-              variant="secondary"
+            <View style={styles.spacer} />
+
+            <View style={styles.actions}>
+              {effectiveView.retryable ? (
+                <Button
+                  label={tj('invitation.retry')}
+                  onPress={() => setAttempt((value) => value + 1)}
+                />
+              ) : null}
+              <Button
+                label={t('common.back')}
+                variant={effectiveView.retryable ? 'secondary' : 'primary'}
+                onPress={goBackKeepingCode}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <Card style={styles.stateCard}>
+              <ActivityIndicator color={colors.primary} size="small" />
+              <Text style={styles.stateText}>{tj('invitation.loading')}</Text>
+            </Card>
+
+            <View style={styles.spacer} />
+          </>
+        )}
+      </ScrollView>
+
+      {effectiveView.kind === 'ready' && study && lookup ? (
+        <View
+          style={[
+            styles.stickyFooter,
+            { paddingBottom: Math.max(spacing.md, insets.bottom + spacing.xs) },
+          ]}
+        >
+          <Button
+            label={t('invitation.accept')}
+            onPress={() => router.push('/join/consent')}
+          />
+          <View style={styles.secondaryActions}>
+            <Pressable
+              accessibilityRole="button"
               onPress={() => setShowDecline(true)}
-            />
+              style={({ pressed }) => [styles.secondaryLink, pressed && styles.pressed]}
+            >
+              <Text style={styles.secondaryLinkText}>{t('invitation.decline')}</Text>
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               onPress={() => setShowLater(true)}
-              style={({ pressed }) => [styles.later, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.secondaryLink, pressed && styles.pressed]}
             >
               <Text style={styles.laterLabel}>{tj('invitation.later')}</Text>
             </Pressable>
           </View>
-        </>
-      ) : effectiveView.kind === 'blocked' && blockedView ? (
-        <>
-          <Text style={typography.title}>{blockedView.title}</Text>
-
-          <Card style={styles.stateCard}>
-            <Ionicons
-              name={blockedView.icon}
-              size={28}
-              color={colors.primaryDark}
-            />
-            {effectiveView.studyTitle ? (
-              <Text style={styles.stateTitle}>{effectiveView.studyTitle}</Text>
-            ) : null}
-            <Text style={styles.stateText}>{blockedView.body}</Text>
-          </Card>
-
-          <View style={styles.spacer} />
-
-          <View style={styles.actions}>
-            <Button label={t('common.back')} onPress={goBackKeepingCode} />
-          </View>
-        </>
-      ) : effectiveView.kind === 'error' ? (
-        <>
-          <Text style={typography.title}>{effectiveView.title}</Text>
-
-          <Card style={styles.stateCard}>
-            <Ionicons
-              name="alert-circle-outline"
-              size={28}
-              color={colors.primaryDark}
-            />
-            <Text style={styles.stateText}>{effectiveView.body}</Text>
-          </Card>
-
-          <View style={styles.spacer} />
-
-          <View style={styles.actions}>
-            {effectiveView.retryable ? (
-              <Button
-                label={tj('invitation.retry')}
-                onPress={() => setAttempt((value) => value + 1)}
-              />
-            ) : null}
-            <Button
-              label={t('common.back')}
-              variant={effectiveView.retryable ? 'secondary' : 'primary'}
-              onPress={goBackKeepingCode}
-            />
-          </View>
-        </>
-      ) : (
-        <>
-          <Card style={styles.stateCard}>
-            <ActivityIndicator color={colors.primary} size="small" />
-            <Text style={styles.stateText}>{tj('invitation.loading')}</Text>
-          </Card>
-
-          <View style={styles.spacer} />
-        </>
-      )}
+        </View>
+      ) : null}
 
       <ConfirmSheet
         body={tj(
@@ -563,7 +595,41 @@ export default function InvitationScreen() {
 }
 
 const styles = StyleSheet.create({
+  staticRoot: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
+  stickyFooter: {
+    paddingTop: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    gap: spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.divider,
+    backgroundColor: colors.background,
+  },
+  secondaryActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    gap: spacing.sm,
+  },
+  secondaryLink: {
+    minHeight: 40,
+    paddingHorizontal: spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryLinkText: {
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.textBody,
+  },
   content: {
+    flexGrow: 1,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
     paddingBottom: spacing.lg,

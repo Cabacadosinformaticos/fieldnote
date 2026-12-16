@@ -131,18 +131,20 @@ export function StudyCard({
             ) : null}
           </View>
 
-          <View style={styles.meta}>
-            {active ? <View style={styles.dot} /> : null}
-            <Text
-              numberOfLines={2}
-              style={[styles.metaText, !active && styles.metaTextMuted]}
-            >
-              {
-                // requestLabel overrides the status note when there are open prompts waiting.
-                requestLabel ?? metaFor(study)
-              }
-            </Text>
-          </View>
+          {requestLabel || study.state !== 'active' ? (
+            <View style={styles.meta}>
+              {active ? <View style={styles.dot} /> : null}
+              <Text
+                numberOfLines={2}
+                style={[styles.metaText, !active && styles.metaTextMuted]}
+              >
+                {
+                  // requestLabel overrides the status note when there are open prompts waiting.
+                  requestLabel ?? metaFor(study)
+                }
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />

@@ -1,6 +1,7 @@
 // Entry detail screen ("/entry/[id]"): displays a captured outbox entry, its media/answer,
 // delivery metadata, and retry/discard controls when an upload fails.
 import { Ionicons } from '@expo/vector-icons';
+import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -21,6 +22,7 @@ import {
   scaleAnswerOf,
 } from '@/components/daily/entryFormat';
 import { ScaleFace } from '@/components/daily/ScaleFace';
+import { formatDiaryCoordinates } from '@/diary/format';
 import { td } from '@/i18n/td';
 import { useOutboxEntry } from '@/queue/hooks';
 import { deleteOutboxEntry, requeueEntry } from '@/queue/outbox';
@@ -47,6 +49,17 @@ function sentMediaLabel(type: CaptureType): string | null {
 }
 
 // Renders local preview for queued/failed media, or a locked placeholder once uploaded and purged.
+function localFileExists(uri: string | null | undefined): boolean {
+  if (!uri) {
+    return false;
+  }
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
 function MediaBlock({ entry }: { entry: OutboxEntry }) {
   const sent = entry.state === 'sent';
 
@@ -54,10 +67,13 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
     // Drawings can carry an optional background photo plus the transparent PNG strokes layer.
     const drawing = entry.media.find((item) => item.mimeType === 'image/png');
     const background = entry.media.find((item) => item.mimeType !== 'image/png');
-    if (drawing?.localPath && !sent) {
+    if (drawing?.localPath && localFileExists(drawing.localPath)) {
+      const hasBackground = Boolean(
+        background?.localPath && localFileExists(background.localPath),
+      );
       return (
         <View style={styles.drawing}>
-          {background?.localPath ? (
+          {hasBackground && background?.localPath ? (
             <Image
               accessibilityLabel={td('entry.drawingPhotoLabel')}
               contentFit="fill"
@@ -86,7 +102,7 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
 
   const local = entry.media[0]?.localPath;
   if (entry.entryType === 'photo') {
-    if (local && !sent) {
+    if (local && localFileExists(local)) {
       return (
         <Image
           accessibilityLabel={td('entry.photoLabel')}
@@ -184,10 +200,7 @@ export default function EntryDetailScreen() {
   if (typeof latitude === 'number' && typeof longitude === 'number') {
     rows.push({
       label: td('entry.location'),
-      value: td('entry.locationCoords', {
-        lat: latitude.toFixed(4),
-        lon: longitude.toFixed(4),
-      }),
+      value: formatDiaryCoordinates(latitude, longitude),
     });
   }
 
@@ -245,7 +258,7 @@ export default function EntryDetailScreen() {
               type: td(captureTypeLabelKeys[entry.entryType]),
             })}
           </Text>
-          <Text numberOfLines={1} style={styles.headerTitle}>
+          <Text style={styles.headerTitle}>
             {entry.activityTitle}
           </Text>
         </View>
@@ -447,6 +460,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
+    backgroundColor: 'transparent',
   },
   mediaPlaceholder: {
     minHeight: 140,

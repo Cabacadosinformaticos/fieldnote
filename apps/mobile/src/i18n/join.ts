@@ -66,7 +66,7 @@ const join = {
   'availability.range': '{from} às {to}',
   'availability.editRange': 'Alterar o intervalo {range}',
   'availability.removeRange': 'Remover o intervalo {range}',
-  'availability.quickLabel': 'Adicionar já feito',
+  'availability.quickLabel': 'Sugestões rápidas',
   'availability.quickMorning': 'Manhã',
   'availability.quickAfternoon': 'Tarde',
   'availability.quickEvening': 'Noite',

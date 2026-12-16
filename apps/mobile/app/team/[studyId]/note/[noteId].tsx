@@ -868,15 +868,27 @@ export default function TeamNoteEditorScreen() {
             <Text style={styles.metaLabel}>{tt('note.locationLabel')}</Text>
 
             {latitude !== null && longitude !== null ? (
+              <Text
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                numberOfLines={1}
+                style={styles.locationCoords}
+              >
+                {formatDiaryCoordinates(latitude, longitude, accuracyM)}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.locationActionRow}>
+            {latitude !== null && longitude !== null ? (
               <>
-                <View style={styles.locationValues}>
-                  <Text numberOfLines={2} style={styles.locationCoords}>
-                    {formatDiaryCoordinates(latitude, longitude, accuracyM)}
-                  </Text>
+                <View style={styles.locationSubWrap}>
                   {fetchingWeather ? (
                     <Text style={styles.locationSub}>{tt('note.weatherLoading')}</Text>
                   ) : weatherLine ? (
-                    <Text style={styles.weatherLine}>{weatherLine}</Text>
+                    <Text numberOfLines={1} style={styles.weatherLine}>
+                      {weatherLine}
+                    </Text>
                   ) : null}
                 </View>
                 <Pressable
@@ -1383,18 +1395,28 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
   },
   locationBlock: {
-    gap: 2,
+    gap: spacing.xs,
+    paddingBottom: spacing.xs,
+  },
+  locationActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingLeft: 34,
+    paddingRight: spacing.md,
   },
   locationAddWrap: {
     flex: 1,
     alignItems: 'flex-end',
   },
-  locationValues: {
+  locationSubWrap: {
     flex: 1,
-    alignItems: 'flex-end',
-    gap: 1,
+    minWidth: 0,
   },
   locationCoords: {
+    flex: 1,
+    minWidth: 0,
     fontFamily: fonts.mono,
     fontSize: 12,
     lineHeight: 17,

@@ -381,9 +381,11 @@ export default function AccountScreen() {
           <View style={styles.card}>
             <Text style={styles.cardTitle}>{ta('account.linkedTitle')}</Text>
             <Text style={styles.cardBody}>
-              {ta('account.linkedCount', {
-                count: account.participations.length,
-              })}
+              {account.participations.length === 1
+                ? ta('account.linkedCountOne')
+                : ta('account.linkedCount', {
+                    count: account.participations.length,
+                  })}
             </Text>
             {account.participations.length === 0 ? (
               <Text style={styles.cardBody}>{ta('account.noStudies')}</Text>

@@ -19,6 +19,7 @@ import { hideTopBanner, TopBannerProvider } from '@/components/TopBanner';
 import { startTeamSync } from '@/diary';
 import { startNotifications } from '@/notifications';
 import { syncLocalPlan } from '@/notifications/localPlan';
+import { startQueue } from '@/queue';
 import { JoinProvider } from '@/state/join';
 import { StudyFocusProvider } from '@/state/studyFocus';
 import { colors } from '@/theme';
@@ -49,6 +50,7 @@ export default function RootLayout() {
   // first route is still deciding where to go.
   useEffect(() => {
     startNotifications();
+    startQueue();
     startTeamSync();
     void syncLocalPlan();
     const subscription = AppState.addEventListener('change', (state) => {

@@ -49,11 +49,11 @@ const team = {
 
   'diary.sync.synced': 'Sincronizado',
   'diary.sync.syncing': 'A sincronizar',
-  'diary.sync.pendingOne': '1 alteração por enviar',
-  'diary.sync.pending': '{count} alterações por enviar',
+  'diary.sync.pendingOne': '1 por enviar',
+  'diary.sync.pending': '{count} por enviar',
   'diary.sync.offline': 'Sem rede',
-  'diary.sync.offlinePendingOne': 'Sem rede · 1 alteração por enviar',
-  'diary.sync.offlinePending': 'Sem rede · {count} alterações por enviar',
+  'diary.sync.offlinePendingOne': 'Sem rede · 1 por enviar',
+  'diary.sync.offlinePending': 'Sem rede · {count} por enviar',
 
   'diary.scope.mine': 'O meu diário',
   'diary.scope.team': 'Equipa',

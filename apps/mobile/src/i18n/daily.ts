@@ -178,7 +178,7 @@ const daily = {
   'record.drawing.takePhoto': 'Tirar uma foto',
   'record.drawing.choosePhoto': 'Escolher da galeria',
   'record.drawing.help':
-    'Pode desenhar numa folha branca ou sobre uma foto. A frase é a única alternativa textual para o desenho.',
+    'Pode desenhar numa folha branca ou sobre uma foto. Se juntar uma frase, ela serve de descrição para quem não consegue ver o desenho.',
   'record.drawing.colors': 'Cor do traço',
   'record.drawing.color.black': 'Preto',
   'record.drawing.color.red': 'Vermelho',
@@ -197,7 +197,8 @@ const daily = {
     'Todos os traços serão removidos. Esta ação não pode ser desfeita.',
   'record.drawing.clearConfirm': 'Limpar tudo',
   'record.drawing.noteLabel': 'Uma frase sobre o desenho (opcional)',
-  'record.drawing.noteHelp': 'Esta frase é a única alternativa textual para a imagem.',
+  'record.drawing.noteHelp':
+    'Serve de descrição para quem não consegue ver o desenho.',
   'record.drawing.notePlaceholder': 'Escreva uma frase curta',
   'record.drawing.full': 'O desenho já está cheio. Desfaça ou guarde.',
   'record.drawing.preparing': 'A preparar o desenho…',

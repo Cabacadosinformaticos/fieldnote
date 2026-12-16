@@ -282,7 +282,7 @@ export default function TodayScreen() {
 
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text numberOfLines={1} style={styles.studyLine}>
+          <Text style={styles.studyLine}>
             {studyLineOf(primaryParticipation, focusedActive)}
           </Text>
           <Text style={styles.title}>{td('today.title')}</Text>

@@ -567,7 +567,7 @@ const styles = StyleSheet.create({
   },
   previewOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
     padding: spacing.lg,

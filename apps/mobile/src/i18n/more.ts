@@ -157,7 +157,7 @@ const more = {
   'settings.version': 'Fieldnote · versão 1.0',
 
   'erase.title': 'Apagar os meus dados',
-  'erase.study': 'Estudo {study}',
+  'erase.study': 'Estudo: {study}',
   'erase.nowTitle': 'Agora',
   'erase.nowB1': 'Deixa de receber pedidos e a sua participação termina.',
   'erase.nowB2':

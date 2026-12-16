@@ -21,7 +21,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -70,8 +69,6 @@ export default function AudioRecordScreen() {
     activityId: string;
     promptId?: string;
   }>();
-  const insets = useSafeAreaInsets();
-  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const recorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
@@ -292,8 +289,8 @@ export default function AudioRecordScreen() {
 
   return (
     <Screen
-      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
-      edges={['top']}
+      contentStyle={[styles.content, { paddingBottom: spacing.xxl }]}
+      edges={['top', 'bottom']}
     >
       <StatusBar style="dark" />
 

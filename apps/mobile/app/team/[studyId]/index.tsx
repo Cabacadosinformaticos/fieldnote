@@ -490,7 +490,7 @@ export default function TeamDiaryScreen() {
                 >
                   <Card style={styles.noteCard}>
                     <View style={styles.noteTitleRow}>
-                      <Text numberOfLines={1} style={styles.noteTitle}>
+                      <Text numberOfLines={2} style={styles.noteTitle}>
                         {preview.title}
                       </Text>
                       {note.dirty ? (
@@ -785,12 +785,13 @@ const styles = StyleSheet.create({
   },
   noteTitleRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: spacing.sm,
   },
   noteTitle: {
     flex: 1,
+    minWidth: 0,
     fontFamily: fonts.extrabold,
     fontSize: 17,
     lineHeight: 23,
@@ -803,12 +804,14 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
   },
   unsentBadge: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     borderRadius: radii.pill,
     paddingHorizontal: 8,
     paddingVertical: 3,
+    marginTop: 2,
     backgroundColor: '#FFF3DC',
   },
   unsentDot: {

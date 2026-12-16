@@ -343,43 +343,46 @@ export default function PhotoRecordScreen() {
             </Pressable>
           </View>
         ) : (
-          <View style={styles.camera}>
-            {permission === null ? (
-              <ActivityIndicator color={colors.primaryDark} />
-            ) : (
-              <CameraView
-                facing="back"
-                onCameraReady={() => setCameraReady(true)}
-                onMountError={() => setError(td('record.camera.error'))}
-                ref={cameraRef}
-                style={StyleSheet.absoluteFill}
-              />
-            )}
-            <Pressable
-              accessibilityLabel={td('record.photo.shutter')}
-              accessibilityRole="button"
-              disabled={!cameraReady || capturing}
-              onPress={() => {
-                void takePhoto();
-              }}
-              style={({ pressed }) => [
-                styles.shutter,
-                (!cameraReady || capturing) && styles.shutterDisabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              {capturing ? (
-                <ActivityIndicator color={colors.text} />
+          <View style={styles.cameraStage}>
+            <View style={styles.camera}>
+              {permission === null ? (
+                <ActivityIndicator color={colors.primaryDark} />
               ) : (
-                <Ionicons name="camera" size={28} color={colors.text} />
+                <CameraView
+                  facing="back"
+                  onCameraReady={() => setCameraReady(true)}
+                  onMountError={() => setError(td('record.camera.error'))}
+                  ref={cameraRef}
+                  style={StyleSheet.absoluteFill}
+                />
               )}
-            </Pressable>
+              <Pressable
+                accessibilityLabel={td('record.photo.shutter')}
+                accessibilityRole="button"
+                disabled={!cameraReady || capturing}
+                onPress={() => {
+                  void takePhoto();
+                }}
+                style={({ pressed }) => [
+                  styles.shutter,
+                  (!cameraReady || capturing) && styles.shutterDisabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {capturing ? (
+                  <ActivityIndicator color={colors.text} />
+                ) : (
+                  <Ionicons name="camera" size={28} color={colors.text} />
+                )}
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               disabled={selectingGallery || capturing}
               onPress={() => void chooseFromGallery()}
               style={({ pressed }) => [
                 styles.galleryButton,
+                styles.galleryButtonInline,
                 (selectingGallery || capturing) && styles.shutterDisabled,
                 pressed && styles.pressed,
               ]}
@@ -503,6 +506,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: colors.text,
   },
+  cameraStage: {
+    gap: spacing.sm,
+  },
   camera: {
     height: 280,
     alignItems: 'center',
@@ -527,15 +533,14 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
   galleryButton: {
-    position: 'absolute',
-    bottom: spacing.lg,
-    left: spacing.md,
     minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.divider,
     borderRadius: radii.md,
     backgroundColor: colors.surface,
   },
@@ -546,9 +551,6 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
   },
   galleryButtonInline: {
-    position: 'relative',
-    left: 0,
-    bottom: 0,
     alignSelf: 'stretch',
   },
   permissionCard: {

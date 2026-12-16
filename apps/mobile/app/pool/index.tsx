@@ -1,11 +1,12 @@
 // Research pool opt-in introduction screen explaining voluntary participation and privacy.
 // Automatically skips to /pool/settings if the device already holds a pool credential.
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ComponentProps } from 'react';
-import { useEffect } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
 import { Button } from '@/components/Button';
@@ -46,19 +47,43 @@ const reasons: {
 
 /** Intro screen inviting the user to join the participant pool. */
 export default function PoolIntroScreen() {
-  // Skip the pitch if the user already has a stored pool credential on this phone.
-  useEffect(() => {
-    void getPoolCredential()
-      .then((credential) => {
-        if (credential) {
-          router.replace(accountHref('/pool/settings'));
-        }
-      })
-      .catch(() => undefined); // silent catch: no credential just means stay on the intro
-  }, []);
+  const insets = useSafeAreaInsets();
+  const [isMember, setIsMember] = useState(false);
+  const autoRedirectChecked = useRef(false);
+
+  // Re-check credential on every focus so returning from /pool/settings shows member state,
+  // while initial arrival when already a member skips straight to /pool/settings once.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void getPoolCredential()
+        .then((credential) => {
+          if (!active) {
+            return;
+          }
+          const member = Boolean(credential);
+          setIsMember(member);
+          if (member && !autoRedirectChecked.current) {
+            autoRedirectChecked.current = true;
+            router.replace(accountHref('/pool/settings'));
+            return;
+          }
+          autoRedirectChecked.current = true;
+        })
+        .catch(() => undefined); // silent catch: no credential just means stay on the intro
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   return (
-    <Screen contentStyle={styles.content}>
+    <Screen
+      contentStyle={[
+        styles.content,
+        { paddingBottom: Math.max(spacing.xxl, insets.bottom + spacing.xl) },
+      ]}
+    >
       <StatusBar style="dark" />
 
       <View style={styles.header}>
@@ -91,16 +116,31 @@ export default function PoolIntroScreen() {
       <View style={styles.spacer} />
 
       <View style={styles.actions}>
-        <Button
-          label={ta('pool.join')}
-          onPress={() => router.push(accountHref('/pool/profile'))}
-        />
+        {isMember ? (
+          <>
+            <View style={styles.memberBanner}>
+              <Ionicons name="checkmark-circle" size={20} color={colors.primaryDark} />
+              <Text style={styles.memberBannerText}>{ta('pool.memberBadge')}</Text>
+            </View>
+            <Button
+              label={ta('pool.manage')}
+              onPress={() => router.push(accountHref('/pool/settings'))}
+            />
+          </>
+        ) : (
+          <Button
+            label={ta('pool.join')}
+            onPress={() => router.push(accountHref('/pool/profile'))}
+          />
+        )}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.back()}
           style={({ pressed }) => [styles.notNow, pressed && styles.pressed]}
         >
-          <Text style={styles.notNowLabel}>{ta('pool.notNow')}</Text>
+          <Text style={styles.notNowLabel}>
+            {isMember ? ta('common.back') : ta('pool.notNow')}
+          </Text>
         </Pressable>
       </View>
     </Screen>
@@ -180,8 +220,25 @@ const styles = StyleSheet.create({
   actions: {
     gap: 10,
   },
+  memberBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    backgroundColor: colors.primarySoft,
+  },
+  memberBannerText: {
+    fontFamily: fonts.bold,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.primaryDark,
+  },
   notNow: {
-    height: 48,
+    minHeight: 48,
+    paddingVertical: spacing.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },

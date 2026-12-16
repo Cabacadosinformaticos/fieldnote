@@ -22,6 +22,14 @@ import {
   resetInterruptedEntries,
   updateEntryMedia,
 } from './outbox';
+import {
+  classifyFailure,
+  classifyUploadStatus,
+  isExhaustedNonNetworkAttempt,
+  isUsableLocalMedia,
+  shouldResetStaleMediaIds,
+  type FailureClass,
+} from './recovery';
 import { sendPendingPromptEvents } from './promptEvents';
 import { backoffMs, needsSecondFlushPass, uploadTimeoutMs } from './stable';
 import type { MediaAttachment, OutboxEntry } from './types';
@@ -36,14 +44,7 @@ type FlushReport = {
   offline: boolean;
 };
 
-export type FailureClass = 'transient' | 'local_session' | 'rejected';
-
-const MAX_TOKEN_MISSING_ATTEMPTS = 5;
-
-const REJECTED_NOT_FOUND_CODES = new Set([
-  'activity_not_found',
-  'prompt_not_found',
-]);
+export type { FailureClass };
 
 // Internal error carrying both a diagnostic code for the UI and its retry class.
 class SendError extends Error {
@@ -69,43 +70,13 @@ function apiErrorCode(error: unknown): string | null {
   return typeof code === 'string' ? code : null;
 }
 
-// Maps an HTTP status and API/local error code to one of the three failure classes.
-// Examples:
-//   classifyFailure(503, 'service_unavailable') => 'transient'
-//   classifyFailure(401, 'unauthorized') => 'local_session'
-//   classifyFailure(409, 'prompt_not_open') => 'transient'
-//   classifyFailure(409, 'prompt_already_answered') => 'rejected'
-export function classifyFailure(
-  status: number | undefined,
-  code: string | null,
-): FailureClass {
-  // Specific codes win over status: a prompt not yet released will open later, and a missing
-  // token or local file is a phone-side failure even without an HTTP response.
-  if (code === 'prompt_not_open' || code === 'device_token_missing') {
-    return 'transient';
-  }
-  if (code === 'media_missing') {
-    return 'local_session';
-  }
-  if (status === 401 || status === 403) {
-    return 'local_session';
-  }
-  if (status === 422 || status === 409) {
-    return 'rejected';
-  }
-  if (status === 404 && code !== null && REJECTED_NOT_FOUND_CODES.has(code)) {
-    return 'rejected';
-  }
-  if (status === undefined || status >= 500 || status === 408 || status === 429) {
-    return 'transient';
-  }
-  return 'transient';
-}
+export { classifyFailure };
 
-// Wraps an HTTP/API failure into a SendError with its lifecycle failure class.
+// Wraps an HTTP/API failure into a SendError with its HTTP status, API code, and failure class.
 function responseError(status: number | undefined, error: unknown): SendError {
   const code = apiErrorCode(error) ?? (status ? `http_${status}` : 'network');
-  return new SendError(code, classifyFailure(status, code));
+  const sendError = new SendError(code, classifyFailure(status, code));
+  return Object.assign(sendError, { status, code });
 }
 
 // Restricts presigned upload methods to valid write verbs, defaulting to PUT.
@@ -124,6 +95,20 @@ async function uploadMedia(
 ): Promise<MediaAttachment> {
   if (media.mediaObjectId) {
     return media;
+  }
+
+  // Check local media before requesting an upload ticket so missing or zero-byte files fail
+  // immediately as media_missing instead of triggering HTTP 4xx retries as "À espera de rede".
+  let file: File;
+  let exists = false;
+  try {
+    file = new File(media.localPath);
+    exists = file.exists;
+  } catch {
+    throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
+  }
+  if (!isUsableLocalMedia(media.localPath, media.sizeBytes, exists)) {
+    throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
   }
 
   let ticket;
@@ -145,11 +130,6 @@ async function uploadMedia(
       throw error;
     }
     throw new SendError('network', 'transient');
-  }
-
-  const file = new File(media.localPath);
-  if (!file.exists) {
-    throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
   }
 
   const controller = new AbortController();
@@ -174,12 +154,26 @@ async function uploadMedia(
       timeoutPromise,
     ]);
     if (uploaded.status < 200 || uploaded.status >= 300) {
-      // Signed upload URLs expire; retrying asks the API for a fresh ticket.
-      throw new SendError(`upload_http_${uploaded.status}`, 'transient');
+      throw new SendError(
+        `upload_http_${uploaded.status}`,
+        classifyUploadStatus(uploaded.status),
+      );
     }
   } catch (error) {
     if (error instanceof SendError) {
       throw error;
+    }
+    // Re-check disk presence when native upload throws so an interrupted/missing file becomes
+    // media_missing rather than spinning forever in 'queued'.
+    try {
+      if (!new File(media.localPath).exists) {
+        throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
+      }
+    } catch (inner) {
+      if (inner instanceof SendError) {
+        throw inner;
+      }
+      throw new SendError('media_missing', classifyFailure(undefined, 'media_missing'));
     }
     throw new SendError('upload_failed', 'transient');
   } finally {
@@ -191,30 +185,11 @@ async function uploadMedia(
   return { ...media, mediaObjectId: ticket.media_object_id };
 }
 
-/**
- * Uploads any pending media attachments (persisting each `mediaObjectId` immediately) and then
- * POSTs the entry payload to `/api/v1/entries`. Aborts cleanly if erasure begins mid-flight.
- */
-async function sendEntry(
+async function postEntryPayload(
   client: DeviceClient,
   entry: OutboxEntry,
+  media: MediaAttachment[],
 ): Promise<string> {
-  const media = [...entry.media];
-  for (let index = 0; index < media.length; index += 1) {
-    if (isStudyClearing(entry.studyId)) {
-      throw new SendError('study_clearing', 'transient');
-    }
-    const uploaded = await uploadMedia(client, entry, media[index]);
-    if (uploaded.mediaObjectId !== media[index].mediaObjectId) {
-      media[index] = uploaded;
-      await updateEntryMedia(entry.id, media);
-    }
-  }
-
-  if (isStudyClearing(entry.studyId)) {
-    throw new SendError('study_clearing', 'transient');
-  }
-
   let result;
   try {
     result = await client.POST('/api/v1/entries', {
@@ -256,9 +231,70 @@ async function sendEntry(
   throw responseError(status, result.error);
 }
 
-// Deletes local media files from app storage once the server acknowledges the entry.
+/**
+ * Uploads any pending media attachments (persisting each `mediaObjectId` immediately) and then
+ * POSTs the entry payload to `/api/v1/entries`. Aborts cleanly if erasure begins mid-flight.
+ */
+async function sendEntry(
+  client: DeviceClient,
+  entry: OutboxEntry,
+): Promise<string> {
+  const media = [...entry.media];
+  const uploadPendingMedia = async () => {
+    for (let index = 0; index < media.length; index += 1) {
+      if (isStudyClearing(entry.studyId)) {
+        throw new SendError('study_clearing', 'transient');
+      }
+      const uploaded = await uploadMedia(client, entry, media[index]);
+      if (uploaded.mediaObjectId !== media[index].mediaObjectId) {
+        media[index] = uploaded;
+        await updateEntryMedia(entry.id, media);
+      }
+    }
+  };
+
+  await uploadPendingMedia();
+
+  if (isStudyClearing(entry.studyId)) {
+    throw new SendError('study_clearing', 'transient');
+  }
+
+  try {
+    return await postEntryPayload(client, entry, media);
+  } catch (error) {
+    const meta = error as SendError & { status?: number; code?: string };
+    const hasUploadedMedia = media.some((item) => Boolean(item.mediaObjectId));
+    // If an interrupted run cached a mediaObjectId that expired or never finalized on the server,
+    // clear cached IDs once and re-upload from local files before giving up.
+    if (
+      shouldResetStaleMediaIds(
+        meta.status,
+        meta.code ?? null,
+        hasUploadedMedia,
+        false,
+      )
+    ) {
+      for (let index = 0; index < media.length; index += 1) {
+        media[index] = { ...media[index], mediaObjectId: undefined };
+      }
+      await updateEntryMedia(entry.id, media);
+      await uploadPendingMedia();
+      if (isStudyClearing(entry.studyId)) {
+        throw new SendError('study_clearing', 'transient');
+      }
+      return await postEntryPayload(client, entry, media);
+    }
+    throw error;
+  }
+}
+
+// Deletes large local audio/video recordings once acknowledged; images (photos and drawings)
+// stay on device until study erasure so My Entries thumbnails and drawing overlays stay visible.
 async function deleteLocalMedia(entry: OutboxEntry): Promise<void> {
   for (const media of entry.media) {
+    if (media.mimeType.startsWith('image/')) {
+      continue;
+    }
     try {
       const file = new File(media.localPath);
       if (file.exists) {
@@ -322,11 +358,12 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
         error instanceof SendError
           ? error
           : new SendError('unexpected', 'transient');
-      const tokenAttemptsExhausted =
-        failure.message === 'device_token_missing' &&
-        attemptCount >= MAX_TOKEN_MISSING_ATTEMPTS;
+      const attemptsExhausted = isExhaustedNonNetworkAttempt(
+        failure.message,
+        attemptCount,
+      );
 
-      if (failure.failureClass !== 'transient' || tokenAttemptsExhausted) {
+      if (failure.failureClass !== 'transient' || attemptsExhausted) {
         await markEntryFailed(entry.id, failure.message);
         failed += 1;
       } else {
@@ -350,6 +387,7 @@ async function runFlush(includeBackoff: boolean): Promise<FlushReport> {
 let activeFlush: Promise<FlushReport> | null = null;
 let activeIncludeBackoff = false;
 let pendingBackoffPass = false;
+let pendingNormalPass = false;
 let onScheduleRetry: (() => void) | null = null;
 const clearingStudies = new Map<string, number>();
 
@@ -390,12 +428,14 @@ export function scheduleOutboxRetry(): void {
   onScheduleRetry?.();
 }
 
-// Runs the flush and repeats if a forced (ignore-backoff) request arrived while already flushing.
+// Runs the flush and repeats if a follow-up request arrived while already flushing.
 async function runFlushLoop(initialIncludeBackoff: boolean): Promise<FlushReport> {
   let report = await runFlush(initialIncludeBackoff);
-  while (pendingBackoffPass) {
+  while (pendingBackoffPass || pendingNormalPass) {
+    const includeBackoff = pendingBackoffPass;
     pendingBackoffPass = false;
-    const second = await runFlush(true);
+    pendingNormalPass = false;
+    const second = await runFlush(includeBackoff);
     report = {
       sent: report.sent + second.sent,
       failed: report.failed + second.failed,
@@ -406,23 +446,28 @@ async function runFlushLoop(initialIncludeBackoff: boolean): Promise<FlushReport
 }
 
 /**
- * Coalesces concurrent flush calls onto a single active promise, upgrading to a second pass
- * if `includeBackoff` is requested while a backoff-respecting pass is already running.
+ * Coalesces concurrent flush calls onto a single active promise, queueing a follow-up pass
+ * if a new save or manual retry arrives while a flush is already running.
  */
 export function flushOutbox(includeBackoff = false): Promise<FlushReport> {
   if (!activeFlush) {
     activeIncludeBackoff = includeBackoff;
     pendingBackoffPass = false;
+    pendingNormalPass = false;
     activeFlush = runFlushLoop(includeBackoff).finally(() => {
       activeFlush = null;
       activeIncludeBackoff = false;
       pendingBackoffPass = false;
+      pendingNormalPass = false;
       onScheduleRetry?.();
     });
   } else if (needsSecondFlushPass(activeIncludeBackoff, includeBackoff)) {
     // Flip activeIncludeBackoff too so repeated retry taps do not queue extra passes.
     pendingBackoffPass = true;
     activeIncludeBackoff = true;
+  } else if (!includeBackoff) {
+    // Ensure a newly saved entry does not wait for the next poll if saved mid-flush.
+    pendingNormalPass = true;
   }
   return activeFlush;
 }

@@ -139,12 +139,18 @@ export async function listPendingEntries(includeBackoff: boolean): Promise<Outbo
   return rows.map(toEntry);
 }
 
-/** Crash recovery: moves entries left in 'sending' when the app was killed back to 'queued'. */
+/** Crash recovery: moves entries left in 'sending' when the app was killed back to 'queued' ready for immediate retry. */
 export async function resetInterruptedEntries(): Promise<void> {
   const db = await queueDatabase();
-  await db.runAsync(
-    "UPDATE outbox SET state = 'queued' WHERE state = 'sending'",
+  const now = new Date().toISOString();
+  // Clear any future backoff timestamp left from an earlier retry so an interrupted send runs right away.
+  const result = await db.runAsync(
+    "UPDATE outbox SET state = 'queued', next_attempt_at = ? WHERE state = 'sending'",
+    [now],
   );
+  if (result.changes > 0) {
+    notifyOutbox();
+  }
 }
 
 /** Marks an entry as 'sending' and bumps attempts up front so repeated crashes still count. */

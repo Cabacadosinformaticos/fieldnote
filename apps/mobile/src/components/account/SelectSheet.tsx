@@ -206,10 +206,11 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   option: {
-    height: 52,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.lg,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.xxl,
   },
   optionActive: {
@@ -239,6 +240,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   optionLabel: {
+    flex: 1,
+    flexShrink: 1,
     fontFamily: fonts.semibold,
     fontSize: 16,
     lineHeight: 22,

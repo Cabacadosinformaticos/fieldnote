@@ -1,7 +1,10 @@
 // Summary row card for one queued, sent, or failed entry in the Entries tab.
 
 import { Ionicons } from '@expo/vector-icons';
+import { File } from 'expo-file-system';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
@@ -25,6 +28,20 @@ type EntryRowProps = {
 export function EntryRow({ entry }: EntryRowProps) {
   const isPhoto = entry.entryType === 'photo';
   const failed = entry.state === 'failed';
+  const rawPhotoUri = isPhoto ? entry.media[0]?.localPath ?? null : null;
+  let hasLocalPhoto = false;
+  if (rawPhotoUri) {
+    try {
+      hasLocalPhoto = new File(rawPhotoUri).exists;
+    } catch {
+      hasLocalPhoto = false;
+    }
+  }
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showThumbnail = Boolean(
+    rawPhotoUri && hasLocalPhoto && failedUri !== rawPhotoUri,
+  );
+
   // Face-scale entries show the actual chosen expression in the leading tile instead of a generic icon.
   const scale = entry.entryType === 'scale' ? scaleAnswerOf(entry) : null;
   const answer = scale
@@ -41,7 +58,14 @@ export function EntryRow({ entry }: EntryRowProps) {
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <View style={[styles.tile, isPhoto ? styles.tilePhoto : styles.tileLight]}>
-          {scale?.faceLevel !== null && scale?.faceLevel !== undefined ? (
+          {showThumbnail && rawPhotoUri ? (
+            <Image
+              contentFit="cover"
+              onError={() => setFailedUri(rawPhotoUri)}
+              source={{ uri: rawPhotoUri }}
+              style={styles.thumbnail}
+            />
+          ) : scale?.faceLevel !== null && scale?.faceLevel !== undefined ? (
             <ScaleFace
               color={colors.primaryDark}
               level={scale.faceLevel}
@@ -114,9 +138,14 @@ const styles = StyleSheet.create({
   tile: {
     width: 52,
     height: 52,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: radii.md,
+  },
+  thumbnail: {
+    width: '100%',
+    height: '100%',
   },
   tilePhoto: {
     backgroundColor: '#2E6B4F',

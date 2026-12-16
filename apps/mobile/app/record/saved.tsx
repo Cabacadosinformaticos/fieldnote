@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   title: {
     fontFamily: fonts.extrabold,
     fontSize: 28,
-    lineHeight: 32,
+    lineHeight: 38,
     textAlign: 'center',
     color: colors.text,
   },
