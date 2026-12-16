@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/logo-dark.svg">
-    <img src=".github/assets/logo-light.svg" alt="Fieldnote" width="420">
+    <img src=".github/assets/logo-light.svg" alt="Fieldnote" width="395">
   </picture>
 </p>
 
