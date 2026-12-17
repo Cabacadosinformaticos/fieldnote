@@ -11,8 +11,10 @@ by the scenario scripts; each column is one run.
 | `20261109-2016` | 9 November 2026 | one VM, three nodes as containers | FS1 to FS7, FS10, FS11 |
 | `20261209-vm-per-node` | 9 December 2026 | three VMs, one node each | FS1 to FS7, FS10, FS11, FS12 (node 1 and node 2 powered off); `failed-attempts/` holds the logs of runs that failed because of test-script bugs |
 
-On the three-VM topology every scenario except FS8 (physical phone, run by hand on 14 December 2026, no timings measured) and FS9 (restore drill, run
-on a throwaway stack) has passed once, with `FIELDNOTE_TARGET=nodes`. The first attempts at FS5, FS7 and FS10 failed because of
+On the three-VM topology FS1 to FS7, FS10 and FS11 passed four times each (36 of 36) on 9 December 2026, with
+`FIELDNOTE_TARGET=nodes`, and FS12 passed once for each of two machines. The folder `20261209-vm-per-node` is run 1. The logs of
+runs 2 to 4 and the summary of the four runs are in the repository, in `infra/chaos/results/20261210-vm-per-node-repeats`. FS8
+(physical phone) was run by hand on 14 December 2026, with no timings measured, and FS9 is a restore drill. The first attempts at FS5, FS7 and FS10 failed because of
 bugs in the test scripts, not in the system; they are in `20261209-vm-per-node/failed-attempts/` with a README, and the fixes are
 in repository commit `eb65bf7`.
 
@@ -22,6 +24,9 @@ not the four. The other three runs are not reproducible from this archive. FS8 (
 and FS9 (restore of a backup on a throwaway stack) have no log here.
 
 ## Timings
+
+This table covers only the two run folders kept here. The means of the four runs per topology are in
+`04_Documentacao_Tecnica/fault-model.md`.
 
 | metric (s) | 20261109-2016 | 20261209-vm-per-node | mean | min | max | n |
 |---|---|---|---|---|---|---|
@@ -71,4 +76,5 @@ FIELDNOTE_TARGET=nodes bash infra/chaos/fs3-kill-primary.sh
 python infra/chaos/summarize.py infra/chaos/results --md
 ```
 
-The raw logs are the files next to this README. `infra/chaos/results` in the repository holds the same logs.
+The raw logs are the files next to this README. `infra/chaos/results` in the repository holds the same logs and those of runs 2
+to 4 on the three VMs.

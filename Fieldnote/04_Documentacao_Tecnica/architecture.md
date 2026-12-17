@@ -119,7 +119,7 @@ not cached.
 A network partition is simulated by disconnecting every container of one node from `cluster`.
 The isolated node can no longer reach the other two, its API replica fails its health check and
 Traefik stops sending it requests. Only a split of one node against two is tested; packet loss and latency are not simulated. The partition test
-(scenario 7) passed on the single-VM cluster four times and once with one VM per node (node 3 isolated, 14.7 s to rejoin; the first attempt failed because the script left the storage node on the `edge` network, which was fixed).
+(scenario 7) passed four times on the single-VM cluster and four times with one VM per node (node 3 isolated, 16.8 s on average to rejoin, 14.7 to 19.3 s; the first attempt failed because the script left the storage node on the `edge` network, which was fixed).
 A `backups` route of Traefik to Garage has an `ipAllowList` of `172.18.0.0/16` (the Docker `docker_gwbridge`), so
 only traffic that came in through the published loopback port is allowed; a request through the Tailscale gateways gets 403.
 
@@ -255,7 +255,7 @@ The interface of the app and of the dashboard, and the consent text, are in Euro
 | Entry | 2 gateways, each with Tailscale and Traefik | The client's request fails with a network error, a 502, 503 or 504, or after 10 s | The app repeats the request once on the other gateway |
 | API | 3 stateless replicas | Traefik calls `/api/v1/health/ready` every 2 s with a 1 s timeout. It answers 503 if the replica cannot reach the database primary or a broker | Traefik stops routing to the failed replica. Docker restarts a crashed container |
 | Scheduler | 2 replicas, one leader | The leader renews a lease row in the database every 5 s. A lease not renewed for 15 s has expired | The standby takes the expired lease and continues from the plan stored in the database. Measured takeover: 13.5 s on average over four runs (12.3 to 15.2 s) |
-| Database | 1 primary, 1 synchronous replica, 1 asynchronous replica | The primary stops renewing its leader key in etcd (TTL 30 s) | Patroni promotes the synchronous replica. The old primary rejoins as a replica. With one VM per node: new leader after 23.7 s when the primary is killed, 36.0 s and 42.8 s when the VM holding it is powered off (single runs) |
+| Database | 1 primary, 1 synchronous replica, 1 asynchronous replica | The primary stops renewing its leader key in etcd (TTL 30 s) | Patroni promotes the synchronous replica. The old primary rejoins as a replica. With one VM per node: new leader after 27.9 s on average over four runs when the primary is killed (23.7 to 31.6 s), 36.0 s and 42.8 s when the VM holding it is powered off (single runs) |
 | Broker | 3 nodes, quorum queues | The RabbitMQ cluster loses a member | Queues keep working with 2 of 3 members. Unacknowledged messages are delivered again |
 | Object storage | 3 copies, one per zone, writes confirmed after 2 | Garage nodes stop seeing the member | Reads and writes continue with 2 nodes. The returning node catches up |
 
@@ -331,7 +331,7 @@ which the idempotent insert resolves. With one VM per node the database URL also
 `tcp_user_timeout` (10 s), so a powered-off VM does not hang connections for minutes. A primary cut off from etcd demotes
 itself to read-only when its leader key expires, so it stops accepting writes.
 
-A multi-host connection string with `target_session_attrs` is a libpq feature, which psycopg 3 supports. On the single-VM cluster a failover of the primary took 27.2 s on average over four runs (23.8 to 31.4 s), inside the Patroni target of 45 s. With one VM per node, killing the primary gave a new leader after 23.7 s and three members again after 27.1 s; powering off VM 261, which held the leader, the gateway and the scheduler lease, gave a new leader with a synchronous standby after 36.0 s, and VM 262 after 42.8 s (single runs).
+A multi-host connection string with `target_session_attrs` is a libpq feature, which psycopg 3 supports. On the single-VM cluster a failover of the primary took 27.2 s on average over four runs (23.8 to 31.4 s), inside the Patroni target of 45 s. With one VM per node, killing the primary gave a new leader after 27.9 s on average over four runs (23.7 to 31.6 s) and three members again after 35.9 s (27.1 to 42.3 s); powering off VM 261, which held the leader, the gateway and the scheduler lease, gave a new leader with a synchronous standby after 36.0 s, and VM 262 after 42.8 s (single runs).
 
 ### Real time
 
