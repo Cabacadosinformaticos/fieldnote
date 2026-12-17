@@ -72,7 +72,7 @@ export function MarkRow({
         <Pressable
           accessibilityLabel={tt('conversation.editMarkLabel')}
           accessibilityRole="button"
-          hitSlop={4}
+          hitSlop={7}
           onPress={onEdit}
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >
@@ -84,7 +84,7 @@ export function MarkRow({
         <Pressable
           accessibilityLabel={tt('conversation.deleteMarkLabel')}
           accessibilityRole="button"
-          hitSlop={4}
+          hitSlop={7}
           onPress={onDelete}
           style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
         >

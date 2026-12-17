@@ -355,7 +355,7 @@ export default function RestoreAccountScreen() {
 function Radio({ checked }: { checked: boolean }) {
   return (
     <View style={[styles.radio, checked && styles.radioOn]}>
-      <View style={[styles.radioDot, checked && styles.radioDotOn]} />
+      {checked ? <View style={[styles.radioDot, styles.radioDotOn]} /> : null}
     </View>
   );
 }

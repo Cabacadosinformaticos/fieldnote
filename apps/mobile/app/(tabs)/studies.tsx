@@ -289,6 +289,9 @@ export default function StudiesScreen() {
         <StudyCard
           current={study.id === currentId}
           key={study.id}
+          onDetails={() =>
+            router.push({ pathname: '/study/[id]', params: { id: study.id } })
+          }
           onOpen={() => openStudy(study, focusStudy)}
           requestLabel={
             study.state === 'active'

@@ -33,6 +33,7 @@ type StudyCardProps = {
   current?: boolean;
   requestLabel?: string | null;
   onOpen: () => void;
+  onDetails: () => void;
 };
 
 // Builds the fallback subtitle when the caller does not pass an active request count.
@@ -57,12 +58,16 @@ function metaFor(study: StudyCardModel): string {
   }
 }
 
-/** Renders a pressable study card that opens the study context. */
+/**
+ * Renders a study card with two separate press targets: tapping the main row opens the study
+ * context, while "Details" jumps straight to the management/consent screen.
+ */
 export function StudyCard({
   study,
   current = false,
   requestLabel = null,
   onOpen,
+  onDetails,
 }: StudyCardProps) {
   const active = study.state === 'active';
   // An erasing study may also have closed in the meantime, so we compute ended separately.
@@ -144,6 +149,15 @@ export function StudyCard({
 
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </Pressable>
+
+      <Pressable
+        accessibilityLabel={tm('studies.details')}
+        accessibilityRole="button"
+        onPress={onDetails}
+        style={({ pressed }) => [styles.details, pressed && styles.pressed]}
+      >
+        <Text style={styles.detailsLabel}>{tm('studies.details')}</Text>
+      </Pressable>
     </View>
   );
 }
@@ -205,5 +219,17 @@ const styles = StyleSheet.create({
   },
   metaTextMuted: {
     color: colors.textMuted,
+  },
+  details: {
+    alignSelf: 'flex-start',
+    minHeight: 48, // manter os 48dp mínimos para a área de toque
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+  },
+  detailsLabel: {
+    fontFamily: fonts.extrabold,
+    fontSize: 14,
+    lineHeight: 19,
+    color: colors.primaryDark,
   },
 });
