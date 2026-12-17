@@ -48,7 +48,6 @@ import {
 import { t, type StudiesKey } from '../../i18n/studies'
 import '../../styles/studies.css'
 
-// drawing shares photo copy and colour for now
 const entryTypeKeys: Record<EntryType, StudiesKey> = {
   photo: 'overview.entryType.photo',
   text: 'overview.entryType.text',
@@ -89,10 +88,13 @@ function promptsOut(adherence: { answered: number; sent: number; expired: number
   return adherence.answered + adherence.sent + adherence.expired
 }
 
-/** Maps the 7 API entry types down to the 4 thumbnail categories EntryThumb renders. */
+/** Maps the 7 API entry types down to the 5 thumbnail categories EntryThumb renders. */
 function entryKind(entryType: EntryType): EntryKind {
   if (entryType === 'photo') {
     return 'photo'
+  }
+  if (entryType === 'drawing') {
+    return 'drawing'
   }
   if (entryType === 'text' || entryType === 'scale' || entryType === 'choice') {
     return 'text'

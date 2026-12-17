@@ -109,7 +109,7 @@ export type StudySummary = {
   metrics: StudyMetric[]
 }
 
-export type EntryKind = 'photo' | 'text' | 'audio' | 'video'
+export type EntryKind = 'photo' | 'text' | 'audio' | 'video' | 'drawing'
 
 export type FeedItem = {
   alias: string
