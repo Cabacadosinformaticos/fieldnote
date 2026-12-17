@@ -2,7 +2,7 @@
 // conversation mark seeking, and optimistic concurrency conflict resolution.
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   DiaryApiError,
   diaryErrorMessage,
@@ -47,11 +47,16 @@ function localDateTime(value = new Date()): string {
   return local.toISOString().slice(0, 16)
 }
 
-// Format millisecond offset as mm:ss.
+// Format millisecond offset as mm:ss below one hour, or h:mm:ss when it reaches an hour.
 function formatOffsetMs(offsetMs: number): string {
-  const totalSeconds = Math.max(0, Math.floor(offsetMs / 1000))
-  const minutes = Math.floor(totalSeconds / 60)
+  const safeMs = Number.isFinite(offsetMs) && offsetMs > 0 ? Math.floor(offsetMs) : 0
+  const totalSeconds = Math.floor(safeMs / 1000)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+  }
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
@@ -110,6 +115,7 @@ export default function DiaryNoteEditor({
   onReloadCurrent,
 }: Props) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user } = useAuth()
   const isNew = !initialNote
 
@@ -153,6 +159,9 @@ export default function DiaryNoteEditor({
       : '',
   )
   const [accuracyM, setAccuracyM] = useState<number | null>(initialNote?.accuracy_m ?? null)
+  const [weather, setWeather] = useState<Record<string, unknown> | null>(
+    initialNote?.weather ?? null,
+  )
   const [marks, setMarks] = useState<DiaryMark[]>(initialNote?.marks ?? [])
   const [existingMedia, setExistingMedia] = useState<DiaryMedia[]>(initialNote?.media ?? [])
   const [newMedia, setNewMedia] = useState<NewMediaFile[]>([])
@@ -165,15 +174,32 @@ export default function DiaryNoteEditor({
   const [deleteError, setDeleteError] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
+  const [savedNotice, setSavedNotice] = useState(
+    () => Boolean((location.state as { diaryNoteSaved?: boolean } | null)?.diaryNoteSaved),
+  )
+  const [confirmReload, setConfirmReload] = useState(false)
+  const [pendingLeave, setPendingLeave] = useState<
+    { kind: 'link'; to: string } | { kind: 'back' } | null
+  >(null)
 
   const saveNote = useSaveDiaryNote(studyId)
   const deleteNote = useDeleteDiaryNote(studyId)
   const audioRefs = useRef<Record<string, HTMLAudioElement | null>>({})
   const filesRef = useRef(newMedia)
+  const dirtyRef = useRef(dirty)
+  const guardPushedRef = useRef(false)
+  const allowLeaveRef = useRef(false)
 
   useEffect(() => {
     filesRef.current = newMedia
   }, [newMedia])
+
+  // Clear the save confirmation as soon as the researcher edits again.
+  useEffect(() => {
+    if (dirty) {
+      setSavedNotice(false)
+    }
+  }, [dirty])
 
   // Warn before closing tab if there are unsaved changes.
   useEffect(() => {
@@ -185,6 +211,88 @@ export default function DiaryNoteEditor({
     }
     window.addEventListener('beforeunload', handleBeforeUnload)
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [dirty])
+
+  // Keep a duplicate history entry while dirty so browser Back can be intercepted, and
+  // drop it again once the note is saved cleanly.
+  useEffect(() => {
+    dirtyRef.current = dirty
+    if (!dirty && guardPushedRef.current && !allowLeaveRef.current) {
+      guardPushedRef.current = false
+      window.history.back()
+    }
+  }, [dirty])
+
+  useEffect(() => {
+    if (dirty && !guardPushedRef.current) {
+      window.history.pushState(
+        { ...(window.history.state ?? {}), __diaryUnsavedGuard: true },
+        '',
+        window.location.href,
+      )
+      guardPushedRef.current = true
+    }
+  }, [dirty])
+
+  // Intercept browser Back/Forward while there are unsaved changes.
+  useEffect(() => {
+    function handlePopState() {
+      if (!dirtyRef.current || allowLeaveRef.current) {
+        return
+      }
+      setPendingLeave({ kind: 'back' })
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  // Intercept in-app link clicks (sidebar, back link, cancel link) while dirty; useBlocker is
+  // unavailable because the portal uses the declarative BrowserRouter.
+  useEffect(() => {
+    if (!dirty) {
+      return
+    }
+    function handleClick(event: MouseEvent) {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return
+      }
+      const target = event.target as Element | null
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!anchor) {
+        return
+      }
+      if (anchor.target && anchor.target !== '_self') {
+        return
+      }
+      if (anchor.hasAttribute('download')) {
+        return
+      }
+      const hrefAttr = anchor.getAttribute('href')
+      if (!hrefAttr || hrefAttr.startsWith('#') || /^(mailto|tel):/i.test(hrefAttr)) {
+        return
+      }
+      const url = new URL(anchor.href, window.location.href)
+      if (url.origin !== window.location.origin) {
+        return
+      }
+      const next = `${url.pathname}${url.search}${url.hash}`
+      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      if (next === current) {
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+      setPendingLeave({ kind: 'link', to: next })
+    }
+    document.addEventListener('click', handleClick, true)
+    return () => document.removeEventListener('click', handleClick, true)
   }, [dirty])
 
   // Revoke staged blob URLs when leaving the editor.
@@ -228,6 +336,7 @@ export default function DiaryNoteEditor({
       fresh.longitude !== null && fresh.longitude !== undefined ? String(fresh.longitude) : '',
     )
     setAccuracyM(fresh.accuracy_m)
+    setWeather(fresh.weather ?? null)
     setMarks(fresh.marks ?? [])
     setExistingMedia(fresh.media ?? [])
     setNewMedia([])
@@ -339,6 +448,7 @@ export default function DiaryNoteEditor({
     setLatInput('')
     setLonInput('')
     setAccuracyM(null)
+    setWeather(null)
     setDirty(true)
   }
 
@@ -353,6 +463,7 @@ export default function DiaryNoteEditor({
         setLatInput(position.coords.latitude.toFixed(6))
         setLonInput(position.coords.longitude.toFixed(6))
         setAccuracyM(position.coords.accuracy ?? null)
+        setWeather(null)
         setDirty(true)
       },
       () => setErrorMessage(t('editor.location.unavailable')),
@@ -418,17 +529,22 @@ export default function DiaryNoteEditor({
           latitude: coords.latitude,
           longitude: coords.longitude,
           accuracy_m: coords.latitude === null ? null : accuracyM,
-          weather: initialNote?.weather ?? null,
+          weather,
           marks,
           media_ids: mediaIds,
           base_version: isNew ? null : version,
         },
       })
-      setDirty(false)
       if (isNew) {
-        navigate(`/estudos/${studyId}/diario/${saved.id}`, { replace: true })
+        guardPushedRef.current = false
+        setDirty(false)
+        navigate(`/estudos/${studyId}/diario/${saved.id}`, {
+          replace: true,
+          state: { diaryNoteSaved: true },
+        })
       } else {
         applyLoadedNote(saved)
+        setSavedNotice(true)
       }
     } catch (error) {
       if (error instanceof DiaryApiError && error.code === 'diary_conflict') {
@@ -499,15 +615,19 @@ export default function DiaryNoteEditor({
           latitude: coords.latitude,
           longitude: coords.longitude,
           accuracy_m: coords.latitude === null ? null : accuracyM,
-          weather: initialNote?.weather ?? null,
+          weather,
           marks,
           media_ids: uploadedForCopy,
           base_version: null,
         },
       })
+      guardPushedRef.current = false
       setDirty(false)
       setConflict(false)
-      navigate(`/estudos/${studyId}/diario/${saved.id}`, { replace: true })
+      navigate(`/estudos/${studyId}/diario/${saved.id}`, {
+        replace: true,
+        state: { diaryNoteSaved: true },
+      })
     } catch (error) {
       setErrorMessage(diaryErrorMessage(error))
     } finally {
@@ -523,8 +643,10 @@ export default function DiaryNoteEditor({
     try {
       await deleteNote.mutateAsync(initialNote.id)
       setConfirmDelete(false)
+      allowLeaveRef.current = true
+      guardPushedRef.current = false
       setDirty(false)
-      navigate(`/estudos/${studyId}/diario`)
+      navigate(`/estudos/${studyId}/diario`, { replace: true })
     } catch (error) {
       setDeleteError(diaryErrorMessage(error))
     }
@@ -533,7 +655,8 @@ export default function DiaryNoteEditor({
   const audioAttachments = existingMedia.filter((item) => item.mime_type.startsWith('audio/'))
   const hasPlayableAudio = audioAttachments.some((item) => Boolean(item.url))
   const isConversation = initialNote?.kind === 'conversation' || marks.length > 0
-  const weatherSummary = initialNote?.weather ? formatWeatherSummary(initialNote.weather) : null
+  const weatherSummary = weather ? formatWeatherSummary(weather) : null
+  const hasCoordinates = latInput.trim() !== '' && lonInput.trim() !== ''
   const editedByOther = Boolean(
     initialNote?.updated_by_name &&
       (initialNote.updated_by_user_id !== initialNote.author_user_id ||
@@ -593,6 +716,12 @@ export default function DiaryNoteEditor({
         </div>
       ) : null}
 
+      {savedNotice ? (
+        <div className="dy-alert dy-alert-success" role="status">
+          {t('editor.saved')}
+        </div>
+      ) : null}
+
       {conflict ? (
         <div className="dy-conflict" role="alert">
           <p>{t('editor.conflictMessage')}</p>
@@ -604,7 +733,13 @@ export default function DiaryNoteEditor({
               type="button"
               className="btn"
               disabled={reloading || savingCopy}
-              onClick={() => void handleReloadCurrent()}
+              onClick={() => {
+                if (dirty) {
+                  setConfirmReload(true)
+                } else {
+                  void handleReloadCurrent()
+                }
+              }}
             >
               {t('editor.conflictReload')}
             </button>
@@ -789,71 +924,89 @@ export default function DiaryNoteEditor({
 
         <section className="card" aria-label={t('editor.location.title')}>
           <h2 className="h2">{t('editor.location.title')}</h2>
-          <div className="dy-editor-grid">
-            <div className="dy-field">
-              <label htmlFor="diary-note-lat">{t('editor.location.latitude')}</label>
-              <input
-                id="diary-note-lat"
-                className="dy-input mono"
-                type="text"
-                inputMode="decimal"
-                placeholder="38.722300"
-                value={latInput}
-                disabled={!writable}
-                onChange={(event) => {
-                  setLatInput(event.target.value)
-                  setAccuracyM(null)
-                  setDirty(true)
-                }}
-              />
-            </div>
-            <div className="dy-field">
-              <label htmlFor="diary-note-lon">{t('editor.location.longitude')}</label>
-              <input
-                id="diary-note-lon"
-                className="dy-input mono"
-                type="text"
-                inputMode="decimal"
-                placeholder="-9.139300"
-                value={lonInput}
-                disabled={!writable}
-                onChange={(event) => {
-                  setLonInput(event.target.value)
-                  setAccuracyM(null)
-                  setDirty(true)
-                }}
-              />
-            </div>
-          </div>
-          {writable ? (
-            <div className="dy-btn-group">
-              <button type="button" className="btn btn-sm" onClick={useBrowserLocation}>
-                {t('editor.location.useMine')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={!latInput && !lonInput}
-                onClick={clearLocation}
-              >
-                {t('editor.location.clear')}
-              </button>
-            </div>
-          ) : !latInput && !lonInput ? (
-            <p className="dy-muted">{t('editor.location.empty')}</p>
-          ) : null}
+          <div className="dy-location-summary">
+            {hasCoordinates ? (
+              <p className="dy-location-coords">
+                <span className="dy-muted">
+                  {t('editor.location.latitude')} / {t('editor.location.longitude')}
+                </span>
+                <span className="mono">
+                  {latInput.trim()}, {lonInput.trim()}
+                </span>
+              </p>
+            ) : (
+              <p className="dy-muted">{t('editor.location.empty')}</p>
+            )}
 
-          {weatherSummary ? (
-            <div className="dy-weather-box">
-              <span className="dy-muted">{t('editor.weather.title')}</span>
-              <span className="dy-weather-line">
-                <WeatherIcon />
-                <span>{weatherSummary.line}</span>
-              </span>
-              {weatherSummary.isOpenMeteo ? (
-                <span className="dy-muted">{t('editor.weather.source')}</span>
-              ) : null}
-            </div>
+            {weatherSummary ? (
+              <div className="dy-weather-box">
+                <span className="dy-muted">{t('editor.weather.title')}</span>
+                <span className="dy-weather-line">
+                  <WeatherIcon />
+                  <span>{weatherSummary.line}</span>
+                </span>
+                {weatherSummary.isOpenMeteo ? (
+                  <span className="dy-muted">{t('editor.weather.source')}</span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {writable ? (
+            <details className="dy-location-disclosure">
+              <summary className="dy-disclosure-summary">{t('editor.location.editCoords')}</summary>
+              <div className="dy-editor-grid">
+                <div className="dy-field">
+                  <label htmlFor="diary-note-lat">{t('editor.location.latitude')}</label>
+                  <input
+                    id="diary-note-lat"
+                    className="dy-input mono"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="38.722300"
+                    value={latInput}
+                    disabled={!writable}
+                    onChange={(event) => {
+                      setLatInput(event.target.value)
+                      setAccuracyM(null)
+                      setWeather(null)
+                      setDirty(true)
+                    }}
+                  />
+                </div>
+                <div className="dy-field">
+                  <label htmlFor="diary-note-lon">{t('editor.location.longitude')}</label>
+                  <input
+                    id="diary-note-lon"
+                    className="dy-input mono"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="-9.139300"
+                    value={lonInput}
+                    disabled={!writable}
+                    onChange={(event) => {
+                      setLonInput(event.target.value)
+                      setAccuracyM(null)
+                      setWeather(null)
+                      setDirty(true)
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="dy-btn-group">
+                <button type="button" className="btn btn-sm" onClick={useBrowserLocation}>
+                  {t('editor.location.useMine')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!latInput && !lonInput}
+                  onClick={clearLocation}
+                >
+                  {t('editor.location.clear')}
+                </button>
+              </div>
+            </details>
           ) : null}
         </section>
 
@@ -1091,6 +1244,57 @@ export default function DiaryNoteEditor({
           onConfirm={() => void handleDelete()}
         >
           {t('editor.deleteConfirm', { title: initialNote.title.trim() || t('note.untitled') })}
+        </DiaryConfirmDialog>
+      ) : null}
+
+      {confirmReload ? (
+        <DiaryConfirmDialog
+          title={t('editor.conflictReloadTitle')}
+          confirmLabel={t('editor.conflictReload')}
+          cancelLabel={t('editor.unsavedStay')}
+          tone="danger"
+          submitting={reloading}
+          onClose={() => setConfirmReload(false)}
+          onConfirm={() => {
+            setConfirmReload(false)
+            void handleReloadCurrent()
+          }}
+        >
+          {t('editor.conflictReloadMessage')}
+        </DiaryConfirmDialog>
+      ) : null}
+
+      {pendingLeave ? (
+        <DiaryConfirmDialog
+          title={t('editor.unsavedTitle')}
+          confirmLabel={t('editor.unsavedLeave')}
+          cancelLabel={t('editor.unsavedStay')}
+          tone="danger"
+          onClose={() => {
+            if (pendingLeave.kind === 'back') {
+              window.history.pushState(
+                { ...(window.history.state ?? {}), __diaryUnsavedGuard: true },
+                '',
+                window.location.href,
+              )
+              guardPushedRef.current = true
+            }
+            setPendingLeave(null)
+          }}
+          onConfirm={() => {
+            const leave = pendingLeave
+            setPendingLeave(null)
+            allowLeaveRef.current = true
+            guardPushedRef.current = false
+            setDirty(false)
+            if (leave.kind === 'link') {
+              navigate(leave.to, { replace: true })
+            } else {
+              navigate(-1)
+            }
+          }}
+        >
+          {t('editor.unsavedMessage')}
         </DiaryConfirmDialog>
       ) : null}
     </div>

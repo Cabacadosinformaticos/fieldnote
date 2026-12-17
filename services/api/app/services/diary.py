@@ -22,7 +22,7 @@ from app.models import (
     StudyMember,
     UserAccount,
 )
-from app.models.enums import MediaStatus, StudyKind
+from app.models.enums import MediaStatus, StudyKind, StudyRole
 from app.schemas.diary import (
     DiaryChangesOut,
     DiaryExportNoteOut,
@@ -355,6 +355,32 @@ def get_note(
     return _single_note_out(session, note, endpoint)
 
 
+def _is_principal_investigator(
+    session: Session, study_id: uuid.UUID, user_id: uuid.UUID
+) -> bool:
+    role = session.scalar(
+        select(StudyMember.role).where(
+            StudyMember.study_id == study_id, StudyMember.user_id == user_id
+        )
+    )
+    return role == StudyRole.PRINCIPAL_INVESTIGATOR
+
+
+def _ensure_can_modify_tab(
+    session: Session, study_id: uuid.UUID, tab: DiaryTab, actor: UserAccount
+) -> None:
+    """Only the tab's owner may change it; a PI may also adopt a tab whose owner left."""
+    if tab.owner_user_id == actor.id:
+        return
+    if tab.owner_user_id is None and _is_principal_investigator(session, study_id, actor.id):
+        return
+    raise ApiError(
+        403,
+        "diary_tab_not_owner",
+        "Only the owner of the tab can rename, reorder or delete it.",
+    )
+
+
 def upsert_tab(
     session: Session,
     study_id: uuid.UUID,
@@ -384,9 +410,16 @@ def upsert_tab(
             .returning(DiaryTab.id)
         ).scalar_one_or_none()
         if inserted_id is not None:
-            session.commit()
             created = session.get(DiaryTab, tab_id)
             assert created is not None
+            record(
+                session,
+                actor,
+                "diary_tab_created",
+                target=str(created.id),
+                details={"study_id": str(study_id), "position": created.position},
+            )
+            session.commit()
             return _single_tab_out(session, created), True
         session.expire_all()
         existing = session.scalar(select(DiaryTab).where(DiaryTab.id == tab_id).with_for_update())
@@ -396,6 +429,7 @@ def upsert_tab(
         raise ApiError(409, "diary_id_conflict", "A tab with this id belongs to another study.")
     if existing.deleted_at is not None:
         raise ApiError(410, "diary_deleted", "This tab has been deleted.")
+    _ensure_can_modify_tab(session, study_id, existing, actor)
 
     if (
         payload.base_version is None
@@ -413,6 +447,13 @@ def upsert_tab(
     existing.position = payload.position
     existing.version += 1
     existing.updated_at = now
+    record(
+        session,
+        actor,
+        "diary_tab_updated",
+        target=str(existing.id),
+        details={"study_id": str(study_id), "version": existing.version},
+    )
     session.commit()
     return _single_tab_out(session, existing), False
 
@@ -420,6 +461,7 @@ def upsert_tab(
 def delete_tab(
     session: Session,
     study_id: uuid.UUID,
+    actor: UserAccount,
     tab_id: uuid.UUID,
 ) -> None:
     """Soft-delete a diary tab when it contains no live notes."""
@@ -429,6 +471,7 @@ def delete_tab(
         raise ApiError(404, "diary_tab_not_found", "The diary tab does not exist.")
     if tab.deleted_at is not None:
         raise ApiError(410, "diary_deleted", "This tab has been deleted.")
+    _ensure_can_modify_tab(session, study_id, tab, actor)
 
     has_live_notes = (
         session.scalar(
@@ -445,6 +488,13 @@ def delete_tab(
     tab.deleted_at = now
     tab.updated_at = now
     tab.version += 1
+    record(
+        session,
+        actor,
+        "diary_tab_deleted",
+        target=str(tab.id),
+        details={"study_id": str(study_id)},
+    )
     session.commit()
 
 

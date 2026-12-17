@@ -374,6 +374,13 @@
   background: var(--fn-color-neutral-bg);
 }
 
+.dy-note-thumb-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fn-color-text-muted);
+}
+
 .dy-note-link {
   display: flex;
   flex-direction: column;
@@ -504,6 +511,37 @@
   border: 1px solid var(--fn-color-border);
   border-radius: var(--fn-radius-sm);
   background: var(--fn-color-bg);
+}
+
+.dy-location-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-10);
+}
+
+.dy-location-coords {
+  display: flex;
+  align-items: baseline;
+  gap: var(--fn-space-8);
+  flex-wrap: wrap;
+  margin: 0;
+  color: var(--fn-color-text);
+  font-size: var(--fn-text-14);
+  font-weight: 600;
+}
+
+.dy-location-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fn-space-12);
+}
+
+.dy-disclosure-summary {
+  align-self: flex-start;
+  color: var(--fn-color-primary-strong);
+  font-size: var(--fn-text-13);
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .dy-weather-line {
@@ -759,6 +797,13 @@
   font-size: var(--fn-text-14);
   font-weight: 700;
   color: var(--fn-color-text-soft);
+}
+
+.dy-pairing-success {
+  margin: 0;
+  color: var(--fn-color-success-text);
+  font-size: var(--fn-text-16);
+  font-weight: 800;
 }
 
 /* Diary export */

@@ -1,7 +1,7 @@
 // Paired phones management page for team diary studies (/estudos/:studyId/telemoveis).
 // Issues 10-minute QR pairing codes and lists paired phones with revocation confirmation.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -54,38 +54,64 @@ export default function TeamDevicesPage() {
 
   const [pairingOpen, setPairingOpen] = useState(false)
   const [pairing, setPairing] = useState<PairingOut | null>(null)
+  const [pairedDevice, setPairedDevice] = useState<TeamDevice | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [revokingDevice, setRevokingDevice] = useState<TeamDevice | null>(null)
   const [revokeError, setRevokeError] = useState('')
+  const baselineDeviceIdsRef = useRef<Set<string>>(new Set())
 
+  const signedInName = user?.name?.trim() || user?.email || ''
   const remainingMs = pairing ? Date.parse(pairing.expires_at) - nowMs : 0
   const expired = pairing !== null && remainingMs <= 0
 
   // Tick the countdown every second while the pairing modal has an active code.
   useEffect(() => {
-    if (!pairingOpen || !pairing) {
+    if (!pairingOpen || !pairing || pairedDevice) {
       return
     }
     const timer = window.setInterval(() => {
       setNowMs(Date.now())
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [pairingOpen, pairing])
+  }, [pairingOpen, pairing, pairedDevice])
 
   // Refresh the paired phones list periodically while waiting for the researcher to scan.
   useEffect(() => {
-    if (!pairingOpen || expired) {
+    if (!pairingOpen || expired || pairedDevice) {
       return
     }
     const poller = window.setInterval(() => {
       void queryClient.invalidateQueries({ queryKey: diaryKeys.devices(studyId) })
     }, 5000)
     return () => window.clearInterval(poller)
-  }, [expired, pairingOpen, queryClient, studyId])
+  }, [expired, pairedDevice, pairingOpen, queryClient, studyId])
+
+  // Switch the modal to a success state as soon as the polling sees the new phone.
+  useEffect(() => {
+    if (!pairingOpen || !pairing || pairedDevice) {
+      return
+    }
+    const devices = devicesQuery.data ?? []
+    const freshlyPaired = devices.find(
+      (device) =>
+        device.revoked_at === null &&
+        !baselineDeviceIdsRef.current.has(device.id) &&
+        device.user_id === user?.id,
+    )
+    if (freshlyPaired) {
+      setPairedDevice(freshlyPaired)
+    }
+  }, [devicesQuery.data, pairing, pairingOpen, pairedDevice, user?.id])
 
   function requestPairing() {
     createPairing.reset()
     setPairing(null)
+    setPairedDevice(null)
+    baselineDeviceIdsRef.current = new Set(
+      (queryClient.getQueryData<TeamDevice[]>(diaryKeys.devices(studyId)) ?? []).map(
+        (device) => device.id,
+      ),
+    )
     setPairingOpen(true)
     createPairing.mutate(undefined, {
       onSuccess: (data) => {
@@ -98,6 +124,7 @@ export default function TeamDevicesPage() {
   function closePairingModal() {
     setPairingOpen(false)
     setPairing(null)
+    setPairedDevice(null)
     void queryClient.invalidateQueries({ queryKey: diaryKeys.devices(studyId) })
   }
 
@@ -253,9 +280,20 @@ export default function TeamDevicesPage() {
                 {t('diary.retry')}
               </button>
             </div>
+          ) : pairedDevice ? (
+            <div className="dy-pairing-body" role="status">
+              <p className="dy-pairing-success">
+                {t('devices.modalSuccess', {
+                  label: pairedDevice.label,
+                  person: pairedDevice.user_name,
+                })}
+              </p>
+              <p className="sub">{t('devices.modalSuccessHint')}</p>
+            </div>
           ) : pairing ? (
             <div className="dy-pairing-body">
               <p className="sub">{t('devices.modalHint')}</p>
+              <p className="sub">{t('devices.modalIdentity', { name: signedInName })}</p>
               <div className={expired ? 'dy-pairing-qr is-expired' : 'dy-pairing-qr'}>
                 <QrCode value={pairing.qr_payload} label={t('devices.modalQrAlt')} />
               </div>

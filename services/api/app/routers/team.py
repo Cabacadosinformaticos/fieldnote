@@ -116,7 +116,8 @@ def delete_team_tab(
     session: SessionDep,
 ) -> None:
     """Soft-delete an empty diary tab from the paired mobile device."""
-    diary.delete_tab(session, device.study_id, tab_id)
+    user = _device_user(session, device)
+    diary.delete_tab(session, device.study_id, user, tab_id)
 
 
 @router.put(

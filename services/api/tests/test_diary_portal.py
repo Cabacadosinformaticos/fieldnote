@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AuditLog,
     DiaryNote,
     DiaryNoteMedia,
     DiaryTab,
@@ -754,3 +755,140 @@ def test_account_deletion_sets_null_allows_member_edit_and_study_deletion_cascad
         )
         == 0
     )
+
+
+def test_portal_tab_mutations_only_owner_or_pi_for_null_owner_and_audit(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Only the owner may rename/reorder/delete a tab; a PI may manage an orphaned (NULL owner) tab; tab events are audited."""
+    pi = make_user(email="pi-tabs@example.org")
+    pi.name = "Ana"
+    co = make_user(email="co-tabs@example.org")
+    co.name = "Carla"
+    member = make_user(email="member-tabs@example.org")
+    member.name = "Bruno"
+    leaver = make_user(email="leaver-tabs@example.org")
+    leaver.name = "Rui"
+    study = make_study(title="Tab rules", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, study, co, StudyRole.CO_INVESTIGATOR)
+    _add_member(session, study, member, StudyRole.MEMBER)
+    _add_member(session, study, leaver, StudyRole.MEMBER)
+
+    tab_id = str(uuid.uuid4())
+    created = client.put(
+        _diary_url(study.id, f"/tabs/{tab_id}"),
+        headers=bearer_headers(member),
+        json={"name": "Campo", "position": 0, "base_version": None},
+    )
+    assert created.status_code == 201
+    assert created.json()["owner_user_id"] == str(member.id)
+
+    # PI, co-investigator and other members cannot rename or delete someone else's tab.
+    for other in (pi, co):
+        denied_update = client.put(
+            _diary_url(study.id, f"/tabs/{tab_id}"),
+            headers=bearer_headers(other),
+            json={"name": "Alheio", "position": 1, "base_version": 1},
+        )
+        assert denied_update.status_code == 403
+        assert denied_update.json()["error"]["code"] == "diary_tab_not_owner"
+        denied_delete = client.delete(
+            _diary_url(study.id, f"/tabs/{tab_id}"), headers=bearer_headers(other)
+        )
+        assert denied_delete.status_code == 403
+        assert denied_delete.json()["error"]["code"] == "diary_tab_not_owner"
+
+    own_update = client.put(
+        _diary_url(study.id, f"/tabs/{tab_id}"),
+        headers=bearer_headers(member),
+        json={"name": "Campo v2", "position": 3, "base_version": 1},
+    )
+    assert own_update.status_code == 200
+    assert own_update.json()["version"] == 2
+    assert client.delete(
+        _diary_url(study.id, f"/tabs/{tab_id}"), headers=bearer_headers(member)
+    ).status_code == 204
+
+    # A member leaves the study: their tab keeps a NULL owner and the PI may manage it.
+    orphan_id = uuid.uuid4()
+    assert (
+        client.put(
+            _diary_url(study.id, f"/tabs/{orphan_id}"),
+            headers=bearer_headers(leaver),
+            json={"name": "Da saída", "position": 0, "base_version": None},
+        ).status_code
+        == 201
+    )
+    session.execute(delete(UserAccount).where(UserAccount.id == leaver.id))
+    session.commit()
+    session.expire_all()
+    stored = session.get(DiaryTab, orphan_id)
+    assert stored is not None and stored.owner_user_id is None
+
+    # Non-PI members still cannot touch the orphaned tab.
+    assert (
+        client.put(
+            _diary_url(study.id, f"/tabs/{orphan_id}"),
+            headers=bearer_headers(member),
+            json={"name": "Tentativa", "position": 0, "base_version": 1},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            _diary_url(study.id, f"/tabs/{orphan_id}"), headers=bearer_headers(member)
+        ).status_code
+        == 403
+    )
+
+    pi_update = client.put(
+        _diary_url(study.id, f"/tabs/{orphan_id}"),
+        headers=bearer_headers(pi),
+        json={"name": "Arquivador", "position": 1, "base_version": 1},
+    )
+    assert pi_update.status_code == 200
+    assert pi_update.json()["version"] == 2
+    assert pi_update.json()["owner_user_id"] is None
+    assert (
+        client.delete(
+            _diary_url(study.id, f"/tabs/{orphan_id}"), headers=bearer_headers(pi)
+        ).status_code
+        == 204
+    )
+
+    actions = list(
+        session.scalars(
+            select(AuditLog.action)
+            .where(AuditLog.action.like("diary_tab_%"))
+            .order_by(AuditLog.id)
+        ).all()
+    )
+    assert "diary_tab_created" in actions
+    assert "diary_tab_updated" in actions
+    assert "diary_tab_deleted" in actions
+    # The orphaned tab's events were written for the member who created it, then the PI who adopted it.
+    orphan_created = session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "diary_tab_created", AuditLog.target == str(orphan_id)
+        )
+    ).all()
+    assert len(orphan_created) == 1
+    assert orphan_created[0].details is not None
+    assert orphan_created[0].details.get("study_id") == str(study.id)
+    pi_updated = session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "diary_tab_updated", AuditLog.target == str(orphan_id)
+        )
+    ).all()
+    assert [event.actor_id for event in pi_updated] == [pi.id]
+    pi_deleted = session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "diary_tab_deleted", AuditLog.target == str(orphan_id)
+        )
+    ).all()
+    assert [event.actor_id for event in pi_deleted] == [pi.id]

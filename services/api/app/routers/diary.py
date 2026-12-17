@@ -131,11 +131,11 @@ def put_diary_tab(
 def delete_diary_tab(
     study_id: uuid.UUID,
     tab_id: uuid.UUID,
-    _access: AnyMember,
+    access: AnyMember,
     session: SessionDep,
 ) -> None:
     """Soft-delete an empty diary tab."""
-    diary.delete_tab(session, study_id, tab_id)
+    diary.delete_tab(session, study_id, access.user, tab_id)
 
 
 @router.put(

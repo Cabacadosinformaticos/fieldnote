@@ -77,6 +77,8 @@ export function diaryErrorMessage(error: unknown): string {
       return t('error.notFound')
     case 'tab_not_empty':
       return t('error.tabNotEmpty')
+    case 'diary_tab_not_owner':
+      return t('error.tabNotOwner')
     case 'diary_conflict':
       return t('error.conflict')
     case 'diary_deleted':

@@ -13,6 +13,7 @@ import {
   type DiaryTab,
 } from '../../api/diary'
 import { studyWriteReasonMessage, useStudyWritable } from '../../api/studyAccess'
+import { useStudyRole } from '../../api/studies'
 import { useAuth } from '../../auth/useAuth'
 import { PencilIcon, PlusIcon, TrashIcon } from '../../components/activities/ActivityIcons'
 import { DiaryConfirmDialog } from '../../components/diary/DiaryModal'
@@ -75,7 +76,9 @@ export default function DiaryPage() {
   const { user } = useAuth()
   const writeAccess = useStudyWritable(studyId, 'member')
   const writable = writeAccess.writable
+  const access = useStudyRole(studyId)
   const isAdmin = user?.role === 'admin'
+  const isPrincipal = !access.isAdmin && access.role === 'principal_investigator'
 
   const [selectedMember, setSelectedMember] = useState<string>('all')
   const [selectedTabId, setSelectedTabId] = useState<string>('all')
@@ -343,6 +346,10 @@ export default function DiaryPage() {
 
               {memberTabs.map((tab) => {
                 const active = selectedTabId === tab.id
+                const canManageTab =
+                  writable &&
+                  (tab.owner_user_id === user?.id ||
+                    (tab.owner_user_id === null && isPrincipal))
                 return (
                   <div
                     key={tab.id}
@@ -360,7 +367,7 @@ export default function DiaryPage() {
                     >
                       {tab.name}
                     </button>
-                    {writable ? (
+                    {canManageTab ? (
                       <>
                         <button
                           type="button"

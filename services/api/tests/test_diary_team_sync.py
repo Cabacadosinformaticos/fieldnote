@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.models import DiaryNote, DiaryTab, MediaObject, Study, StudyMember, UserAccount
+from app.models import AuditLog, DiaryNote, DiaryTab, MediaObject, Study, StudyMember, UserAccount
 from app.models.enums import MediaStatus, StudyKind, StudyRole, StudyStatus
 from app.services import storage
 
@@ -510,3 +510,114 @@ def test_phone_can_edit_deleted_authors_note_in_deleted_authors_tab(
     assert edited.status_code == 200, edited.text
     assert edited.json()["author_user_id"] is None
     assert edited.json()["updated_by_user_id"] == str(member.id)
+
+
+def test_phone_tab_mutations_only_owner_or_pi_for_null_owner_and_audit(
+    client: TestClient,
+    session: Session,
+    make_user,
+    make_study,
+    bearer_headers,
+) -> None:
+    """Phone tab PUT/DELETE is restricted to the tab owner; a PI may manage NULL-owner tabs; tab events are audited."""
+    pi = make_user(email="pi-phone-tabs@example.org")
+    pi.name = "Ana"
+    member = make_user(email="member-phone-tabs@example.org")
+    member.name = "Bruno"
+    leaver = make_user(email="leaver-phone-tabs@example.org")
+    leaver.name = "Rui"
+    study = make_study(title="Phone Tab Rules", kind=StudyKind.TEAM, status=StudyStatus.RUNNING)
+    _add_member(session, study, pi, StudyRole.PRINCIPAL_INVESTIGATOR)
+    _add_member(session, study, member, StudyRole.MEMBER)
+    _add_member(session, study, leaver, StudyRole.MEMBER)
+
+    pi_token = _pair(client, study.id, bearer_headers(pi), "Ana Phone")
+    member_token = _pair(client, study.id, bearer_headers(member), "Bruno Phone")
+    leaver_token = _pair(client, study.id, bearer_headers(leaver), "Rui Phone")
+
+    tab_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{tab_id}",
+            headers=_team_headers(member_token),
+            json={"name": "Campo", "position": 0, "base_version": None},
+        ).status_code
+        == 201
+    )
+
+    # The PI's phone cannot rename or delete Bruno's tab.
+    denied_update = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "Alheia", "position": 1, "base_version": 1},
+    )
+    assert denied_update.status_code == 403
+    assert denied_update.json()["error"]["code"] == "diary_tab_not_owner"
+    denied_delete = client.delete(
+        f"{TEAM}/diary/tabs/{tab_id}", headers=_team_headers(pi_token)
+    )
+    assert denied_delete.status_code == 403
+    assert denied_delete.json()["error"]["code"] == "diary_tab_not_owner"
+
+    own_update = client.put(
+        f"{TEAM}/diary/tabs/{tab_id}",
+        headers=_team_headers(member_token),
+        json={"name": "Campo v2", "position": 1, "base_version": 1},
+    )
+    assert own_update.status_code == 200
+    assert client.delete(
+        f"{TEAM}/diary/tabs/{tab_id}", headers=_team_headers(member_token)
+    ).status_code == 204
+
+    orphan_id = uuid.uuid4()
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{orphan_id}",
+            headers=_team_headers(leaver_token),
+            json={"name": "Da saída", "position": 0, "base_version": None},
+        ).status_code
+        == 201
+    )
+    session.execute(delete(UserAccount).where(UserAccount.id == leaver.id))
+    session.commit()
+    session.expire_all()
+    stored = session.get(DiaryTab, orphan_id)
+    assert stored is not None and stored.owner_user_id is None
+
+    # A non-PI member still cannot touch the orphaned tab; the PI can.
+    assert (
+        client.put(
+            f"{TEAM}/diary/tabs/{orphan_id}",
+            headers=_team_headers(member_token),
+            json={"name": "Tentativa", "position": 0, "base_version": 1},
+        ).status_code
+        == 403
+    )
+    pi_update = client.put(
+        f"{TEAM}/diary/tabs/{orphan_id}",
+        headers=_team_headers(pi_token),
+        json={"name": "Arquivador", "position": 2, "base_version": 1},
+    )
+    assert pi_update.status_code == 200
+    assert pi_update.json()["version"] == 2
+    assert (
+        client.delete(f"{TEAM}/diary/tabs/{orphan_id}", headers=_team_headers(pi_token)).status_code
+        == 204
+    )
+
+    tab_actions = list(
+        session.scalars(
+            select(AuditLog.action)
+            .where(AuditLog.action.like("diary_tab_%"))
+            .order_by(AuditLog.id)
+        ).all()
+    )
+    assert "diary_tab_created" in tab_actions
+    assert "diary_tab_updated" in tab_actions
+    assert "diary_tab_deleted" in tab_actions
+    pi_updated = session.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "diary_tab_updated", AuditLog.target == str(orphan_id)
+        )
+    ).all()
+    assert [event.actor_id for event in pi_updated] == [pi.id]

@@ -1,5 +1,6 @@
 // Card summary for a single team diary note in the Diário list.
 
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { DiaryNote } from '../../api/diary'
 import { t } from '../../i18n/diary'
@@ -48,6 +49,7 @@ export default function DiaryNoteCard({
   showAuthor = true,
 }: Props) {
   const { heading, excerpt } = notePreview(note)
+  const [failedThumbUrl, setFailedThumbUrl] = useState<string | null>(null)
   const media = note.media ?? []
   const photos = media.filter((item) => item.mime_type.startsWith('image/'))
   const audios = media.filter((item) => item.mime_type.startsWith('audio/'))
@@ -64,8 +66,18 @@ export default function DiaryNoteCard({
 
   return (
     <article className="dy-note-card">
-      {thumbUrl ? (
-        <img className="dy-note-thumb" src={thumbUrl} alt="" loading="lazy" />
+      {thumbUrl && failedThumbUrl !== thumbUrl ? (
+        <img
+          className="dy-note-thumb"
+          src={thumbUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setFailedThumbUrl(thumbUrl)}
+        />
+      ) : thumbUrl ? (
+        <div className="dy-note-thumb dy-note-thumb-fallback" aria-hidden="true">
+          <PhotoIcon width={32} height={32} />
+        </div>
       ) : null}
       <Link
         className="dy-note-link"
