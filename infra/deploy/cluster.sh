@@ -185,7 +185,7 @@ cmd_roles() {
     leader_node="${leader#pg}"
     log "applying PostgreSQL roles on leader $leader"
     run "$leader_node" "cd $REMOTE_DEPLOY && set -a && . ./.env && set +a &&
-        docker exec -i pg$leader_node psql -U postgres -d \"\$POSTGRES_DB\" -v ON_ERROR_STOP=1 -v api_password=\"\$FIELDNOTE_API_DB_PASSWORD\" -v scheduler_password=\"\$FIELDNOTE_SCHEDULER_DB_PASSWORD\" -v media_worker_password=\"\$FIELDNOTE_MEDIA_WORKER_DB_PASSWORD\" -v backup_password=\"\$FIELDNOTE_BACKUP_DB_PASSWORD\" -f - < $REMOTE_DEPLOY/postgres/roles.sql"
+        docker exec -i pg$leader_node psql -U postgres -d \"\$POSTGRES_DB\" --single-transaction -v ON_ERROR_STOP=1 -v api_password=\"\$FIELDNOTE_API_DB_PASSWORD\" -v scheduler_password=\"\$FIELDNOTE_SCHEDULER_DB_PASSWORD\" -v media_worker_password=\"\$FIELDNOTE_MEDIA_WORKER_DB_PASSWORD\" -v backup_password=\"\$FIELDNOTE_BACKUP_DB_PASSWORD\" -f - < $REMOTE_DEPLOY/postgres/roles.sql"
 }
 
 # Build images and bring up data services first, then apps (node 1 first to migrate DB).
@@ -196,6 +196,8 @@ cmd_up() {
     parallel 'n=${HOSTNAME##*n}; cd '"$REMOTE_DEPLOY"' && ./start-node.sh $n infra'
     log "node 1 applications (migrates the schema, bootstraps Garage)"
     run 1 "cd $REMOTE_DEPLOY && ./start-node.sh 1 apps" | sed 's/^/[n1] /'
+    # A migration can add a column that a service reads, so the grants follow every migration.
+    cmd_roles
     log "node 2 and node 3 applications (parallel)"
     local pid2 pid3
     (run 2 "cd $REMOTE_DEPLOY && ./start-node.sh 2 apps" | sed 's/^/[n2] /') & pid2=$!
