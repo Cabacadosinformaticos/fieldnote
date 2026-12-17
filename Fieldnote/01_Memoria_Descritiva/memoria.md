@@ -1,8 +1,9 @@
 # Descriptive report: Fieldnote
 
 Version 3, 9 December 2026 (final delivery). The platform is built and runs; this version describes
-it as built. The phone fault test (FS8) was run on the Android emulator. Tests on a physical phone,
-including push with the app closed, are planned for 14 December 2026.
+it as built. The phone fault test (FS8) was run on the Android emulator. On 14 December 2026 Tiago and César
+ran the checks on their own phones (airplane mode scenario, push with the app closed, camera and microphone); every
+check passed and no timings were measured.
 
 ## Identification
 
@@ -34,7 +35,7 @@ including push with the app closed, are planned for 14 December 2026.
 
 Fieldnote is a distributed platform for mobile ethnography and diary studies. Participants use their phones to record experiences where and when they happen, over days or weeks, following activities set by a researcher. An entry recorded in the moment cannot be collected again, so losing one means losing the data point. This is why the system is distributed and fault tolerant.
 
-The platform is built and runs. Researchers use a web dashboard to create studies and activities, invite participants with personal codes, poster codes or a volunteer pool, follow entries and adherence in real time, tag entries and export the data. Participants use an Android app, in Portuguese, to join a study by QR code or typed code, accept the consent, receive prompts and record text, photo, video, audio, scale, choice or drawing entries with date, time and, when the study asks for it, location, route and weather, or pick a picture from the gallery. Researchers can also send an activity at once to chosen participants, reuse activities as templates, keep a field notebook outside any study and see a study overview, and a study closes by itself after its end date. The app keeps entries in a local queue while offline and resends them without duplicates. Administrators manage researcher accounts, the audit log and data erasure.
+The platform is built and runs. Researchers use a web dashboard to create studies and activities, invite participants with personal codes, poster codes or a volunteer pool, follow entries and adherence in real time, tag entries and export the data. Participants use an Android app, in Portuguese, to join a study by QR code or typed code, accept the consent, receive prompts and record text, photo, video, audio, scale, choice or drawing entries with date, time and, when the study asks for it, location, route and weather, or pick a picture from the gallery. Researchers can also send an activity at once to chosen participants, reuse activities as templates, keep a field notebook outside any study and see a study overview, and a study closes by itself after its end date. A study of kind `team` is a shared field diary: each researcher pairs their own phone with a QR code and writes notes, with photos, video, audio, drawings and recorded conversations, that sync offline and that the whole team reads. The app keeps entries in a local queue while offline and resends them without duplicates. Administrators manage researcher accounts, the audit log and data erasure.
 
 The backend runs as three nodes, one on each of three virtual machines of one Proxmox host, reached through two Tailscale gateways with HTTPS. Each node holds an API replica and one member of each data cluster: PostgreSQL with Patroni, RabbitMQ with quorum queues and Garage object storage with three copies of every file. We tested twelve failure scenarios with scripts, the twelfth being the power-off of a whole virtual machine. Scenarios 1 to 7, 10 and 11 ran on the server on the single-VM cluster, each four times (36 of 36 passed): the database leader is replaced in 27.2 s on average, a gateway failure loses none of 480 entries sent from ten simulated phones, the loss of a storage node loses none of 119 photo entries, and a standby scheduler takes over in 13.5 s. On 9 December 2026 scenarios 1 to 7, 10, 11 and 12 passed once each on the three-VM topology (the first attempts at 5, 7 and 10 failed only because of test-script bugs, since fixed); powering off the virtual machine that held the database leader gave a new leader in 36.0 s, and the other virtual machine in 42.8 s, in single runs. The restore of the encrypted backup passes on the development stack, and the phone in airplane mode passes on the Android emulator. The whole stack starts with Docker Compose and is monitored with Prometheus and Grafana.
 
@@ -183,6 +184,7 @@ are in `05_Artefactos/mockups`.
 - Administrators manage researcher accounts, read the audit log, see the volunteer pool in
   aggregate and handle erasure requests, confirmed with a one-time code. An administrator can reset the one-time-code enrolment of another account.
 - Entries carry a UUID created on the phone, so a resend after a failure never duplicates one.
+- A team field diary, for studies of kind `team` (changes of 14 and 15 December 2026): each researcher pairs their own phone by scanning a QR code shown in the portal, keeps their own tabs in a team notebook and writes notes with title, text, date and time, location, weather, photos, video, audio and drawings, or records a conversation with timestamped marks. The notebook works offline and syncs with versions and conflict copies. Every member reads all the notes and only the owner of a tab can rename or delete it. The portal reads, edits and exports the notes. The diary was checked on a staging stack with the Android emulator, not yet on a physical phone; it is not part of the measured fault scenarios.
 
 Fault tolerance was measured with the failure scripts on the server. All twelve scenarios pass.
 Each of the nine cluster scenarios 1 to 7, 10 and 11 was run four times on the single-VM cluster and passed every time
@@ -204,7 +206,7 @@ Each of the nine cluster scenarios 1 to 7, 10 and 11 was run four times on the s
 | Scenarios 1 to 7, 10 and 11 on the three-VM topology | Single runs on 9 December 2026, all passed: new synchronous standby in 11.7 s, 61 of 61 photo entries confirmed with a storage node killed, broker rejoined in 12.6 s, partition of node 3 healed in 14.7 s, 120 of 120 entries with gateway 1 stopped, scheduler takeover in 18.5 s |
 | Power off a whole virtual machine | Single runs on 9 December 2026 on the three-VM topology, on the VM of node 1 and of node 2: the surviving nodes keep serving and a new database leader is elected in 36.0 s and 42.8 s |
 
-The airplane mode scenario has not been run on a physical phone yet; real-phone tests are planned for 14 December 2026. The scenarios were run once on the three-VM topology, so the figures of the last two rows are not means.
+The airplane mode scenario was also run on 14 December 2026 on the two authors' own phones and passed; no timings were measured on the phones. The scenarios were run once on the three-VM topology, so the figures of the last two rows are not means.
 
 ### Relevant contributions
 
@@ -261,8 +263,8 @@ The airplane mode scenario has not been run on a physical phone yet; real-phone 
   The overlay network between the virtual machines is not encrypted.
 - Network failures are simulated by cutting one node off from the other two. Packet loss,
   latency and other partitions are not tested.
-- The phone fault test (FS8) ran on the Android emulator only. The camera and microphone were tested only on the
-  emulator, and push with the app closed has not been tested on a physical phone.
+- The phone fault test (FS8), the camera, the microphone and push with the app closed were checked on the emulator
+  and, on 14 December 2026, on the two authors' own phones (two phones, no timings measured).
 - The weather is looked up by the phone at Open-Meteo, with the position rounded to about 1 km.
 - There were no tests with real participants, for ethics reasons: the tests use generated data.
 - The app is built and tested for Android only.
@@ -279,7 +281,7 @@ The airplane mode scenario has not been run on a physical phone yet; real-phone 
 
 ### Future work
 
-- Run FS8 and push with the app closed on a physical phone.
+- Measure FS8 and push delivery times on physical phones (the 14 December 2026 checks passed but recorded no timings).
 - Add rate limiting at the gateways and Prometheus alert rules.
 - Predict the chance that a participant answers at a time that fits their situation, using live
   phone context. The scheduler already uses the share of answers by part of the day.

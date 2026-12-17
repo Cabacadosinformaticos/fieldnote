@@ -11,7 +11,7 @@ A third group of decisions of the same day (D7 below, the mockup addendum v5) se
 
 After four interviews with researchers and designers on 13 and 15 October 2026 (research file R09), the team adopted design changes that are in the current mockups: the response scale chosen for each activity, availability as a list of intervals with weekdays, a reduced Today screen, one block for the instruction and the warnings, optional study questions when joining, a timeline of entries, an adherence matrix for each participant, five poster styles, the removal of a participant by the team instead of revoking a phone, a confirmation when an entry is saved, and accessibility rules. They add FR-107 to FR-116 and NFR-82 to NFR-85, and amend FR-05, FR-09, FR-18, FR-21, FR-24, FR-29, FR-44, FR-46, FR-64, FR-80, FR-84, FR-87, FR-89, FR-93, FR-94, FR-106, NFR-13 and NFR-72. Requirement IDs that existed before stay unchanged. Ideas that the interviews raised and the team had not adopted on 18 October 2026 (sending an activity now, a field notebook for the researcher, route recording, sketching, uploads from the gallery, weather context and activity templates) were built later and are FR-118 to FR-124. More activity types than text, photo, video, audio, scale, choice and drawing are not requirements.
 
-On 8 December 2026 decision D8 made the participant app Portuguese only, which withdraws FR-04 and NFR-55 (the identifiers stay, marked withdrawn). On 9 December 2026 the requirements were aligned with the code of the three development waves. The amended requirements are FR-03, FR-08, FR-09, FR-12, FR-13, FR-15, FR-16, FR-24, FR-34, FR-44, FR-50, FR-52, FR-54, FR-63, FR-64, FR-68, FR-69, FR-80, FR-85, NFR-13, NFR-20, NFR-41, NFR-43, NFR-46, NFR-48, NFR-49, NFR-59, NFR-60, NFR-62 and DR-06. The new requirements are FR-118 to FR-129 and NFR-86 to NFR-90. The researcher portal pages are listed in the section "Portal pages". Requirement IDs that existed before stay unchanged.
+On 8 December 2026 decision D8 made the participant app Portuguese only, which withdraws FR-04 and NFR-55 (the identifiers stay, marked withdrawn). On 9 December 2026 the requirements were aligned with the code of the three development waves. The amended requirements are FR-03, FR-08, FR-09, FR-12, FR-13, FR-15, FR-16, FR-24, FR-34, FR-44, FR-50, FR-52, FR-54, FR-63, FR-64, FR-68, FR-69, FR-80, FR-85, NFR-13, NFR-20, NFR-41, NFR-43, NFR-46, NFR-48, NFR-49, NFR-59, NFR-60, NFR-62 and DR-06. The new requirements are FR-118 to FR-129 and NFR-86 to NFR-90. On 15 December 2026 the team field diary added FR-130 to FR-140 and NFR-91 and NFR-92 (section "Team field diary"); the real-phone tests of 14 December 2026 changed the status of FR-06, FR-08, FR-15, FR-77 and DR-14. The researcher portal pages are listed in the section "Portal pages". Requirement IDs that existed before stay unchanged.
 
 ## Scope and use
 
@@ -41,7 +41,7 @@ script) and Inspection (review of code, configuration or documents).
 | SCH | [Scheduler](../scheduler.md) |
 | SEC | [Security](../security.md) |
 | MEM | [Descriptive report](../../01_Memoria_Descritiva/memoria.md) |
-| UC1 to UC33 | Use cases of [use-cases.svg](../diagrams/use-cases.svg), described in [use cases](use-cases.md), including UC1b, UC1c, UC5b and UC9b |
+| UC1 to UC36 | Use cases of [use-cases.svg](../diagrams/use-cases.svg), described in [use cases](use-cases.md), including UC1b, UC1c, UC5b and UC9b. The diagram shows UC1 to UC27 only |
 | FS-1 to FS-12 | Failure scenarios 1 to 12 of the fault model, run by scripts in `infra/chaos/` (FS-12 powers off a whole virtual machine) |
 | D1 to D4 | The four decisions of 2 October 2026, recorded in the mockup addendum v3 (a local team document): D1 three ways to join a study, D2 volunteer pool, D3 delete my data from the app, D4 several studies on one phone |
 | D5, D6 | Two further decisions of 2 October 2026, recorded in the mockup addendum v4 (a local team document): D5 the data of a participant whose erasure is pending stays out of the backups, D6 reusable study codes for posters |
@@ -212,6 +212,24 @@ give say "proposed here" and have to be confirmed. The minimum group of 5 in the
 | FR-128 | An administrator shall be able to reset the TOTP enrolment of another account (audited), and TOTP codes shall be accepted once per time step. | Should | `routers/admin.py`, migration 0010 | Test |
 | FR-129 | The dashboard overview of a study shall load from server-side aggregates (daily counts, alerts, the caller's role) with a fixed small number of requests, independent of the number of days and activities. | Should | Commit e64ad34 | Test |
 
+### Team field diary
+
+A study of kind `team` is a shared field notebook for the researchers of one project. It has no participants, activities or plan. The code is in `services/api/app/routers/diary.py`, `routers/team.py`, `services/diary.py` and `services/team_devices.py`, the portal pages in `apps/dashboard/src/pages/diary/` and the phone screens in `apps/mobile/app/team/`.
+
+| ID | Requirement | Priority | Source | Verification |
+|---|---|---|---|---|
+| FR-130 | The system shall let a researcher create a study of kind `team` besides the participants study. A team study starts `running`, and every route that applies only to participants studies refuses it with `409 study_kind_mismatch`. | Should | Field diary request; `services/studies.py` | Test |
+| FR-131 | A member of a team study shall be able to show in the portal a pairing code, also as a QR code, that is valid for 10 minutes and works once. The researcher's phone shall redeem it, scanned or typed, and receive a team device token. A wrong, expired or used code shall be refused with `400 pairing_invalid`, and the attempts shall be limited per IP address like the invite lookups. | Should | `services/team_devices.py` | Test, demonstration |
+| FR-132 | The portal shall list the paired phones of a team study with their label, researcher, last use and revocation. The researcher who owns a phone, a principal investigator or an administrator shall be able to revoke it, and the phone shall be able to unpair itself. A revoked token shall be refused with `401 invalid_team_token`. | Should | `routers/diary.py` | Test |
+| FR-133 | Each researcher of a team study shall have their own tabs in the shared notebook, with the default tab "Notas" created at pairing. A tab has a name of 1 to 60 characters and a position. Only the owner shall rename, reorder or delete a tab (`403 diary_tab_not_owner` otherwise; a principal investigator may take over a tab whose owner left), and a tab with notes cannot be deleted (`409 tab_not_empty`). | Should | `services/diary.py` | Test |
+| FR-134 | A researcher shall be able to write a note in one of their tabs with a title (up to 200 characters), a text (up to 50,000 characters), a date and time, an optional location with its accuracy, optional weather and up to 20 attachments: photo, video, audio and drawing. | Should | `schemas/diary.py` | Test, demonstration |
+| FR-135 | A researcher shall be able to record a conversation: a note of kind `conversation` with an audio recording and up to 1,000 timestamped marks of up to 2,000 characters. A mark shall keep the offset in the recording at which the researcher started typing it. | Could | `apps/mobile/src/diary/conversation.ts` | Test, demonstration |
+| FR-136 | Every member of a team study shall be able to read every tab and note of the team, whoever wrote it. | Should | Field diary request | Test |
+| FR-137 | The portal shall let a member read the notes of a team study, filter them by researcher and tab, search them by text, create, edit and delete notes, and export the notes as JSON (with signed media URLs) or CSV, with or without deleted notes. Cells that start with a formula character shall be neutralised in the CSV. | Should | `routers/diary.py` | Test, demonstration |
+| FR-138 | The phone shall keep the diary in a local database and sync it when there is a network. Every tab and note shall carry a version. A write with an outdated version shall be refused with `409 diary_conflict` that returns the current row, and the phone shall keep its own text as a copy marked as a conflict copy. A deleted tab or note shall stay as a row with `deleted_at` (a tombstone) so that the other phones see the deletion. | Must | `services/diary.py`; `apps/mobile/src/diary/` | Test |
+| FR-139 | A phone shall upload each attachment of a note with a signed URL issued for the note (`diary/<study>/<note>/<media>`), and the media worker shall check and process it as any other media object (FR-60). The limits shall be 25 MiB for an image, 100 MiB for audio and 500 MiB for video. | Should | `services/field_notes.py`, `services/storage.py` | Test |
+| FR-140 | The system shall write to `audit_log` the creation of a pairing code, the pairing and the revocation of a phone, and the creation, change and deletion of a tab and of a note. | Should | `services/diary.py`, `services/team_devices.py` | Test |
+
 ## Non-functional requirements
 
 ### Availability and fault tolerance
@@ -247,6 +265,7 @@ give say "proposed here" and have to be confirmed. The minimum group of 5 in the
 | NFR-22 | Only one scheduler replica shall plan and send at a time. The leader shall renew its lease row every 5 s, a lease not renewed for 15 s may be taken by the standby, and the leader shall stop sending when a database call fails. | Must | SCH: Running the scheduler with two replicas | Test |
 | NFR-23 | `prompt` shall have a unique key on participant, activity, plan date and occurrence, so that a failover does not plan or send the same prompt twice. | Must | DM: Design notes | Test |
 | NFR-24 | The system shall deliver messages at least once and store results exactly once. The relay shall claim events with `SELECT ... FOR UPDATE SKIP LOCKED` and delete published events after 7 days. | Should | ARCH: Transactional outbox, Client-generated identifiers | Test |
+| NFR-91 | The team diary shall work with no network: the phone shall read, write and delete tabs and notes from its local database, and shall send them in order (tabs before notes, note deletions before tab deletions) when the network returns. A failure on one note shall not stop the others. An incremental pull overlaps the previous cursor by 120 s, and a full pull at least every 8 minutes renews the signed media URLs, which last 10 minutes. | Must | `apps/mobile/src/diary/sync.ts`; `services/diary.py` | Test |
 
 ### Performance and load
 
@@ -305,6 +324,7 @@ give say "proposed here" and have to be confirmed. The minimum group of 5 in the
 | NFR-88 | Backups shall be encrypted with a recipient public key (hybrid RSA-OAEP and AES-256-GCM, format `FNBACKUP2`), so that the cluster never holds a key that can decrypt them, and a separate machine shall pull and verify them. | Must | `crypto.py`, `infra/backup-offsite` | Test, demonstration (restore drill) |
 | NFR-89 | The cluster shall run with one virtual machine for each node and shall keep serving when one virtual machine is powered off (FS-12). | Must | `infra/chaos/fs12-stop-vm.sh` | FS-12 |
 | NFR-90 | The media worker shall retry transient failures with delays of 5, 30 and 120 s before dead-lettering, and shall fail rows left `uploaded` for more than one hour. | Should | `consumer.py` | Test |
+| NFR-92 | The team device token shall be an opaque random value shown once at pairing and stored only as a hash. The API shall accept it in the `Authorization: Team` header, only for the study it was issued for, and shall refuse it when the device is revoked, the account is locked or the researcher is no longer a member of the study. | Must | `security/deps.py`; `services/team_devices.py` | Test |
 
 ### Usability and language
 
@@ -375,7 +395,7 @@ These requirements, or parts of them, are not met at 9 December 2026. They are l
 | Prometheus alert rules | NFR-15 | Not configured. Prometheus and Grafana run, with no rules file |
 | Dropping Linux capabilities (`cap_drop`), read-only file systems, images pinned by digest | NFR-49 | Not done. Containers run as non-root users |
 | `X-Content-Type-Options: nosniff` at Traefik and no query string in the Traefik access log | NFR-41 | Not done. `nosniff` is set on API responses only |
-| Push with the app closed, tested on a physical phone | FR-06, FR-08 | Not yet tested. Real-phone tests are planned for 14 December 2026 |
+| Delivery times of push with the app closed on a physical phone | FR-06, FR-08 | Push with the app closed was checked on 14 December 2026 on two phones and passed; no timings were measured |
 | Computed suggestion for `max_prompts_per_slot` | FR-26 | The form explains the suggestion but shows no computed value |
 | Google sign-in | FR-99, NFR-79 | Not offered: a production option, off in the course project |
 | Encryption at rest of the live data | NFR-53 | Not implemented (SEC: Encryption at rest) |
@@ -391,6 +411,7 @@ The researcher portal is a web application in Portuguese. Navigation and actions
 | Studies | `/estudos` (list), `/estudos/novo` |
 | One study | `/estudos/:id/visao-geral`, `plano`, `atividades` (with `nova` and `:activityId`; the activities page has the template picker and the "Enviar agora" dialog), `participantes` (with `adicionar`, `codigos`, `codigos/novo`, `codigos/cartaz`, `convidar` and `:participantId`), `registos` (with `linha-do-tempo`), `exportar`, `definicoes` |
 | Field notebook (researchers only) | `/caderno`, `/caderno/nova`, `/caderno/:noteId` |
+| Team field diary (study of kind `team`) | `/estudos/:id/diario` (with `nova` and `:noteId`), `/estudos/:id/telemoveis` (paired phones and the pairing code) |
 | Administration | `/admin/contas` (with `nova`), `/admin/estudos`, `/admin/bolsa-de-voluntarios`, `/admin/auditoria`, `/admin/pedidos-de-apagamento` |
 
 Templates have no page of their own: they are list actions and a picker in the activities page.
@@ -434,16 +455,16 @@ column marks a cross-cutting requirement with no single use case.
 | FR-03 | UC1, UC1b, UC1c, UC2 | SEC: Consent and ethics review; DM: `consent` | IT: no prompt is delivered before a `consent` row exists; INS of the consent text for the device check and the account link | mobile app, backend | Implemented |
 | FR-04 | None | D8 | Withdrawn: no test | mobile app | Withdrawn, 8 December 2026 |
 | FR-05 | UC3, UC21, UC1 | SCH: Formulation, Replanning during the day; DM: `availability` | IT: availability changes the domains of the next plan; two participations keep separate hours; intervals with different weekdays are stored and "any time" is stored without intervals; the joining screen and the settings use the same component | mobile app, backend | Implemented |
-| FR-06 | UC4 | ARCH: Components, Notifications with a fallback | DEMO: push received on an Android phone; SE for delivery delay | mobile app, scheduler | Implemented; push with the app closed not yet tested on a physical phone |
+| FR-06 | UC4 | ARCH: Components, Notifications with a fallback | DEMO: push received on an Android phone; SE for delivery delay | mobile app, scheduler | Implemented; push with the app closed passed on two physical phones on 14 December 2026 |
 | FR-07 | UC4 | ARCH: Notifications with a fallback | IT: with push disabled, a pending prompt appears on app open | mobile app, backend | Implemented |
-| FR-08 | UC4 | ARCH: Notifications with a fallback | DEMO on Android: airplane mode with a planned prompt; one notification per prompt | mobile app | Implemented; not yet tested on a physical phone |
+| FR-08 | UC4 | ARCH: Notifications with a fallback | DEMO on Android: airplane mode with a planned prompt; one notification per prompt | mobile app | Implemented; airplane mode passed on two physical phones on 14 December 2026 |
 | FR-09 | UC5 | DM: `activity`, `entry` | IT and E2E: one entry of each type, with the scale as defined for the activity | mobile app | Implemented |
 | FR-10 | UC5 | ARCH: File first, metadata second | UT: recording stops at 120 s | mobile app | Implemented |
 | FR-11 | UC5, UC6 | DM: Design notes | IT: a queued entry keeps its `recorded_at` after a late resend | mobile app, backend | Implemented |
 | FR-12 | UC5b | SEC: Principles; DM: `activity` | IT: no coordinates stored for an activity without the location flag | mobile app, backend | Implemented |
 | FR-13 | UC5 | DM: Design notes (`entry.activity_id`) | IT: free entry accepted up to the cap and refused beyond it | backend, mobile app | Implemented |
 | FR-14 | UC5, UC6 | ARCH: Client-generated identifiers | UT: hash is stable for equal content | mobile app | Implemented |
-| FR-15 | UC6 | ARCH: How each layer tolerates failure (Client) | FS-8 | mobile app | Implemented; FS-8 on a physical phone not yet run |
+| FR-15 | UC6 | ARCH: How each layer tolerates failure (Client) | FS-8 | mobile app | Implemented; FS-8 passed on two physical phones on 14 December 2026, without timings |
 | FR-16 | UC6 | ARCH: Client-generated identifiers | FS-1, FS-8 | mobile app, backend | Implemented |
 | FR-17 | UC5, UC6 | ARCH: File first, metadata second | IT: upload with an expired URL, then with a new one; FS-5 | mobile app, backend | Implemented |
 | FR-18 | UC6 | FM: What can be lost or repeated | DEMO: three entries in airplane mode (FS-8); the icon shows the count, opens an explanation and stays while entries wait | mobile app | Implemented |
@@ -505,7 +526,7 @@ column marks a cross-cutting requirement with no single use case.
 | FR-74 | UC18 | DM: `pool_member` | IT: each optional field accepts a value and "prefer not to say"; an edit is stored | mobile app, backend | Implemented |
 | FR-75 | UC18 | SEC: Volunteer pool privacy | IT: leaving removes the row and credential at once and detaches the invitations; a paused member gets no invitation | mobile app, backend | Implemented |
 | FR-76 | UC19, UC8 | SEC: Volunteer pool privacy; DM: `pool_invitation` | IT: a count of 4 shows "fewer than 5" and the send is refused; a count of 37 is shown; no route returns a profile; E2E of the dashboard flow | dashboard, backend, security | Implemented |
-| FR-77 | UC19, UC1c | SEC: Web application and notifications | INS and IT of the payload; DEMO on an Android phone | backend, mobile app | Implemented; push not yet tested on a physical phone |
+| FR-77 | UC19, UC1c | SEC: Web application and notifications | INS and IT of the payload; DEMO on an Android phone | backend, mobile app | Implemented; push passed on two physical phones on 14 December 2026 |
 | FR-78 | UC1c | DM: Participant identity, `pool_invitation` | IT: new alias and token, profile not copied, invitation holds no participant id, an expired invitation is refused | backend, mobile app | Implemented |
 | FR-79 | UC22, UC1 | DM: `participant` | IT: a participant who left gets no new prompt and keeps the entries already sent; the researcher sees the state | mobile app, backend, scheduler | Implemented |
 | FR-80 | UC20, UC1 | SEC: Erasure, retention and backups; DM: `participant` | IT: data hidden and absent from an export at once; absent from the next dump and the next bucket copy; erasure runs when due, with a shortened period and a shortened retention, and no backup holds the data; cancellation restores and the data is in the next backup; the device hash, the account link and the answers to the study questions are gone after the erasure; E2E in the app | mobile app, backend, security | Implemented |
@@ -643,7 +664,7 @@ column marks a cross-cutting requirement with no single use case.
 | DR-11 | None | Fieldnote project note | INS before each delivery | documentation | Implemented |
 | DR-12 | None | MEM: Methodology | INS of the board | documentation | Not checked in this update |
 | DR-13 | None | MEM: Methodology | INS of the repository | documentation | Not checked in this update |
-| DR-14 | None | MEM: Limitations | DEMO | mobile app | Implemented; real-phone tests planned for 14 December 2026 |
+| DR-14 | None | MEM: Limitations | DEMO | mobile app | Implemented; real-phone tests run on 14 December 2026 by both authors, all checks passed, no timings measured |
 | DR-15 | None | FM: Demonstration scenarios | FS-1 to FS-12 | infrastructure | Implemented |
 | DR-16 | None | SEC: How the measures will be verified | ST-1 to ST-7 | security | Implemented |
 | DR-17 | None | SEC: Why security shapes the design | INS of the demonstration data | documentation, security | Implemented; no tests with real participants |
@@ -669,6 +690,19 @@ column marks a cross-cutting requirement with no single use case.
 | NFR-88 | UC17 | SEC: Erasure, retention and backups | UT of `crypto.py`; DEMO: restore drill from the pulled copy on CT 320 | infrastructure, security | Implemented |
 | NFR-89 | None | FM: Demonstration scenarios | FS-12 (`infra/chaos/fs12-stop-vm.sh`) | infrastructure | Implemented |
 | NFR-90 | UC5 | ARCH: Components | IT: retry tiers of 5, 30 and 120 s; stale `uploaded` rows failed after one hour | backend | Implemented |
+| FR-130 | UC34 | DM: `study` (`kind`) | IT: a team study is created `running`; participants routes refuse it with `409` | dashboard, backend | Implemented |
+| FR-131 | UC34 | SEC: Team device token; DM: `team_pairing`, `team_device` | IT: pairing needs membership, expired, wrong and reused codes are refused, the rate limit persists per IP; DEMO with the QR code on Android | dashboard, mobile app, backend | Implemented |
+| FR-132 | UC34 | SEC: Team device token; DM: `team_device` | IT: revoking from the portal, by the owner and by the phone; a removed member or a locked account invalidates the token | dashboard, mobile app, backend | Implemented |
+| FR-133 | UC35 | DM: `diary_tab` | IT: default tab created once, owner-only changes (also for the portal), tab with notes not deleted | mobile app, dashboard, backend | Implemented |
+| FR-134 | UC35 | DM: `diary_note`, `diary_note_media` | IT: create, edit and delete a note with media; refused types and sizes; DEMO on Android | mobile app, backend | Implemented |
+| FR-135 | UC35 | DM: `diary_note` (`marks`) | UT of the mark ordering; DEMO on Android | mobile app, backend | Implemented |
+| FR-136 | UC35, UC36 | ARCH: Team field diary | IT: the changes feed returns every tab and note of the study | mobile app, dashboard, backend | Implemented |
+| FR-137 | UC36 | ARCH: Team field diary | IT: filters, search, pagination, exports and formula safety; DEMO in Chrome | dashboard, backend | Implemented |
+| FR-138 | UC35 | ARCH: Team field diary; DM: `diary_tab`, `diary_note` | IT: conflicts, `410` for a deleted item and tombstones; UT of the merge and the conflict copy | mobile app, backend | Implemented |
+| FR-139 | UC35 | ARCH: Team field diary; SEC: Team field diary | IT: accepted and refused types and sizes, an attachment cannot be moved to another note, signed read | mobile app, backend | Implemented |
+| FR-140 | UC34, UC35, UC16 | SEC: Team field diary, Audit log | IT: one audit row for each action | backend, security | Implemented |
+| NFR-91 | UC35 | ARCH: Team field diary | UT of the sync engine and the merge; DEMO on Android in airplane mode | mobile app | Implemented; not run as a failure scenario of the fault model |
+| NFR-92 | UC34 | SEC: Team field diary | IT: token stored as a hash, refused after revocation, lock and removal | security, backend | Implemented |
 
 ## Related documents
 

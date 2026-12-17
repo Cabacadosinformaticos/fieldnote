@@ -1,8 +1,8 @@
 # Use cases
 
-Status: implemented for the final delivery, 9 December 2026. The use cases were proposed on 2 October 2026, reconciled on 3 October 2026, amended on 18 October 2026 after the interviews of October 2026 (source code INT in the requirements) and amended on 9 December 2026 to match the code. Where a step still depends on something not yet tested on a physical phone, the step says so. The use cases follow the
+Status: implemented for the final delivery, 9 December 2026. The use cases were proposed on 2 October 2026, reconciled on 3 October 2026, amended on 18 October 2026 after the interviews of October 2026 (source code INT in the requirements) and amended on 9 December 2026 to match the code. The phone steps were checked on the authors' own phones on 14 December 2026 and passed. The use cases follow the
 diagram [use-cases.svg](../diagrams/use-cases.svg) (Figure 2) and keep its names; the
-diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and UC9b) are given in this document. UC23 and UC24 describe the study codes for posters (decision D6). UC25 to UC27 describe the optional participant account (decision D7), and the check against joining a study twice is part of UC1, UC1b and UC1c. The study questions (FR-109) are a step of UC1, the response scale is defined in UC9, and the timeline and the adherence matrix of a participant belong to UC11. UC28 to UC33 were added on 9 December 2026: sending an activity now (UC28), the field notebook (UC29), activity templates (UC30), recording a route (UC31), drawing an entry (UC32) and the study overview (UC33). The diagram has not been redrawn for them and shows UC1 to UC27 only. Requirement IDs refer to [requirements](requirements.md).
+diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and UC9b) are given in this document. UC23 and UC24 describe the study codes for posters (decision D6). UC25 to UC27 describe the optional participant account (decision D7), and the check against joining a study twice is part of UC1, UC1b and UC1c. The study questions (FR-109) are a step of UC1, the response scale is defined in UC9, and the timeline and the adherence matrix of a participant belong to UC11. UC28 to UC33 were added on 9 December 2026: sending an activity now (UC28), the field notebook (UC29), activity templates (UC30), recording a route (UC31), drawing an entry (UC32) and the study overview (UC33). UC34 to UC36 were added on 15 December 2026 for the team field diary: pairing a phone (UC34), writing a note or recording a conversation (UC35) and reading and editing in the portal (UC36). The diagram has not been redrawn for them and shows UC1 to UC27 only. Requirement IDs refer to [requirements](requirements.md).
 
 ## Actors
 
@@ -33,6 +33,7 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | UC31 extends UC5 and UC5b | The route is recorded during the recording, for an activity that asks for it. The position is foreground only |
 | UC32 is a way of UC5 | A drawing is one of the entry types of UC5 |
 | UC33 and UC11 | The overview is the first page of a study. UC11 follows the adherence and the entries in more detail |
+| UC34, UC35 and UC36 | A study of kind `team` has no participants. The phone is paired in UC34, the notes are written on the phone in UC35 and read and edited in the portal in UC36. Unlike UC29, the notes belong to the team, not to one researcher |
 | UC9b and the scheduler | The scheduler is the primary actor of UC9b. The nightly run is started by the scheduler, not by UC9, so UC9 does not include UC9b. The rules saved in UC9 are only read by the next nightly plan |
 | UC4 and UC9b use the push notification service | Notifications are delivered through it |
 | UC19 uses the push notification service | The pool invitation notification is delivered through it |
@@ -78,6 +79,9 @@ diagram shows the names without IDs, and the IDs (such as UC1b, UC1c, UC5b and U
 | UC31 | Record a route | Participant |
 | UC32 | Draw an entry | Participant |
 | UC33 | Review the study overview | Researcher |
+| UC34 | Pair a phone with a team study | Researcher |
+| UC35 | Write a field note or record a conversation | Researcher |
+| UC36 | Read and edit the team diary in the portal | Researcher |
 
 ## Participant use cases
 
@@ -1015,6 +1019,86 @@ Extensions:
 - 2a. The study has ended and is waiting to close: the dashboard shows that it is waiting to close (UC8, 7b).
 
 Postconditions: None. The page only reads data.
+
+### UC34 Pair a phone with a team study
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Let the researcher's own phone write in the team diary of a study |
+| Preconditions | The study is of kind `team` and open. The researcher is a member of the study and has the app installed |
+| Trigger | The researcher opens the paired phones page of the study (`telemoveis`) |
+| Related requirements | FR-130, FR-131, FR-132, FR-140, NFR-92 |
+
+Main success scenario:
+
+1. The researcher asks the portal for a pairing code. The portal shows the code and a QR code, valid for 10 minutes and for one use.
+2. In the app, the researcher opens the team area and scans the QR code (or types the code). The app sends the model of the phone as its label.
+3. The API checks the code, marks it as used and issues a team device token. The app keeps the token in the secure storage of the phone.
+4. The API creates the tab "Notas" for the researcher if the researcher has none. The app downloads the notebook of the team.
+5. The portal lists the phone with its label and the time of its last use.
+
+Extensions:
+
+- 3a. The code is wrong, expired or already used: the API refuses it with `pairing_invalid`. After repeated failures from one IP address the API refuses further attempts for a while.
+- 3b. The researcher is no longer a member, the account is locked or the study is closed: the pairing is refused.
+- 5a. The researcher, a principal investigator or an administrator revokes the phone in the portal, or the researcher unpairs it in the app: the token stops working at once, and the notes already written stay in the notebook.
+
+Postconditions: The phone holds a token for one study and one researcher. Pairing, and revocation, are in the audit log.
+
+### UC35 Write a field note or record a conversation
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Record what was seen or said in the field, with or without a network |
+| Preconditions | The phone is paired with a team study (UC34) |
+| Trigger | The researcher opens a tab of the team notebook in the app |
+| Related requirements | FR-133, FR-134, FR-135, FR-136, FR-138, FR-139, NFR-91 |
+
+Main success scenario:
+
+1. The researcher opens one of their own tabs, or adds a tab, and starts a new note.
+2. The researcher writes a title and a text, checks the date and time, and may add the location, the weather, photos, videos, audio files or a drawing.
+3. The app saves the note on the phone at once. The note shows that it is waiting for the network.
+4. When there is a network, the app uploads the attachments with signed URLs, then sends the note. The media worker processes the files.
+5. The app downloads the notes and tabs of the other researchers, who read them in their own app and in the portal.
+
+Extensions:
+
+- 1a. The researcher starts a conversation instead of a note: the app records audio. While it records, the researcher types short marks, and each mark keeps the moment in the recording at which the researcher started typing it.
+- 2a. The note has more than 20 attachments, or a file of an unsupported type or above its size limit: the app refuses the file.
+- 4a. There is no network: the note stays on the phone and is sent later, tabs first and notes second. If one note fails, the others are still sent.
+- 4b. Somebody edited the same note in the portal in the meantime: the API answers `diary_conflict` with the current note. The app keeps the researcher's text as a copy marked as a conflict copy and shows the current note.
+- 4c. The note was deleted on the server: the API answers `diary_deleted` and the app keeps the text as a recovered copy.
+- 5a. The researcher tries to rename, reorder or delete the tab of another researcher: the API refuses with `diary_tab_not_owner`.
+
+Postconditions: The note is in the tab of its author with a version number. Created, changed and deleted notes are in the audit log.
+
+### UC36 Read and edit the team diary in the portal
+
+| Field | Content |
+|---|---|
+| Primary actor | Researcher |
+| Goal | Read the notes of the whole team, correct them and take them out as data |
+| Preconditions | The researcher is a member of a study of kind `team` |
+| Trigger | The researcher opens the diary of the study (`diario`) |
+| Related requirements | FR-136, FR-137, FR-133 |
+
+Main success scenario:
+
+1. The portal shows the tabs of every researcher and the notes of the selected tab, with the author, the time, the location, the weather, the marks and the attachments.
+2. The researcher filters by researcher or tab and searches by text.
+3. The researcher opens a note, edits the title, the text or the attachments and saves it.
+4. The researcher exports the notes as JSON or CSV, with the same filters.
+
+Extensions:
+
+- 3a. The note changed since it was opened: the portal shows a conflict warning and does not overwrite the newer version.
+- 3b. The researcher tries to rename or delete a tab of another researcher: the portal refuses (`diary_tab_not_owner`).
+- 4a. The export includes deleted notes only when the researcher asks for them.
+
+Postconditions: A saved edit raises the version of the note and is in the audit log. The phones receive it at their next sync.
 
 ## Administrator use cases
 

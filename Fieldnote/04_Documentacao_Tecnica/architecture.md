@@ -218,6 +218,31 @@ on the Patroni leader.
 same presigned uploads and media worker as entries. `/activity-templates` stores up to 50 templates
 per owner, with save-as-template and create-from-template.
 
+### Team field diary
+
+A study of kind `team` (`study.kind`) is a shared notebook for the researchers of a project, with no participants, activities or plan. It runs on the same API replicas, database, broker, media worker and object storage as the rest of the platform, with no new service. It is implemented and was tested on the emulator and on the authors' phones; it has not been published in the repository archive yet.
+
+Components:
+
+- The API has two routers. `/studies/{id}/diary` serves the portal, with the researcher's normal login and study role. `/team` serves the paired phones, with the device token `Authorization: Team <token>`.
+- The portal pages are `diario` and `telemoveis` of a study (see the requirements, "Portal pages").
+- The app keeps the diary in its own SQLite tables (`diary_tabs`, `diary_notes`, `diary_media_local`, `diary_sync_state`) and a sync engine that runs one pass at a time for each study.
+
+Pairing: a member asks the portal for a code. The API stores only its hash in `team_pairing`, with a 10-minute expiry. The QR code holds `fieldnote-team:<code>`. The phone sends the code and the model of the phone to `POST /team/pair`, after the same per-IP limit as the invite lookups. The API marks the code used, creates a `team_device` row, returns a device token once and creates the default tab "Notas". The login of the portal is not involved, and the token is valid for one study and one researcher.
+
+Sync protocol, built on the rules of "Client-generated identifiers":
+
+- The phone generates the UUIDs of tabs and notes, and sends each with `PUT` (create or update) or `DELETE`. The `PUT` carries `base_version`, the version the phone last saw.
+- The API locks the row. A matching version is accepted and the version rises by 1. A different one gives `409 diary_conflict` with the current row in the error details. A repeated create with the same content returns the existing row, so a resend after a lost reply is safe.
+- The phone answers a conflict by keeping its own text as a new note marked as a conflict copy and taking the server row for the original. A note deleted on the server gives `410 diary_deleted` and the phone keeps its text as a recovered copy.
+- A delete sets `deleted_at` and raises the version (a tombstone), so that other phones learn of it. A tab with live notes cannot be deleted.
+- The phone sends tabs first, then notes, then note deletions, then tab deletions, so that every note finds its tab and an emptied tab can be deleted.
+- `GET /team/diary/changes?since=<cursor>` returns every tab and note updated after the cursor, deleted ones included, and a new cursor 120 s before the time of the reply, so that a row committed late is not missed. The phone also makes a full pull at least every 8 minutes, because the signed media URLs in the reply last 10 minutes.
+
+Media path: for each attachment the phone asks `POST /team/diary/media/upload-url` and gets a presigned `PUT` URL for the gateway it used, for the key `diary/<study>/<note>/<media>`. It uploads the file to object storage. When the note is saved with the `media_ids`, the API checks that each object belongs to the note, is not attached elsewhere and was uploaded (at most 20 per note), links it in `diary_note_media` and puts it on the `media.process` queue through the outbox, as for entries. The media worker then handles it as in "Media worker". The limits are 25 MiB for an image, 100 MiB for audio and 500 MiB for video.
+
+Reading: every member reads every tab and note of the study. The portal reads and writes through the same functions as the phones, with the same versions, so an edit in the portal reaches the phones at their next pull and a clash is a normal `diary_conflict`.
+
 ## Language
 
 The interface of the app and of the dashboard, and the consent text, are in European Portuguese only. The column `participant.locale` and its `pt` and `en` values remain in the schema (default `pt`), but no English interface exists (see [data model](data-model.md)).
@@ -328,7 +353,7 @@ screen shows due prompts from the local plan when offline. The API accepts an en
 before its time and refuses unplanned, far-future or already answered prompts with `409 prompt_not_open` or
 `409 prompt_already_answered`. Push is also used for a decided join request and for a pool invitation. Delivery of
 local notifications on Android 12 and later is best effort. When a push does not arrive, participants still get their activities,
-because the app asks the API for pending prompts every time it opens. Push with the app closed on a physical phone has not been tested.
+because the app asks the API for pending prompts every time it opens. Push with the app closed passed on the two authors' phones on 14 December 2026; delivery times were not measured.
 
 ![Entry submission](diagrams/entry-submission.svg)
 
@@ -336,12 +361,13 @@ because the app asks the API for pending prompts every time it opens. Push with 
 
 ## What is not done
 
-- Scenario 8 of the fault model (phone in airplane mode) passed on the Android emulator; it has not been run on a physical phone.
+- Scenario 8 of the fault model (phone in airplane mode) passed on the Android emulator and, on 14 December 2026, on the two authors' phones (no timings measured).
 - Rate limiting at the gateways is not configured; only the API throttles logins and account sign-in codes.
 - Prometheus has no alert rules.
 - The containers keep the default Docker capabilities and writable filesystems (no `cap_drop`, no read-only containers).
 - The overlay network between the VMs is not encrypted.
 - The Open-Meteo weather lookup is an external dependency of the phone.
+- The team diary sync was not made a scenario of the fault model: it was tested with the API tests and the phone tests, not under node failures.
 - The fixed-time baseline of the scheduler is not a service feature; it lives in the evaluation (see [scheduler](scheduler.md)).
 
 ## Related documents

@@ -39,8 +39,8 @@ Final delivery, 9 December 2026. The API, the scheduler, the media worker, the r
 dashboard and the participant app run against the development stack and against the cluster,
 which is deployed as three virtual machines, one for each node, on one Proxmox host and reached
 through two Tailscale gateways with HTTPS. All twelve failure scenarios of the fault model have
-been run; scenarios 1, 2, 3 and 12 (power off a whole virtual machine) were run again on the
-final three-VM topology. The backups are encrypted with a public key on the cluster and pulled
+been run; on the final three-VM topology scenarios 1 to 7, 10 and 11 passed four times each and
+scenario 12 (power off a whole virtual machine) once for each of two VMs. The backups are encrypted with a public key on the cluster and pulled
 to a second server, which holds the private key and has a documented restore drill. The cleanup of
 abandoned uploads is implemented. The scheduler is evaluated with a reproducible suite
 (`services/scheduler/evaluation/results.md`).
@@ -48,8 +48,8 @@ abandoned uploads is implemented. The scheduler is evaluated with a reproducible
 Not done: rate limiting at the gateways (the API limits invite lookups per IP address and
 sign-ins per account and per IP address), Prometheus alert rules, dropping Linux capabilities in
 the containers, `nosniff` at Traefik, and tests with real participants (for ethics reasons, the
-tests use generated data). Push notifications with the app closed and the camera and microphone
-have not been tested on a physical phone; real-phone tests are planned for 14 December 2026. The
+tests use generated data). Push notifications with the app closed, the camera and the microphone
+were checked on the authors' own phones on 14 December 2026 and every check passed; no timings were measured. The
 app is built for Android only. The work plan, with owners and dates for every task, is in the
 [Fieldnote - Master Plan](https://github.com/users/Cabacadosinformaticos/projects/7) project.
 
@@ -81,9 +81,12 @@ and the app keeps entries in a local queue while it has no network.
 | Read the accepted consent again, and the privacy policy of the app | Send an activity now to chosen participants | |
 | | Reuse activities as templates | |
 | | Keep a field notebook outside any study | |
+| | Run a team field diary: pair researchers' phones, read, edit and export the team's notes | |
 | | Close studies automatically after their end date | |
 | Create an optional account to recover studies on a new phone | Export data as CSV with a media archive, routes and weather | |
 | Leave a study or erase own data from the app | | |
+
+A study can also be of kind `team`, a shared field diary for the researchers of a project. Each researcher pairs their own phone with a QR code shown in the portal and keeps their own tabs in a team notebook, with notes that have a title, text, date and time, location, weather, photos, video, audio and drawings, or a recorded conversation with timestamped marks. The notebook works offline and syncs with versions and conflict copies. Every member reads all the notes, only the owner of a tab can rename or delete it, and the portal reads, edits and exports the notes. The diary was checked on a staging stack with the Android emulator, not yet on a physical phone; the fault scenarios do not cover it.
 
 ## Run it locally
 
@@ -165,7 +168,7 @@ approved by the Artificial Intelligence lecturer on 1 October 2026.
 Security measures are in [security](Fieldnote/04_Documentacao_Tecnica/security.md), and the
 failures, with how each is detected and recovered, in the [fault model](Fieldnote/04_Documentacao_Tecnica/fault-model.md).
 
-Measured with the scripts in `infra/chaos/` on the single-VM cluster, 9 November 2026, as the mean of four runs. Scenario 12 (a whole virtual machine powered off) and the re-runs of scenarios 1, 2 and 3 on the three-VM topology are in the fault model. The raw logs of the
+Measured with the scripts in `infra/chaos/` on the single-VM cluster, 9 November 2026, as the mean of four runs. Scenario 12 (a whole virtual machine powered off) and the four runs of scenarios 1 to 7, 10 and 11 on the three-VM topology are in the fault model. The raw logs of the
 first run are in `infra/chaos/results/20261109-2016/`; `python infra/chaos/summarize.py <logs folder> --md`
 turns a folder of logs into the mean, min and max table.
 
@@ -227,7 +230,7 @@ Security lecturers.
 ```text
 fieldnote/
 ├── apps/                         client applications
-│   ├── mobile/                   participant app: React Native + Expo, offline queue in SQLite, drawing, gallery, route and weather
+│   ├── mobile/                   participant app: React Native + Expo, offline queue in SQLite, drawing, gallery, route and weather, and the team field diary
 │   └── dashboard/                researcher and administrator web dashboard: React + Vite
 ├── services/                     backend services, Python 3.12
 │   ├── api/                      REST API, signed upload URLs, server-sent events, outbox relay

@@ -11,7 +11,7 @@ by the scenario scripts; each column is one run.
 | `20261109-2016` | 9 November 2026 | one VM, three nodes as containers | FS1 to FS7, FS10, FS11 |
 | `20261209-vm-per-node` | 9 December 2026 | three VMs, one node each | FS1 to FS7, FS10, FS11, FS12 (node 1 and node 2 powered off); `failed-attempts/` holds the logs of runs that failed because of test-script bugs |
 
-On the three-VM topology every scenario except FS8 (physical phone, planned for 14 December 2026) and FS9 (restore drill, run
+On the three-VM topology every scenario except FS8 (physical phone, run by hand on 14 December 2026, no timings measured) and FS9 (restore drill, run
 on a throwaway stack) has passed once, with `FIELDNOTE_TARGET=nodes`. The first attempts at FS5, FS7 and FS10 failed because of
 bugs in the test scripts, not in the system; they are in `20261209-vm-per-node/failed-attempts/` with a README, and the fixes are
 in repository commit `eb65bf7`.
