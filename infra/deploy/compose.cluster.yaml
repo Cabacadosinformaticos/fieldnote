@@ -445,6 +445,8 @@ services:
       - --log.level=INFO
       - --accesslog=true
       - --entrypoints.web.address=:8080
+      # Believe X-Forwarded-For only from the Tailscale gateways on the edge network.
+      - --entrypoints.web.forwardedHeaders.trustedIPs=172.31.0.0/16
       - --entrypoints.traefik.address=:8081
       - --metrics.prometheus=true
       - --metrics.prometheus.entryPoint=traefik
@@ -775,6 +777,8 @@ services:
       - --log.level=INFO
       - --accesslog=true
       - --entrypoints.web.address=:8080
+      # Believe X-Forwarded-For only from the Tailscale gateways on the edge network.
+      - --entrypoints.web.forwardedHeaders.trustedIPs=172.31.0.0/16
       - --entrypoints.traefik.address=:8081
       - --metrics.prometheus=true
       - --metrics.prometheus.entryPoint=traefik

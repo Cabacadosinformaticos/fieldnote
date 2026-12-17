@@ -15,6 +15,8 @@ http:
       rule: "PathPrefix(`/api`)"
       entryPoints:
         - web
+      middlewares:
+        - api-rate-limit
       service: api
     # No StripPrefix middleware: the bucket is named "media", so path-style S3
     # requests keep the /media prefix and their signatures stay valid.
@@ -22,6 +24,12 @@ http:
       rule: "PathPrefix(`/media`)"
       entryPoints:
         - web
+      middlewares:
+        - media-rate-limit
+        - media-headers
+      # Signed URLs carry the signature in the query string, so this route stays out of the access log.
+      observability:
+        accessLogs: false
       service: garage
     # Lowest priority, so the API and media routers win. Anything else is the built dashboard
     # the API container serves, so the stack also works without the Vite dev server.
@@ -31,6 +39,29 @@ http:
         - web
       priority: 1
       service: api
+
+  middlewares:
+    # Per-address limit at the gateway, the first of two: the API has its own stricter limits for
+    # logins and invite codes. The numbers leave room for a portal page full of thumbnails.
+    # depth 1 is the address that the Tailscale gateway wrote in X-Forwarded-For.
+    api-rate-limit:
+      rateLimit:
+        average: 50
+        burst: 200
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+    media-rate-limit:
+      rateLimit:
+        average: 100
+        burst: 400
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+    # Browsers must not guess another type for an uploaded file.
+    media-headers:
+      headers:
+        contentTypeNosniff: true
 
   services:
     # Poll readiness endpoint so Traefik only forwards once DB/migrations are ready.
