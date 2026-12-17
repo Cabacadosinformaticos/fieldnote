@@ -335,6 +335,7 @@ function planMediaCopiesForNote(
       state: 'local',
       mediaObjectId: null,
       kind: source.kind ?? null,
+      ...(source.durationMs != null ? { durationMs: source.durationMs } : {}),
     },
   }));
 }

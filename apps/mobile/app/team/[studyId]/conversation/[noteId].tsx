@@ -22,7 +22,6 @@ import {
   AppState,
   FlatList,
   Keyboard,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -49,6 +48,7 @@ import { MarkComposer } from '@/components/team/conversation/MarkComposer';
 import { MarkRow } from '@/components/team/conversation/MarkRow';
 import { NudgeOffsetSheet } from '@/components/team/conversation/NudgeOffsetSheet';
 import { RecorderBar } from '@/components/team/conversation/RecorderBar';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import {
   activeMarkIndex,
   addMark,
@@ -57,6 +57,7 @@ import {
   ensureDefaultLocalTab,
   formatMarkOffset,
   listStudyTabs,
+  markConversationSavedToast,
   mimeTypeForDiaryUri,
   removeMark,
   saveLocalNote,
@@ -131,6 +132,9 @@ export default function ConversationRecordScreen() {
     tabId?: string;
   }>();
   const insets = useSafeAreaInsets();
+  // Android edge-to-edge ignores KeyboardAvoidingView padding; lift the docked composer manually.
+  const keyboardHeight = useKeyboardHeight();
+  const composerBottomInset = keyboardHeight > 0 ? 0 : insets.bottom;
 
   const recorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
@@ -526,7 +530,7 @@ export default function ConversationRecordScreen() {
     }
   };
 
-  const persistConversation = async (uri: string) => {
+  const persistConversation = async (uri: string, durationMs: number | null) => {
     if (!studyId || !noteId || !session || !uri || savingRef.current) {
       return;
     }
@@ -578,6 +582,8 @@ export default function ConversationRecordScreen() {
         marks: marksRef.current,
       });
 
+      // The API contract has no duration column, so keep it on the local media row the
+      // diary card reads; fall back to probing the file when it is absent.
       await stageDiaryMedia({
         studyId,
         noteId,
@@ -585,6 +591,7 @@ export default function ConversationRecordScreen() {
         mimeType: mimeTypeForDiaryUri(uri, 'audio'),
         kind: 'audio',
         updatedByName: session.user.name,
+        durationMs,
       });
 
       discardDiaryMediaFile(uri);
@@ -593,13 +600,16 @@ export default function ConversationRecordScreen() {
       pendingLeaveAction.current = null;
       savingRef.current = false;
       setSaving(false);
+      markConversationSavedToast({ studyId, tabId: resolvedTabId, noteId });
       void syncStudy(studyId);
 
-      router.replace(
-        teamHref(
-          `/team/${encodeURIComponent(studyId)}/note/${encodeURIComponent(noteId)}`,
-        ),
-      );
+      // Return to the diary list instead of opening the editor; the list shows the
+      // saved toast, selects the conversation's tab and scrolls to the new card.
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace(teamHref(`/team/${encodeURIComponent(studyId)}`));
+      }
     } catch (cause) {
       savingRef.current = false;
       setSaving(false);
@@ -682,11 +692,14 @@ export default function ConversationRecordScreen() {
       if (!stopped) {
         return;
       }
-      await persistConversation(stopped.uri);
+      await persistConversation(stopped.uri, stopped.durationMs);
       return;
     }
     if (currentPhase === 'review' && tempUriRef.current) {
-      await persistConversation(tempUriRef.current);
+      await persistConversation(
+        tempUriRef.current,
+        finishedDurationMs ?? displayElapsedMs,
+      );
     }
   };
 
@@ -814,10 +827,7 @@ export default function ConversationRecordScreen() {
         <View style={styles.headerSpacer} />
       </View>
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
+      <View style={[styles.flex, { paddingBottom: keyboardHeight }]}>
         {permission === null ? (
           <View style={styles.centerBox}>
             <ActivityIndicator color={colors.primary} />
@@ -885,7 +895,7 @@ export default function ConversationRecordScreen() {
               {error ? <Text style={styles.errorCentered}>{error}</Text> : null}
             </View>
             <MarkComposer
-              bottomInset={insets.bottom}
+              bottomInset={composerBottomInset}
               enabled={false}
               markAtMs={null}
               onChangeText={handleDraftChange}
@@ -984,7 +994,10 @@ export default function ConversationRecordScreen() {
                 label={saving ? tt('conversation.saving') : tt('conversation.saveTitle')}
                 onPress={() => {
                   if (recordedUri) {
-                    void persistConversation(recordedUri);
+                    void persistConversation(
+                      recordedUri,
+                      finishedDurationMs ?? displayElapsedMs,
+                    );
                   }
                 }}
               />
@@ -1054,7 +1067,7 @@ export default function ConversationRecordScreen() {
             {error ? <Text style={styles.errorBar}>{error}</Text> : null}
 
             <MarkComposer
-              bottomInset={insets.bottom}
+              bottomInset={composerBottomInset}
               enabled={isRecordingOrPaused}
               markAtMs={draftMarkMs}
               onChangeText={handleDraftChange}
@@ -1063,7 +1076,7 @@ export default function ConversationRecordScreen() {
             />
           </>
         )}
-      </KeyboardAvoidingView>
+      </View>
 
       <Modal
         animationType="fade"

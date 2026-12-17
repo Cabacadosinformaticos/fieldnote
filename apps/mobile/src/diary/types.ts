@@ -80,6 +80,8 @@ export type LocalDiaryMedia = {
   state: 'local' | 'uploaded';
   mediaObjectId: string | null;
   kind?: DiaryAttachmentKind | null;
+  /** Recording duration stored locally with the media row (used by conversation cards). */
+  durationMs?: number | null;
 };
 
 export type DiarySyncState = {

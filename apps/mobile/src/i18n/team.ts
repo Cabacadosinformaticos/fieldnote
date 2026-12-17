@@ -4,6 +4,8 @@ const team = {
   'welcome.researcherLink': 'Sou investigador',
   'profile.teamDiary': 'Diário de equipa',
   'profile.teamDiarySubtitle': 'Aceder às suas notas de campo e estudos em equipa',
+  'profile.teamDiaryConnectSubtitle': 'Ligue o telemóvel ao diário da sua equipa',
+  'profile.teamDiaryOpen': 'Abrir diário',
 
   'team.title': 'Diário de equipa',
   'team.subtitle': 'Estudos ligados neste telemóvel',
@@ -99,7 +101,7 @@ const team = {
   'tabs.moveDown': 'Mover separador para baixo',
   'tabs.delete': 'Apagar separador',
   'tabs.deleteConfirmTitle': 'Apagar este separador?',
-  'tabs.deleteConfirmBody': 'O separador "{name}" será removido do seu diário.',
+  'tabs.deleteConfirmBody': 'O separador «{name}» será removido do seu diário.',
   'tabs.deleteConfirm': 'Apagar separador',
   'tabs.notEmptyTitle': 'Separador com notas',
   'tabs.notEmptyError': 'Não é possível apagar um separador que ainda tem notas.',
@@ -109,13 +111,13 @@ const team = {
   'team.device.menuLabel': 'Informações deste telemóvel',
   'team.device.title': 'Este telemóvel',
   'team.device.study': 'Estudo',
-  'team.device.person': 'Investigador',
+  'team.device.person': 'Pessoa',
   'team.device.lastSync': 'Última sincronização',
   'team.device.unpair': 'Desligar este telemóvel',
   'team.device.unpairLoading': 'A desligar…',
   'team.device.unpairConfirmTitle': 'Desligar este telemóvel?',
   'team.device.unpairConfirmBody':
-    'Vai desligar a sessão de {person} no estudo "{study}" e remover os dados locais do diário deste telemóvel.',
+    'Vai desligar a sessão de {person} no estudo «{study}» e remover os dados locais do diário deste telemóvel.',
   'team.device.unpairUnsentWarning':
     'Atenção: tem alterações por enviar que serão perdidas se continuar.',
   'team.device.unpairError':
@@ -128,6 +130,7 @@ const team = {
   'note.saving': 'A guardar…',
   'note.saved': 'Guardado',
   'note.savedConfirmation': 'Nota guardada',
+  'conversation.savedConfirmation': 'Conversa guardada',
   'note.delete': 'Apagar',
   'note.titleLabel': 'Título',
   'note.titlePlaceholder': 'Título da nota (opcional)',

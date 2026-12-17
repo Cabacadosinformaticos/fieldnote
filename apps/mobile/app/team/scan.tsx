@@ -19,6 +19,13 @@ import { colors, fonts, spacing, typography } from '@/theme';
 
 /** Scans a `fieldnote-team:<code>` QR payload and pairs the device with the study. */
 export default function TeamScanScreen() {
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(teamHref('/team'));
+    }
+  };
   const [permission, requestPermission] = useCameraPermissions();
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
@@ -69,7 +76,7 @@ export default function TeamScanScreen() {
       <StatusBar style="light" />
 
       <View style={styles.header}>
-        <BackButton onDark onPress={() => router.back()} />
+        <BackButton onDark onPress={handleBack} />
         <Text style={styles.headerTitle}>{tt('team.scan.title')}</Text>
         <View style={styles.headerSpacer} />
       </View>

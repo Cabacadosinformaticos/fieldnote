@@ -30,6 +30,14 @@ export default function TeamCodeScreen() {
   const cleanLength = code.replace(/-/g, '').length;
   const isComplete = cleanLength === CODE_LENGTH;
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(teamHref('/team'));
+    }
+  };
+
   const submitCode = useCallback(async (raw: string) => {
     setSubmitting(true);
     setError(null);
@@ -60,7 +68,7 @@ export default function TeamCodeScreen() {
       <StatusBar style="dark" />
 
       <View style={styles.header}>
-        <BackButton onPress={() => router.back()} />
+        <BackButton onPress={handleBack} />
       </View>
 
       <View style={styles.intro}>

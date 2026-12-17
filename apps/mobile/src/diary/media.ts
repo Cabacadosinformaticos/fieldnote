@@ -186,6 +186,8 @@ export type StageDiaryMediaInput = {
   mimeType: string;
   kind?: DiaryAttachmentKind;
   updatedByName?: string | null;
+  /** Optional local duration (ms) stored with the media row, e.g. a conversation recording. */
+  durationMs?: number | null;
 };
 
 /**
@@ -253,6 +255,12 @@ export async function stageDiaryMedia(
     }
 
     const sha256 = await target.digest('SHA-256');
+    const durationMs =
+      typeof input.durationMs === 'number' &&
+      Number.isFinite(input.durationMs) &&
+      input.durationMs > 0
+        ? Math.round(input.durationMs)
+        : null;
     const record: LocalDiaryMedia = {
       id: Crypto.randomUUID(),
       noteId: input.noteId,
@@ -263,6 +271,7 @@ export async function stageDiaryMedia(
       state: 'local',
       mediaObjectId: null,
       kind: input.kind ?? inferAttachmentKind(validation.mimeType),
+      ...(durationMs !== null ? { durationMs } : {}),
     };
 
     await insertLocalDiaryMedia(record, input.studyId);

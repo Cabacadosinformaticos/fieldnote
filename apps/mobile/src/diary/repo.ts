@@ -79,6 +79,7 @@ type LocalMediaRow = {
   state: 'local' | 'uploaded';
   media_object_id: string | null;
   kind: string | null;
+  duration_ms: number | null;
 };
 
 type SyncStateRow = {
@@ -180,6 +181,7 @@ function toLocalMedia(row: LocalMediaRow): LocalDiaryMedia {
     state: row.state === 'uploaded' ? 'uploaded' : 'local',
     mediaObjectId: row.media_object_id,
     kind: toAttachmentKind(row.kind),
+    durationMs: row.duration_ms,
   };
 }
 
@@ -747,8 +749,8 @@ export async function markLocalMediaUploaded(
 
 const INSERT_LOCAL_MEDIA_SQL = `
   INSERT INTO diary_media_local
-    (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id, kind)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, note_id, local_uri, mime_type, size_bytes, sha256, state, media_object_id, kind, duration_ms)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 function localMediaParams(item: LocalDiaryMedia): (string | number | null)[] {
@@ -762,6 +764,7 @@ function localMediaParams(item: LocalDiaryMedia): (string | number | null)[] {
     item.state,
     item.mediaObjectId,
     item.kind ?? null,
+    item.durationMs ?? null,
   ];
 }
 

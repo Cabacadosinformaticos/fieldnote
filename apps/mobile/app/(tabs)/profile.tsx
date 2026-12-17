@@ -37,7 +37,11 @@ import {
 } from '@/state/participations';
 import { useStudyFocus } from '@/state/studyFocus';
 import { teamHref } from '@/team/navigation';
-import { listTeamSessions, subscribeTeamSessions } from '@/team/session';
+import {
+  listTeamSessions,
+  subscribeTeamSessions,
+  type TeamSession,
+} from '@/team/session';
 import { colors, fonts, radii, spacing } from '@/theme';
 
 // atenção: os blocos aqui são de 30 minutos (0..48), não quartos de hora
@@ -77,7 +81,7 @@ export default function HoursScreen() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [hasTeamSessions, setHasTeamSessions] = useState(false);
+  const [teamSessions, setTeamSessions] = useState<TeamSession[]>([]);
   // Local monotonic key for interval cards so React doesn't reuse state when deleting one.
   const nextId = useRef(1);
 
@@ -183,23 +187,23 @@ export default function HoursScreen() {
     );
   }, [focusedStudyId]);
 
-  // Re-read local studies whenever the tab gets focus.
+  // Re-read local studies and paired team sessions whenever the tab gets focus.
+  const refreshTeamSessions = useCallback(() => {
+    void listTeamSessions()
+      .then(setTeamSessions)
+      .catch(() => setTeamSessions([]));
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       void load();
-      void listTeamSessions()
-        .then((sessions) => setHasTeamSessions(sessions.length > 0))
-        .catch(() => setHasTeamSessions(false));
-    }, [load]),
+      refreshTeamSessions();
+    }, [load, refreshTeamSessions]),
   );
 
   useEffect(() => {
-    return subscribeTeamSessions(() => {
-      void listTeamSessions()
-        .then((sessions) => setHasTeamSessions(sessions.length > 0))
-        .catch(() => setHasTeamSessions(false));
-    });
-  }, []);
+    return subscribeTeamSessions(refreshTeamSessions);
+  }, [refreshTeamSessions]);
 
   // Separate focus effect so switching selectedId also reloads that study's intervals.
   useFocusEffect(
@@ -363,11 +367,33 @@ export default function HoursScreen() {
     }
   };
 
+  const primaryTeamSession = teamSessions[0] ?? null;
+  const teamDiaryEntrySubtitle = primaryTeamSession
+    ? `${primaryTeamSession.study.title} · ${tt('profile.teamDiaryOpen')}`
+    : tt('profile.teamDiaryConnectSubtitle');
+  const teamDiaryEntryTarget =
+    teamSessions.length === 1
+      ? `/team/${encodeURIComponent(teamSessions[0].study.id)}`
+      : '/team';
+
+  // Prominent entry near the top; the older shortcut stays at the bottom of Horas.
+  const teamDiaryEntry = (
+    <View style={styles.teamDiaryCard}>
+      <SettingsRow
+        icon="journal-outline"
+        onPress={() => router.push(teamHref(teamDiaryEntryTarget))}
+        subtitle={teamDiaryEntrySubtitle}
+        title={tt('profile.teamDiary')}
+      />
+    </View>
+  );
+
   const teamDiaryShortcut = (
     <View style={styles.teamDiaryCard}>
       <SettingsRow
         icon="journal-outline"
-        onPress={() => router.push(teamHref(hasTeamSessions ? '/team' : '/team/scan'))}
+        // Always go through the team studies list so back from scan/code never lands on Horas.
+        onPress={() => router.push(teamHref('/team'))}
         subtitle={tt('profile.teamDiarySubtitle')}
         title={tt('profile.teamDiary')}
       />
@@ -382,6 +408,7 @@ export default function HoursScreen() {
           <Text style={styles.title}>{tm('hours.title')}</Text>
           <Text style={styles.body}>{tm('hours.noStudies')}</Text>
         </View>
+        {teamDiaryEntry}
         {teamDiaryShortcut}
       </Screen>
     );
@@ -396,6 +423,8 @@ export default function HoursScreen() {
         <Text style={styles.title}>{tm('hours.title')}</Text>
         <Text style={styles.body}>{tm('hours.body')}</Text>
       </View>
+
+      {teamDiaryEntry}
 
       {isPending ? (
         <Note

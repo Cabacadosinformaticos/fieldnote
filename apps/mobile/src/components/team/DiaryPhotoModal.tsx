@@ -236,38 +236,41 @@ export function DiaryPhotoModal({ visible, onClose, onAttach }: DiaryPhotoModalP
               />
             </View>
           ) : (
-            <View style={styles.camera}>
-              {permission === null ? (
-                <ActivityIndicator color={colors.primaryDark} />
-              ) : (
-                <CameraView
-                  facing="back"
-                  onCameraReady={() => setCameraReady(true)}
-                  onMountError={() => setError(td('record.camera.error'))}
-                  ref={cameraRef}
-                  style={StyleSheet.absoluteFill}
-                />
-              )}
-              <Pressable
-                accessibilityLabel={td('record.photo.shutter')}
-                accessibilityRole="button"
-                disabled={!cameraReady || capturing}
-                onPress={() => {
-                  void takePhoto();
-                }}
-                style={({ pressed }) => [
-                  styles.shutter,
-                  (!cameraReady || capturing) && styles.disabled,
-                  pressed && styles.pressed,
-                ]}
-              >
-                {capturing ? (
-                  <ActivityIndicator color={colors.text} />
+            <View style={styles.cameraStage}>
+              <View style={styles.camera}>
+                {permission === null ? (
+                  <ActivityIndicator color={colors.primaryDark} />
                 ) : (
-                  <Ionicons name="camera" size={28} color={colors.text} />
+                  <CameraView
+                    facing="back"
+                    onCameraReady={() => setCameraReady(true)}
+                    onMountError={() => setError(td('record.camera.error'))}
+                    ref={cameraRef}
+                    style={StyleSheet.absoluteFill}
+                  />
                 )}
-              </Pressable>
+                <Pressable
+                  accessibilityLabel={td('record.photo.shutter')}
+                  accessibilityRole="button"
+                  disabled={!cameraReady || capturing}
+                  onPress={() => {
+                    void takePhoto();
+                  }}
+                  style={({ pressed }) => [
+                    styles.shutter,
+                    (!cameraReady || capturing) && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {capturing ? (
+                    <ActivityIndicator color={colors.text} />
+                  ) : (
+                    <Ionicons name="camera" size={28} color={colors.text} />
+                  )}
+                </Pressable>
+              </View>
 
+              {/* Sits below the viewfinder so the gallery action never covers the shutter. */}
               <Pressable
                 accessibilityRole="button"
                 disabled={selectingGallery || capturing}
@@ -338,6 +341,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
   },
+  cameraStage: {
+    gap: spacing.md,
+  },
   camera: {
     height: 360,
     borderRadius: radii.card,
@@ -359,15 +365,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   galleryPill: {
-    position: 'absolute',
-    left: spacing.md,
-    bottom: spacing.lg,
     minHeight: 44,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.md,
     borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
   },
   galleryLabel: {

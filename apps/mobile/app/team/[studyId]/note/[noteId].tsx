@@ -15,11 +15,14 @@ import {
   Linking,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
 import { Card } from '@/components/Card';
@@ -37,6 +40,7 @@ import { DiaryPhotoModal } from '@/components/team/DiaryPhotoModal';
 import { DiaryVideoModal } from '@/components/team/DiaryVideoModal';
 import { NoteAttachments } from '@/components/team/NoteAttachments';
 import { splitConversationMedia } from '@/components/team/conversationMedia';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import {
   DiaryMediaError,
   activeMarkIndex,
@@ -77,6 +81,29 @@ import { colors, fonts, radii, spacing } from '@/theme';
 import { fetchCurrentWeather } from '@/weather/openMeteo';
 
 const LOCATION_TIMEOUT_MS = 10_000;
+const WEATHER_RETRY_DELAY_MS = 1_500;
+
+/**
+ * Weather can fail once on a cold network even when the phone is online; retry once after
+ * 1.5 s before surfacing the error, and stop early if the location attempt was cancelled.
+ */
+async function fetchWeatherWithOneRetry(
+  latitude: number,
+  longitude: number,
+  isCancelled: () => boolean,
+): Promise<Record<string, unknown> | null> {
+  const first = await fetchCurrentWeather(latitude, longitude).catch(() => null);
+  if (first || isCancelled()) {
+    return first;
+  }
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, WEATHER_RETRY_DELAY_MS);
+  });
+  if (isCancelled()) {
+    return null;
+  }
+  return fetchCurrentWeather(latitude, longitude).catch(() => null);
+}
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -135,6 +162,8 @@ export default function TeamNoteEditorScreen() {
       tabId?: string;
     }>();
   const isNewInitial = isNewParam === '1';
+  // Edge-to-edge Android ignores KeyboardAvoidingView padding, so shrink the editor manually.
+  const keyboardHeight = useKeyboardHeight();
 
   const [session, setSession] = useState<TeamSession | null>(null);
   const [tabs, setTabs] = useState<LocalDiaryTab[]>([]);
@@ -187,6 +216,9 @@ export default function TeamNoteEditorScreen() {
   const [deleteMarkIndex, setDeleteMarkIndex] = useState<number | null>(null);
 
   const savedSnapshotRef = useRef<string>('');
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const bodyLayoutYRef = useRef(0);
+  const [bodyFocused, setBodyFocused] = useState(false);
   const hasPersistedRef = useRef<boolean>(!isNewInitial);
   const deletedRef = useRef<boolean>(false);
   const skipPreventRemoveRef = useRef<boolean>(false);
@@ -529,7 +561,12 @@ export default function TeamNoteEditorScreen() {
     setSaving(true);
     try {
       await persistDraft(true);
-      markNoteSavedToast();
+      const savedNote = await getLocalNote(noteId).catch(() => null);
+      markNoteSavedToast({
+        studyId,
+        tabId: savedNote?.tabId,
+        noteId,
+      });
       leaveAfterSave();
     } finally {
       setSaving(false);
@@ -658,7 +695,11 @@ export default function TeamNoteEditorScreen() {
 
       // Weather is optional enrichment: never block on it, just show "A obter tempo…" until done.
       setFetchingWeather(true);
-      const task = fetchCurrentWeather(lat, lon)
+      const task = fetchWeatherWithOneRetry(
+        lat,
+        lon,
+        () => locationNonceRef.current !== attempt,
+      )
         .then((fetchedWeather) => {
           if (locationNonceRef.current !== attempt) {
             return null;
@@ -845,6 +886,20 @@ export default function TeamNoteEditorScreen() {
     return splitConversationMedia(marks, serverMedia, localMedia);
   }, [hasConversationSection, localMedia, marks, serverMedia]);
 
+  // Keep the focused body text area visible above the keyboard once the editor shrinks.
+  useEffect(() => {
+    if (keyboardHeight <= 0 || !bodyFocused) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, bodyLayoutYRef.current - spacing.md),
+        animated: true,
+      });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [bodyFocused, keyboardHeight]);
+
   const weatherSummaryLine = useMemo(() => {
     const text = formatDiaryWeather(weather);
     if (!text) {
@@ -929,7 +984,17 @@ export default function TeamNoteEditorScreen() {
   }
 
   return (
-    <Screen contentStyle={styles.content}>
+    <View style={[styles.root, { paddingBottom: keyboardHeight }]}>
+      <SafeAreaView
+        edges={keyboardHeight > 0 ? ['top'] : ['top', 'bottom']}
+        style={styles.safeArea}
+      >
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
       <StatusBar style="dark" />
 
       <View style={styles.header}>
@@ -1098,27 +1163,20 @@ export default function TeamNoteEditorScreen() {
         {showLocationDetails ? (
           <View style={styles.locationDetail}>
             {locationState === 'locating' ? (
-              <>
-                <View style={styles.locationStatusRow}>
-                  <ActivityIndicator color={colors.primary} size="small" />
-                  <Text style={styles.locationStatusText}>
-                    {tt('note.locationLocating')}
-                  </Text>
+              // The row already shows a spinner and "A obter localização…"; avoid a second one.
+              !isOtherAuthor ? (
+                <View style={styles.locationActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={cancelLocate}
+                    style={({ pressed }) => [styles.actionChip, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.actionChipLabel}>
+                      {tt('note.locationCancel')}
+                    </Text>
+                  </Pressable>
                 </View>
-                {!isOtherAuthor ? (
-                  <View style={styles.locationActions}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={cancelLocate}
-                      style={({ pressed }) => [styles.actionChip, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.actionChipLabel}>
-                        {tt('note.locationCancel')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </>
+              ) : null
             ) : null}
 
             {locationState === 'located' && latitude !== null && longitude !== null ? (
@@ -1369,12 +1427,18 @@ export default function TeamNoteEditorScreen() {
         </Card>
       ) : null}
 
-      <View style={styles.bodyCard}>
+      <View
+        onLayout={(event) => {
+          bodyLayoutYRef.current = event.nativeEvent.layout.y;
+        }}
+        style={styles.bodyCard}
+      >
         <TextInput
           accessibilityLabel={tt('note.bodyLabel')}
           editable={!isOtherAuthor}
           maxLength={50000}
           multiline
+          onBlur={() => setBodyFocused(false)}
           onChangeText={(value) => {
             if (isOtherAuthor) {
               return;
@@ -1383,6 +1447,7 @@ export default function TeamNoteEditorScreen() {
             setSavedNotice(false);
             setBody(value);
           }}
+          onFocus={() => setBodyFocused(true)}
           placeholder={tt('note.bodyPlaceholder')}
           placeholderTextColor={colors.textMuted}
           style={styles.bodyInput}
@@ -1575,7 +1640,9 @@ export default function TeamNoteEditorScreen() {
         onClose={() => setDrawingModalOpen(false)}
         visible={drawingModalOpen}
       />
-    </Screen>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -1584,7 +1651,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  root: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  safeArea: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxxl,

@@ -1,6 +1,6 @@
 // "Conversa · 01:34 · 3 marcas" card line: distinguishes conversation notes in the diary list.
-// The duration is probed from the local recording file (no duration column exists in the note model);
-// when no local copy exists the line falls back gracefully to the mark count.
+// The recording duration is stored locally in SQLite with the media row; older recordings
+// without it fall back to probing the local audio file, then to just the mark count.
 
 import { Ionicons } from '@expo/vector-icons';
 import { createAudioPlayer } from 'expo-audio';
@@ -16,9 +16,10 @@ type ConversationCardMetaProps = {
   marksCount: number;
 };
 
-type LocalAudioSource = {
+type LocalAudioInfo = {
   noteId: string;
-  uri: string;
+  uri: string | null;
+  durationMs: number;
 };
 
 type DurationReading = {
@@ -26,9 +27,9 @@ type DurationReading = {
   ms: number;
 };
 
-/** Finds the note's local audio file (if it is still on the phone). */
-function useLocalAudioSource(noteId: string): string | null {
-  const [source, setSource] = useState<LocalAudioSource | null>(null);
+/** Finds the note's local audio file and any stored duration saved with its media row. */
+function useLocalAudioInfo(noteId: string): { uri: string | null; durationMs: number } {
+  const [info, setInfo] = useState<LocalAudioInfo | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,17 +39,31 @@ function useLocalAudioSource(noteId: string): string | null {
           return;
         }
         const audio = items.find((item) => item.mimeType.startsWith('audio/'));
-        setSource(audio ? { noteId, uri: audio.localUri } : null);
+        setInfo(
+          audio
+            ? {
+                noteId,
+                uri: audio.localUri,
+                durationMs:
+                  typeof audio.durationMs === 'number' && audio.durationMs > 0
+                    ? audio.durationMs
+                    : 0,
+              }
+            : { noteId, uri: null, durationMs: 0 },
+        );
       })
       .catch(() => {
-        // Leave the source empty; the card simply omits the duration.
+        // Leave the info empty; the card simply omits the duration.
       });
     return () => {
       active = false;
     };
   }, [noteId]);
 
-  return source && source.noteId === noteId ? source.uri : null;
+  if (!info || info.noteId !== noteId) {
+    return { uri: null, durationMs: 0 };
+  }
+  return { uri: info.uri, durationMs: info.durationMs };
 }
 
 /** Reads a local audio file's duration without starting playback, cleaning the player up afterwards. */
@@ -113,8 +128,12 @@ function useLocalAudioDurationMs(localUri: string | null): number {
 
 /** Compact pill with a mic icon and "Conversa · duration · marks" summary for a conversation card. */
 export function ConversationCardMeta({ noteId, marksCount }: ConversationCardMetaProps) {
-  const localUri = useLocalAudioSource(noteId);
-  const durationMs = useLocalAudioDurationMs(localUri);
+  const localAudio = useLocalAudioInfo(noteId);
+  const probedDurationMs = useLocalAudioDurationMs(
+    localAudio.durationMs > 0 ? null : localAudio.uri,
+  );
+  const durationMs =
+    localAudio.durationMs > 0 ? localAudio.durationMs : probedDurationMs;
   const markLabel =
     marksCount === 1
       ? tt('diary.markCountOne')

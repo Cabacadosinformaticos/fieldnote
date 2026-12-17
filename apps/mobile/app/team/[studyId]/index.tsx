@@ -4,16 +4,18 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BackButton } from '@/components/BackButton';
 import { Card } from '@/components/Card';
@@ -31,6 +33,7 @@ import {
   formatNotePreview,
   syncStudy,
   useDiary,
+  type DiarySavedToast,
   type DiaryScope,
   type DiarySyncStatus,
 } from '@/diary';
@@ -80,7 +83,16 @@ export default function TeamDiaryScreen() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [scope, setScope] = useState<DiaryScope>('mine');
   const [deviceSheetOpen, setDeviceSheetOpen] = useState(false);
-  const [savedToastVisible, setSavedToastVisible] = useState(false);
+  const [savedToast, setSavedToast] = useState<DiarySavedToast | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{
+    noteId: string;
+    tabId?: string;
+    nonce: number;
+  } | null>(null);
+  const [layoutTick, setLayoutTick] = useState(0);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const notesListOffsetRef = useRef(0);
+  const cardOffsetsRef = useRef<Record<string, { tabId: string; y: number }>>({});
 
   const {
     tabs,
@@ -143,16 +155,31 @@ export default function TeamDiaryScreen() {
       if (studyId) {
         void syncStudy(studyId);
       }
-      if (!hasSession || !consumeNoteSavedToast()) {
+      if (!hasSession) {
         return;
       }
-      setSavedToastVisible(true);
+      const saved = consumeNoteSavedToast(studyId);
+      if (!saved) {
+        return;
+      }
+      setSavedToast(saved);
+      if (saved.noteId) {
+        setScope('mine');
+        if (saved.tabId) {
+          setSelectedTabId(saved.tabId);
+        }
+        setFocusRequest({
+          noteId: saved.noteId,
+          tabId: saved.tabId,
+          nonce: Date.now(),
+        });
+      }
       const timer = setTimeout(() => {
-        setSavedToastVisible(false);
+        setSavedToast(null);
       }, 2200);
       return () => {
         clearTimeout(timer);
-        setSavedToastVisible(false);
+        setSavedToast(null);
       };
     }, [hasSession, studyId]),
   );
@@ -224,6 +251,40 @@ export default function TeamDiaryScreen() {
     }
     return notes.filter((note) => note.tabId === activeTabId);
   }, [activeTabId, notes]);
+
+  // After a save returns to the list, scroll the saved note's card into view once its tab is active.
+  useEffect(() => {
+    if (!focusRequest || loading || scope !== 'mine') {
+      return;
+    }
+    const targetNote = notes.find((note) => note.id === focusRequest.noteId);
+    if (!targetNote) {
+      return;
+    }
+    const targetTabId =
+      focusRequest.tabId && myTabs.some((tab) => tab.id === focusRequest.tabId)
+        ? focusRequest.tabId
+        : targetNote.tabId;
+    if (!myTabs.some((tab) => tab.id === targetTabId) || activeTabId !== targetTabId) {
+      return;
+    }
+    const offset = cardOffsetsRef.current[targetNote.id];
+    if (!offset || offset.tabId !== activeTabId) {
+      return;
+    }
+    const targetY = Math.max(0, notesListOffsetRef.current + offset.y - spacing.sm);
+    scrollRef.current?.scrollTo({ y: targetY, animated: true });
+    const clearTimer = setTimeout(() => setFocusRequest(null), 0);
+    return () => clearTimeout(clearTimer);
+  }, [
+    activeTabId,
+    focusRequest,
+    layoutTick,
+    loading,
+    myTabs,
+    notes,
+    scope,
+  ]);
 
   const handleBack = () => {
     if (router.canGoBack()) {
@@ -300,17 +361,30 @@ export default function TeamDiaryScreen() {
 
   const pillConfig = syncPillConfig(syncStatus);
   const bottomFabOffset = Math.max(insets.bottom, spacing.lg) + spacing.md;
+  const toastBottom =
+    scope === 'mine'
+      ? bottomFabOffset + 52 + spacing.md
+      : Math.max(insets.bottom, spacing.lg) + spacing.md;
 
   return (
     <View style={styles.root}>
-      <Screen
-        contentStyle={[styles.content, scope !== 'mine' && styles.contentNoFab]}
-        edges={['top']}
-        onRefresh={() => {
-          void refresh();
-        }}
-        refreshing={refreshing}
-      >
+      <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={[styles.content, scope !== 'mine' && styles.contentNoFab]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              colors={[colors.primary]}
+              onRefresh={() => {
+                void refresh();
+              }}
+              refreshing={refreshing}
+              tintColor={colors.primary}
+            />
+          }
+          showsVerticalScrollIndicator={false}
+        >
         <StatusBar style="dark" />
 
         <View style={styles.header}>
@@ -462,7 +536,15 @@ export default function TeamDiaryScreen() {
             <Text style={styles.emptyText}>{tt('diary.emptyTab')}</Text>
           </Card>
         ) : (
-          <View style={styles.notesList}>
+          <View
+            onLayout={(event) => {
+              notesListOffsetRef.current = event.nativeEvent.layout.y;
+              if (focusRequest) {
+                setLayoutTick((value) => value + 1);
+              }
+            }}
+            style={styles.notesList}
+          >
             {tabNotes.map((note) => {
               const preview = formatNotePreview(
                 note.title,
@@ -478,6 +560,15 @@ export default function TeamDiaryScreen() {
                 <Pressable
                   key={note.id}
                   accessibilityRole="button"
+                  onLayout={(event) => {
+                    cardOffsetsRef.current[note.id] = {
+                      tabId: activeTabId ?? '',
+                      y: event.nativeEvent.layout.y,
+                    };
+                    if (focusRequest?.noteId === note.id) {
+                      setLayoutTick((value) => value + 1);
+                    }
+                  }}
                   onPress={() =>
                     router.push(
                       teamHref(
@@ -545,7 +636,8 @@ export default function TeamDiaryScreen() {
             })}
           </View>
         )}
-      </Screen>
+        </ScrollView>
+      </SafeAreaView>
 
       {scope === 'mine' ? (
         <View style={[styles.fabRow, { bottom: bottomFabOffset }]}>
@@ -584,15 +676,19 @@ export default function TeamDiaryScreen() {
         visible={deviceSheetOpen}
       />
 
-      {savedToastVisible ? (
+      {savedToast ? (
         <View
           accessibilityLiveRegion="polite"
           pointerEvents="none"
-          style={[styles.savedToastOverlay, { top: insets.top + spacing.sm }]}
+          style={[styles.savedToastOverlay, { bottom: toastBottom }]}
         >
           <View style={styles.savedToast}>
             <Ionicons name="checkmark-circle" size={18} color={colors.successText} />
-            <Text style={styles.savedToastText}>{tt('note.savedConfirmation')}</Text>
+            <Text style={styles.savedToastText}>
+              {savedToast.kind === 'conversation'
+                ? tt('conversation.savedConfirmation')
+                : tt('note.savedConfirmation')}
+            </Text>
           </View>
         </View>
       ) : null}
@@ -604,6 +700,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  safeArea: {
+    flex: 1,
   },
   loadingScreen: {
     alignItems: 'center',
