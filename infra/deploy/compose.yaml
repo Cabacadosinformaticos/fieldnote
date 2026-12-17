@@ -3,6 +3,14 @@
 # backup, Prometheus, and Grafana without affecting the 3-node cluster profile.
 name: fieldnote
 
+# Containers of our own code that keep nothing on disk: no Linux capabilities, read-only root file
+# system, no way to gain privileges. /tmp is memory, for the few libraries that need it.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+
 # Split public-facing edge routing (Traefik, API, Garage) from internal backends.
 networks:
   edge:
@@ -186,6 +194,7 @@ services:
 
   # Transactional outbox publisher forwarding DB events into RabbitMQ.
   outbox-relay:
+    <<: *hardening
     profiles: ["dev"]
     build: *api-build
     command: ["python", "-m", "app.outbox_relay"]
@@ -229,6 +238,7 @@ services:
 
   # Core FastAPI application serving REST endpoints and the built researcher dashboard.
   api:
+    <<: *hardening
     profiles: ["dev"]
     restart: unless-stopped
     build: *api-build
@@ -272,6 +282,7 @@ services:
   # The erasure job runs once and exits; loop it so deletions that become due are picked up
   # within the interval. Several replicas could overlap safely, but the dev stack needs one.
   erasure-job:
+    <<: *hardening
     profiles: ["dev"]
     build: *api-build
     command:
@@ -343,6 +354,7 @@ services:
   # The scheduler runs its own loop and takes the scheduler lease; two cluster replicas can
   # run together because only the lease holder plans.
   scheduler:
+    <<: *hardening
     profiles: ["dev"]
     build:
       context: ../../services/scheduler

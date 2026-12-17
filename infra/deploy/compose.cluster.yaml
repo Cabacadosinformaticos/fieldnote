@@ -18,6 +18,14 @@ x-patroni-environment: &patroni-environment
   FIELDNOTE_DB_PASSWORD: ${POSTGRES_PASSWORD:-fieldnote}
   FIELDNOTE_DB_NAME: ${POSTGRES_DB:-fieldnote}
 
+# Containers of our own code that keep nothing on disk: no Linux capabilities, read-only root file
+# system, no way to gain privileges. /tmp is memory, for the few libraries that need it.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+
 x-service-environment: &service-environment
   FIELDNOTE_ENVIRONMENT: ${FIELDNOTE_ENVIRONMENT:-development}
   FIELDNOTE_S3_ENDPOINT: http://s3-gateway:8080
@@ -246,6 +254,7 @@ services:
 
   # API replica 1; sits on edge (for Traefik) and cluster (for Postgres/RabbitMQ/Garage).
   api1:
+    <<: *hardening
     profiles: ["cluster", "node1"]
     build:
       context: ../../services/api
@@ -298,6 +307,7 @@ services:
 
   # Node 1 outbox publisher forwarding committed DB events to the RabbitMQ cluster.
   outbox-relay1:
+    <<: *hardening
     profiles: ["cluster", "node1"]
     build:
       context: ../../services/api
@@ -330,6 +340,7 @@ services:
 
   # Periodic GDPR/erasure cleanup worker; only one replica is needed for the cluster.
   erasure-job1:
+    <<: *hardening
     profiles: ["cluster", "node1"]
     build:
       context: ../../services/api
@@ -364,6 +375,7 @@ services:
 
   # Primary scheduler replica; competes with scheduler2 on the Postgres leader_lease table.
   scheduler1:
+    <<: *hardening
     profiles: ["cluster", "node1"]
     build:
       context: ../../services/scheduler
@@ -659,6 +671,7 @@ services:
 
   # API replica 2 behind both Traefik gateways.
   api2:
+    <<: *hardening
     profiles: ["cluster", "node2"]
     build:
       context: ../../services/api
@@ -713,6 +726,7 @@ services:
 
   # Redundant outbox relay on node 2 (uses row locks so two relays will not double-publish).
   outbox-relay2:
+    <<: *hardening
     profiles: ["cluster", "node2"]
     build:
       context: ../../services/api
@@ -746,6 +760,7 @@ services:
 
   # Two scheduler replicas on nodes 1 and 2; the lease decides which one plans.
   scheduler2:
+    <<: *hardening
     profiles: ["cluster", "node2"]
     build:
       context: ../../services/scheduler
@@ -976,6 +991,7 @@ services:
 
   # API replica 3 on node 3; keeps serving even if node 1 or 2 is powered off.
   api3:
+    <<: *hardening
     profiles: ["cluster", "node3"]
     build:
       context: ../../services/api

@@ -181,6 +181,13 @@ services:
     - edge
     - cluster
   api2:
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    security_opt:
+    - no-new-privileges:true
     build:
       context: ../../services/api
       additional_contexts:
@@ -224,6 +231,13 @@ services:
     - edge
     - cluster
   outbox-relay2:
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    security_opt:
+    - no-new-privileges:true
     build:
       context: ../../services/api
       additional_contexts:
@@ -258,6 +272,13 @@ services:
     networks:
     - cluster
   scheduler2:
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    security_opt:
+    - no-new-privileges:true
     build:
       context: ../../services/scheduler
     container_name: scheduler2

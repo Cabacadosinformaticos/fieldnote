@@ -182,6 +182,13 @@ services:
     - edge
     - cluster
   api3:
+    cap_drop:
+    - ALL
+    read_only: true
+    tmpfs:
+    - /tmp
+    security_opt:
+    - no-new-privileges:true
     build:
       context: ../../services/api
       additional_contexts:
