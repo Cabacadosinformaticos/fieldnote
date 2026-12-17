@@ -781,9 +781,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   menuButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -827,7 +827,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xxs,
   },
   memberChip: {
-    minHeight: 40,
+    minHeight: 48,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
@@ -857,7 +857,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   tabChip: {
-    minHeight: 42,
+    minHeight: 48,
     alignSelf: 'center',
     justifyContent: 'center',
     borderRadius: radii.pill,

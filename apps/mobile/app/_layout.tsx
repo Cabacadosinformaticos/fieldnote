@@ -9,12 +9,13 @@ import {
 } from '@expo-google-fonts/manrope';
 import { JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { useFonts } from 'expo-font';
-import { Stack, usePathname } from 'expo-router';
+import { Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { AppState, StyleSheet } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { Button } from '@/components/Button';
 import { hideTopBanner, TopBannerProvider } from '@/components/TopBanner';
 import { startTeamSync } from '@/diary';
 import { startNotifications } from '@/notifications';
@@ -22,7 +23,8 @@ import { syncLocalPlan } from '@/notifications/localPlan';
 import { startQueue } from '@/queue';
 import { JoinProvider } from '@/state/join';
 import { StudyFocusProvider } from '@/state/studyFocus';
-import { colors } from '@/theme';
+import { tm } from '@/i18n/tm';
+import { colors, fonts, spacing } from '@/theme';
 
 // Keep the native splash screen visible until Manrope and JetBrains Mono finish loading.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -91,8 +93,37 @@ export default function RootLayout() {
   );
 }
 
+// Root error boundary shown instead of the default English expo-router error screen.
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <View style={styles.errorRoot}>
+      <Text style={styles.errorTitle}>{tm('error.title')}</Text>
+      <Button
+        label={tm('error.retry')}
+        onPress={() => {
+          void retry();
+        }}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  errorRoot: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    backgroundColor: colors.background,
+  },
+  errorTitle: {
+    fontFamily: fonts.bold,
+    fontSize: 17,
+    lineHeight: 24,
+    textAlign: 'center',
+    color: colors.text,
   },
 });

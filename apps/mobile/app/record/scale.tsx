@@ -292,7 +292,7 @@ export default function ScaleRecordScreen() {
                         : String(option.value)
                     }
                     accessibilityRole="radio"
-                    accessibilityState={{ checked: isSelected }}
+                    accessibilityState={{ checked: isSelected, selected: isSelected }}
                     key={option.value}
                     onPress={() => setSelected(option.value)}
                     style={({ pressed }) => [

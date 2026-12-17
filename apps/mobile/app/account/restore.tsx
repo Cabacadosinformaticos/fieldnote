@@ -27,7 +27,7 @@ import {
 } from '@/state/actions';
 import { colors, fonts, radii, spacing } from '@/theme';
 
-type SignInMethod = 'code' | 'mail' | 'google';
+type SignInMethod = 'code' | 'mail';
 
 // Masks the local part before '@' for the email OTP prompt.
 function maskEmail(address: string): string {
@@ -38,7 +38,7 @@ function maskEmail(address: string): string {
   return `${address.charAt(0)}•••${address.slice(at)}`;
 }
 
-// Multi-method sign-in flow: recovery code, email OTP (two steps), and a disabled Google placeholder.
+// Multi-method sign-in flow: recovery code and email OTP (two steps).
 export default function RestoreAccountScreen() {
   const [method, setMethod] = useState<SignInMethod>('code');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -51,8 +51,6 @@ export default function RestoreAccountScreen() {
 
   const isCode = method === 'code';
   const isMail = method === 'mail';
-  // o login com Google ainda está desligado neste build
-  const isGoogle = method === 'google';
   const { secondsLeft, restart, stop } = useResendCountdown(
     isMail && step === 'code',
   );
@@ -327,23 +325,6 @@ export default function RestoreAccountScreen() {
             ) : null}
           </View>
 
-          <View style={[styles.method, styles.methodOff]}>
-            <Pressable
-              accessibilityLabel={ta('restore.google')}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: isGoogle, disabled: true }}
-              disabled
-              onPress={() => choose('google')}
-              style={styles.methodHeader}
-            >
-              <Radio checked={false} />
-              <View style={styles.googleIcon}>
-                <Text style={styles.googleLetter}>G</Text>
-              </View>
-              <Text style={styles.methodTitle}>{ta('restore.google')}</Text>
-            </Pressable>
-            <Text style={styles.googleHelp}>{ta('restore.googleHelp')}</Text>
-          </View>
         </View>
       </View>
 
@@ -361,7 +342,6 @@ export default function RestoreAccountScreen() {
         disabled={
           busy ||
           resending ||
-          (!isCode && !isMail) ||
           (isMail && step === 'code' && code.length !== 6)
         }
         label={busy ? ta('restore.busy') : submitLabel}
@@ -371,7 +351,7 @@ export default function RestoreAccountScreen() {
   );
 }
 
-// Tiny custom radio circle so all three option cards share the exact same styling.
+// Tiny custom radio circle so both option cards share the exact same styling.
 function Radio({ checked }: { checked: boolean }) {
   return (
     <View style={[styles.radio, checked && styles.radioOn]}>
@@ -531,27 +511,6 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.75,
-  },
-  googleIcon: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.md,
-    backgroundColor: colors.disabledBackground,
-  },
-  googleLetter: {
-    fontFamily: fonts.extrabold,
-    fontSize: 18,
-    lineHeight: 22,
-    color: colors.textBody,
-  },
-  googleHelp: {
-    paddingBottom: 4,
-    fontFamily: fonts.regular,
-    fontSize: 14,
-    lineHeight: 19,
-    color: colors.textMuted,
   },
   error: {
     fontFamily: fonts.regular,

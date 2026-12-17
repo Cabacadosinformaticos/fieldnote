@@ -2,6 +2,8 @@
 const more = {
   'common.back': 'Voltar',
   'common.cancel': 'Cancelar',
+  'error.title': 'Algo correu mal neste ecrã.',
+  'error.retry': 'Tentar de novo',
 
   'studies.title': 'Estudos',
   'studies.count': '{count} estudos neste telemóvel',
@@ -260,9 +262,6 @@ const more = {
     'A seguir, o Android pede-lhe autorização para mostrar avisos.',
   'notifications.allow': 'Permitir avisos',
   'notifications.notNow': 'Agora não',
-  // Kept while app/notifications/[id].tsx still exists.
-  'notifications.lockTime': '14:15',
-  'notifications.lockLabel': 'Aviso de nova atividade',
 
   'consents.title': 'Consentimentos',
   'consents.subtitle': 'Escolha um estudo para ver o consentimento que aceitou.',

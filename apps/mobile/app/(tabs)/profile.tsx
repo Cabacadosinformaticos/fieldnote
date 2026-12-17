@@ -700,7 +700,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   studyChip: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     borderRadius: radii.pill,
     borderWidth: 1.5,

@@ -1507,7 +1507,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   modalCancel: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
   },
@@ -1518,7 +1518,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   modalApply: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     borderRadius: radii.pill,
     paddingHorizontal: spacing.lg,

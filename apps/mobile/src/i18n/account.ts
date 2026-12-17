@@ -25,7 +25,6 @@ const account = {
     'Sem e-mail. Guarde o código: sem ele não recupera a conta.',
   'account.useEmail': 'Usar o e-mail',
   'account.useEmailBody': 'Receba um código no seu e-mail.',
-  'account.google': 'Continuar com Google',
   'account.restoreLink': 'Já tem conta? Entrar',
   'account.create': 'Criar conta',
   'account.busyCreate': 'A criar…',
@@ -135,8 +134,6 @@ const account = {
   'restore.email': 'E-mail com código',
   'restore.emailLabel': 'O e-mail da conta',
   'restore.emailHelp': 'Enviamos-lhe um código de 6 dígitos.',
-  'restore.google': 'Continuar com Google',
-  'restore.googleHelp': 'Entra com a conta Google que associou ao Fieldnote.',
   'restore.warning':
     'Sem o código e sem e-mail na conta, não é possível recuperá-la. Pode participar sem conta com novos convites.',
   'restore.enter': 'Entrar',

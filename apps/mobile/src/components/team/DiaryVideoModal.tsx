@@ -538,7 +538,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   galleryPill: {
-    minHeight: 44,
+    minHeight: 48,
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',

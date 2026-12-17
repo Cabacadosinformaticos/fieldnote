@@ -1745,7 +1745,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FDECEC',
   },
   savePill: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     borderRadius: radii.pill,
     paddingHorizontal: spacing.lg,
@@ -1928,7 +1928,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   actionChip: {
-    minHeight: 44,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -2133,7 +2133,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
   },
   modalCancel: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
   },
@@ -2144,7 +2144,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
   },
   modalApply: {
-    minHeight: 44,
+    minHeight: 48,
     justifyContent: 'center',
     borderRadius: radii.pill,
     paddingHorizontal: spacing.lg,

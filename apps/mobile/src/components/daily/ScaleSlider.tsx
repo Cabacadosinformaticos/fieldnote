@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   touch: {
-    height: 44,
+    height: 48,
     justifyContent: 'center',
   },
   track: {

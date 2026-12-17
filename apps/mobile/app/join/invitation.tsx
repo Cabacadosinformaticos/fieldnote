@@ -617,7 +617,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   secondaryLink: {
-    minHeight: 40,
+    minHeight: 48,
     paddingHorizontal: spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',

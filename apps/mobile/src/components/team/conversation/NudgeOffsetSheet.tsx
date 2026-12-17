@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   closeButton: {
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
   },

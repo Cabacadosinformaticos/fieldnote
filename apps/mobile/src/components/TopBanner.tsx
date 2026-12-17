@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
     color: noteColors.error.text,
   },
   action: {
-    minHeight: 40,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'flex-start',
