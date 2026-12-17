@@ -11,12 +11,63 @@
   "annotations": {"list": []},
   "panels": [
     {
+      "id": 10,
+      "type": "table",
+      "title": "Alerts firing",
+      "description": "Prometheus alerts currently firing.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"x": 0, "y": 0, "w": 24, "h": 6},
+      "fieldConfig": {
+        "defaults": {"noValue": "No alerts"},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Replica"},
+            "properties": [{"id": "noValue", "value": "cluster"}]
+          }
+        ]
+      },
+      "options": {"showHeader": true},
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "alertstate": true,
+              "instance": true,
+              "job": true
+            },
+            "indexByName": {
+              "alertname": 0,
+              "replica": 1,
+              "severity": 2
+            },
+            "renameByName": {
+              "alertname": "Alert",
+              "replica": "Replica",
+              "severity": "Severity"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "ALERTS{alertstate=\"firing\"}",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
       "id": 1,
       "type": "timeseries",
       "title": "API requests per replica",
       "description": "Request rate served by each API replica (all routes).",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 6, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -33,7 +84,7 @@
       "title": "API errors per replica",
       "description": "5xx responses per second by replica.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "gridPos": {"x": 12, "y": 6, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"drawStyle": "line", "fillOpacity": 20}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -50,7 +101,7 @@
       "title": "API latency p95 per replica",
       "description": "95th percentile request latency by replica.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 14, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "s", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -67,7 +118,7 @@
       "title": "Outbox backlog",
       "description": "Outbox events not yet published to RabbitMQ.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "gridPos": {"x": 12, "y": 14, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -84,7 +135,7 @@
       "title": "Patroni leader",
       "description": "1 on the PostgreSQL leader, 0 on the replicas.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 22, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short", "max": 1, "min": 0, "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -101,7 +152,7 @@
       "title": "Patroni replication lag",
       "description": "Bytes between the leader WAL position and each replica replay position.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "gridPos": {"x": 12, "y": 22, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "bytes", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -118,7 +169,7 @@
       "title": "RabbitMQ queue depth",
       "description": "Ready messages per queue.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 30, "w": 12, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
       "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
       "targets": [
@@ -135,7 +186,7 @@
       "title": "RabbitMQ nodes",
       "description": "RabbitMQ nodes reporting to Prometheus.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 12, "y": 24, "w": 6, "h": 8},
+      "gridPos": {"x": 12, "y": 30, "w": 6, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
       "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
       "targets": [
@@ -152,7 +203,7 @@
       "title": "Garage nodes",
       "description": "Garage nodes reporting to Prometheus.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"x": 18, "y": 24, "w": 6, "h": 8},
+      "gridPos": {"x": 18, "y": 30, "w": 6, "h": 8},
       "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
       "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
       "targets": [

@@ -5,6 +5,8 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+rule_files: ["/etc/prometheus/alerts.yml"]
+
 scrape_configs:
   # FastAPI application replicas (exposed only on internal networks).
   - job_name: fieldnote-api

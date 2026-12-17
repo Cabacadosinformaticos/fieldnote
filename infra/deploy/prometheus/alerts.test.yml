@@ -1,0 +1,169 @@
+# Unit tests for Fieldnote Prometheus alert rules. Run with: promtool test rules alerts.test.yml
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # API replica down fires after 15s of failed scrapes.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="fieldnote-api", replica="api1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="fieldnote-api", replica="api2"}'
+        values: '1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ApiReplicaDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: fieldnote-api
+              replica: api2
+            exp_annotations:
+              summary: "API replica api2 is down"
+              description: "Prometheus could not scrape API replica api2 for 15s."
+
+  # Gateway down fires when a Traefik target cannot be scraped.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="traefik", replica="traefik1"}'
+        values: '0 0 0 0 0'
+      - series: 'up{job="traefik", replica="traefik2"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatewayDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: traefik
+              replica: traefik1
+            exp_annotations:
+              summary: "Gateway traefik1 is down"
+              description: "Prometheus could not scrape Traefik gateway traefik1 for 15s."
+
+  # No PostgreSQL leader when all Patroni members report patroni_primary == 0.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="patroni", replica="pg1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="patroni", replica="pg2"}'
+        values: '1 1 1 1 1'
+      - series: 'patroni_primary{job="patroni", replica="pg1"}'
+        values: '0 0 0 0 0'
+      - series: 'patroni_primary{job="patroni", replica="pg2"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PostgresNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No PostgreSQL leader in the cluster"
+              description: "No Patroni member is reporting as primary for 15s; database writes are unavailable."
+
+  # No PostgreSQL leader when patroni_primary disappears completely in a cluster with Patroni.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="patroni", replica="pg1"}'
+        values: '0 0 0 0 0'
+      - series: 'up{job="patroni", replica="pg2"}'
+        values: '0 0 0 0 0'
+      - series: 'up{job="patroni", replica="pg3"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PostgresNoLeader
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "No PostgreSQL leader in the cluster"
+              description: "No Patroni member is reporting as primary for 15s; database writes are unavailable."
+
+  # Development stack has no Patroni job; PostgresNoLeader must not fire there.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="fieldnote-api", replica="api"}'
+        values: '1 1 1 1 1'
+      - series: 'fieldnote_database_up{job="fieldnote-api", replica="api"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PostgresNoLeader
+        exp_alerts: []
+
+  # Outbox backlog above 10 for 30s fires OutboxBacklogGrowing.
+  - interval: 15s
+    input_series:
+      - series: 'fieldnote_outbox_backlog{job="fieldnote-api", replica="api1"}'
+        values: '0 12 25 40 55'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OutboxBacklogGrowing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: fieldnote-api
+              replica: api1
+            exp_annotations:
+              summary: "Outbox backlog growing on api1"
+              description: "API replica api1 reports more than 10 unpublished outbox events for 30s."
+
+  # Healthy cluster: no alert should fire.
+  - interval: 15s
+    input_series:
+      - series: 'up{job="fieldnote-api", replica="api1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="traefik", replica="traefik1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="rabbitmq", replica="rabbitmq1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="garage", replica="garage1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="patroni", replica="pg1"}'
+        values: '1 1 1 1 1'
+      - series: 'up{job="patroni", replica="pg2"}'
+        values: '1 1 1 1 1'
+      - series: 'patroni_primary{job="patroni", replica="pg1"}'
+        values: '1 1 1 1 1'
+      - series: 'patroni_primary{job="patroni", replica="pg2"}'
+        values: '0 0 0 0 0'
+      - series: 'fieldnote_database_up{job="fieldnote-api", replica="api1"}'
+        values: '1 1 1 1 1'
+      - series: 'fieldnote_outbox_backlog{job="fieldnote-api", replica="api1"}'
+        values: '0 0 0 0 0'
+      - series: 'fieldnote_api_requests_total{job="fieldnote-api", replica="api1", method="GET", route="/api/v1/health", status="200"}'
+        values: '0 10 20 30 40'
+      - series: 'fieldnote_api_requests_total{job="fieldnote-api", replica="api1", method="GET", route="/api/v1/health", status="500"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ApiReplicaDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: GatewayDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: RabbitmqNodeDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: GarageNodeDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: PostgresMemberDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: PostgresNoLeader
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ApiDatabaseUnreachable
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: OutboxBacklogGrowing
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ApiHigh5xxRate
+        exp_alerts: []

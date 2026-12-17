@@ -1047,6 +1047,7 @@ services:
       GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN:-garage-metrics-token-dev}
     volumes:
       - ./prometheus/prometheus.cluster.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
       # The dev stack already publishes 9090.

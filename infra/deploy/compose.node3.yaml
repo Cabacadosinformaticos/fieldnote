@@ -239,6 +239,7 @@ services:
       GARAGE_METRICS_TOKEN: ${GARAGE_METRICS_TOKEN:?GARAGE_METRICS_TOKEN is required, see .env.example}
     volumes:
     - ./prometheus/prometheus.cluster.yml:/etc/prometheus/prometheus.yml:ro
+    - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
     - prometheus-data:/prometheus
     ports:
     - 127.0.0.1:${PROMETHEUS_PORT:-9091}:9090

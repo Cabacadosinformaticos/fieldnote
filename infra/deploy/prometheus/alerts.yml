@@ -1,0 +1,88 @@
+# Alert rules for the Fieldnote cluster and development stacks.
+# Short "for" windows keep alerts visible during the 2-minute failure demonstrations.
+groups:
+  - name: fieldnote
+    interval: 15s
+    rules:
+      - alert: ApiReplicaDown
+        expr: up{job="fieldnote-api"} == 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "API replica {{ $labels.replica }} is down"
+          description: "Prometheus could not scrape API replica {{ $labels.replica }} for 15s."
+
+      - alert: GatewayDown
+        expr: up{job="traefik"} == 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Gateway {{ $labels.replica }} is down"
+          description: "Prometheus could not scrape Traefik gateway {{ $labels.replica }} for 15s."
+
+      - alert: RabbitmqNodeDown
+        expr: up{job="rabbitmq"} == 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ node {{ $labels.replica }} is down"
+          description: "Prometheus could not scrape RabbitMQ node {{ $labels.replica }} for 15s."
+
+      - alert: GarageNodeDown
+        expr: up{job="garage"} == 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Garage node {{ $labels.replica }} is down"
+          description: "Prometheus could not scrape Garage node {{ $labels.replica }} for 15s."
+
+      - alert: PostgresMemberDown
+        expr: up{job="patroni"} == 0
+        for: 15s
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL member {{ $labels.replica }} is down"
+          description: "Prometheus could not scrape Patroni member {{ $labels.replica }} for 15s."
+
+      # Fires when no Patroni member reports itself as leader, or when patroni_primary
+      # disappears completely while a Patroni job is configured (so dev never fires).
+      - alert: PostgresNoLeader
+        expr: (sum(patroni_primary) == 0) or (absent(patroni_primary) and on() (count(up{job="patroni"}) > 0))
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "No PostgreSQL leader in the cluster"
+          description: "No Patroni member is reporting as primary for 15s; database writes are unavailable."
+
+      - alert: ApiDatabaseUnreachable
+        expr: fieldnote_database_up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "API replica {{ $labels.replica }} cannot reach PostgreSQL"
+          description: "API replica {{ $labels.replica }} failed its database check for 15s."
+
+      - alert: OutboxBacklogGrowing
+        expr: fieldnote_outbox_backlog > 10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox backlog growing on {{ $labels.replica }}"
+          description: "API replica {{ $labels.replica }} reports more than 10 unpublished outbox events for 30s."
+
+      - alert: ApiHigh5xxRate
+        expr: sum by (replica) (rate(fieldnote_api_requests_total{status=~"5.."}[2m])) / sum by (replica) (rate(fieldnote_api_requests_total[2m])) > 0.05
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.replica }}"
+          description: "API replica {{ $labels.replica }} returned more than 5% 5xx responses over the last 2m."
