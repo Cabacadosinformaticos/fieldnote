@@ -1783,6 +1783,13 @@
   white-space: nowrap;
 }
 
+.st-adherence-group {
+  color: var(--fn-color-text);
+  font-size: var(--fn-text-13);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 .st-adherence-note {
   overflow: hidden;
   color: var(--fn-color-text-muted);
@@ -2032,8 +2039,10 @@
   top: 24px;
   right: 0;
   left: 0;
-  padding-top: 2px;
-  border-top: 1px dashed var(--fn-color-primary-border);
+  z-index: 1;
+  padding-bottom: 2px;
+  border-bottom: 1px dashed var(--fn-color-primary-border);
+  text-align: right;
   color: var(--fn-color-primary);
   font-size: var(--fn-text-11);
   font-weight: 700;

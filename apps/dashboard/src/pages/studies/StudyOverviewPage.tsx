@@ -1066,7 +1066,7 @@ export default function StudyOverviewPage() {
                 style={adherenceColumns}
               >
                 <div className="st-adherence-participant" role="cell">
-                  <span className="mono">
+                  <span className="st-adherence-group">
                     {t('overview.adherence.allActive', { count: visibleParticipantCount })}
                   </span>
                 </div>
