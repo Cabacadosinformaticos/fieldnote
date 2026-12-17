@@ -8,6 +8,7 @@ COPY --from=dashboard package.json package-lock.json ./
 RUN npm ci
 COPY --from=dashboard index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./
 COPY --from=dashboard src ./src
+COPY --from=dashboard public ./public
 # Both typescript and typescript5 ship a tsc binary, and npm does not link them
 # deterministically. The project's npm run build compiles with the TypeScript 5 one.
 RUN ln -sf ../typescript5/bin/tsc node_modules/.bin/tsc && npm run build
