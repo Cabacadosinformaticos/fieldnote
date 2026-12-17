@@ -204,6 +204,16 @@ def test_overview_counts_entries_adherence_and_alerts(
         shown_at=now,
         opened_at=now,
     )
+    # Withdrawn participants keep their prompt history, but their prompts do not count as today's plan.
+    _make_prompt(
+        session,
+        participants["P06"],
+        activity,
+        plan_date=today_local,
+        occurrence=0,
+        status=PromptStatus.UNPLANNED,
+        unplanned_reason=UnplannedReason.DAILY_CAP,
+    )
 
     newest = _make_entry(
         session,
@@ -332,14 +342,24 @@ def test_overview_counts_entries_adherence_and_alerts(
     ]
     assert body["late_total"] == 0
 
-    # Cross-check today's overview bucket against /plan so the two views never drift apart.
+    # Cross-check today's overview bucket against /plan (active participants only) so the two views
+    # never drift apart. /plan still returns the withdrawn participant's prompt for history.
     plan_response = client.get(
         f"/api/v1/studies/{study.id}/plan",
         headers=bearer_headers(user),
         params={"date": today_local.isoformat()},
     )
     assert plan_response.status_code == 200, plan_response.text
-    plan_counts = Counter(prompt["status"] for prompt in plan_response.json()["prompts"])
+    plan_body = plan_response.json()
+    active_plan_ids = {
+        person["participant_id"] for person in plan_body["participants"] if person["active"]
+    }
+    assert any(prompt["participant_alias"] == "P06" for prompt in plan_body["prompts"])
+    plan_counts = Counter(
+        prompt["status"]
+        for prompt in plan_body["prompts"]
+        if prompt["participant_id"] in active_plan_ids
+    )
     assert by_day[today_local.isoformat()]["answered"] == plan_counts["answered"]
     assert by_day[today_local.isoformat()]["expired"] == plan_counts["expired"]
     assert by_day[today_local.isoformat()]["sent_pending"] == plan_counts["sent"]

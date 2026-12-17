@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.errors import ApiError
@@ -112,7 +112,8 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
     study_shown = 0
     study_opened = 0
 
-    # Aggregate prompt lifecycle counts across all visible participants in one query.
+    # Aggregate prompt lifecycle counts in one query. People who left keep their past days, but
+    # from today on only active participants count, so the totals match the plan page.
     prompt_rows = session.execute(
         select(
             Prompt.plan_date,
@@ -125,6 +126,10 @@ def study_overview(session: Session, study_id: uuid.UUID) -> dict[str, object]:
         .where(
             Participant.study_id == study_id,
             Participant.status.in_(RESEARCHER_VISIBLE_STATUSES),
+            or_(
+                Participant.status == ParticipantStatus.ACTIVE,
+                Prompt.plan_date < today,
+            ),
         )
         .group_by(Prompt.plan_date, Prompt.status)
     ).all()
