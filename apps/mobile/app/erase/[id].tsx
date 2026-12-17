@@ -3,7 +3,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -11,6 +11,7 @@ import {
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,6 +21,7 @@ import { Screen } from '@/components/Screen';
 import { BackLink } from '@/components/more/BackLink';
 import { Bullets } from '@/components/more/Bullets';
 import { formatDate } from '@/components/join/format';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import { tm } from '@/i18n/tm';
 import { clearStudyQueue, setErasureDue } from '@/state/actions';
 import {
@@ -45,13 +47,27 @@ function dueTime(date: Date): string {
 export default function EraseStudyScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
   const footerBottom = Math.max(spacing.lg, insets.bottom + spacing.md);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [title, setTitle] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState('');
+  const [inputFocused, setInputFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // tem de escrever mesmo APAGAR para evitar toques sem querer
   const ready = confirmation.trim().toUpperCase() === 'APAGAR';
+
+  // Keep the confirmation field above the keyboard once it opens.
+  useEffect(() => {
+    if (!inputFocused || keyboardHeight <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [inputFocused, keyboardHeight]);
 
   // Loads study title from cache first so the header renders immediately, then refreshes from the API if online.
   useEffect(() => {
@@ -160,9 +176,14 @@ export default function EraseStudyScreen() {
       <StatusBar style="dark" />
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: spacing.xl + keyboardHeight },
+        ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
+        style={styles.scroll}
       >
         <View style={styles.header}>
           <BackLink label={tm('common.back')} onPress={() => router.back()} />
@@ -199,60 +220,62 @@ export default function EraseStudyScreen() {
         </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
-      </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: footerBottom }]}>
-        <View style={styles.confirmBlock}>
-          <Text style={styles.confirmLabel}>{tm('erase.confirmLabel')}</Text>
-          <TextInput
-            accessibilityLabel={tm('erase.confirmLabel')}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            onChangeText={setConfirmation}
-            placeholder={tm('erase.confirmPlaceholder')}
-            placeholderTextColor={colors.textMuted}
-            spellCheck={false}
-            style={styles.input}
-            value={confirmation}
-          />
-        </View>
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !ready || busy }}
-            disabled={!ready || busy}
-            onPress={() => {
-              void confirm();
-            }}
-            style={({ pressed }) => [
-              styles.eraseButton,
-              ready ? styles.eraseButtonOn : styles.eraseButtonOff,
-              pressed && ready && !busy && styles.pressed,
-            ]}
-          >
-            <Ionicons
-              name="trash-outline"
-              size={18}
-              color={ready ? colors.white : '#9B1C1C'}
+        <View style={[styles.footer, { paddingBottom: footerBottom }]}>
+          <View style={styles.confirmBlock}>
+            <Text style={styles.confirmLabel}>{tm('erase.confirmLabel')}</Text>
+            <TextInput
+              accessibilityLabel={tm('erase.confirmLabel')}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              onChangeText={setConfirmation}
+              onBlur={() => setInputFocused(false)}
+              onFocus={() => setInputFocused(true)}
+              placeholder={tm('erase.confirmPlaceholder')}
+              placeholderTextColor={colors.textMuted}
+              spellCheck={false}
+              style={styles.input}
+              value={confirmation}
             />
-            <Text style={[styles.eraseLabel, ready && styles.eraseLabelOn]}>
-              {busy ? tm('erase.busy') : tm('erase.cta')}
-            </Text>
-          </Pressable>
+          </View>
 
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.cancelButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            <Text style={styles.cancelLabel}>{tm('erase.cancel')}</Text>
-          </Pressable>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !ready || busy }}
+              disabled={!ready || busy}
+              onPress={() => {
+                void confirm();
+              }}
+              style={({ pressed }) => [
+                styles.eraseButton,
+                ready ? styles.eraseButtonOn : styles.eraseButtonOff,
+                pressed && ready && !busy && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={18}
+                color={ready ? colors.white : '#9B1C1C'}
+              />
+              <Text style={[styles.eraseLabel, ready && styles.eraseLabelOn]}>
+                {busy ? tm('erase.busy') : tm('erase.cta')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.back()}
+              style={({ pressed }) => [
+                styles.cancelButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.cancelLabel}>{tm('erase.cancel')}</Text>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
@@ -261,7 +284,11 @@ const styles = StyleSheet.create({
   staticContent: {
     flex: 1,
   },
+  scroll: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     gap: spacing.md,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.xl,
@@ -269,8 +296,8 @@ const styles = StyleSheet.create({
   },
   footer: {
     gap: spacing.sm,
+    marginTop: 'auto',
     paddingTop: spacing.sm,
-    paddingHorizontal: spacing.xl,
     backgroundColor: colors.background,
   },
   header: {

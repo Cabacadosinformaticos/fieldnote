@@ -39,6 +39,11 @@ function maskEmail(address: string): string {
   return `${address.charAt(0)}•••${address.slice(at)}`;
 }
 
+// Basic shape check so the send button stays disabled until the address looks like an email.
+function looksLikeEmail(address: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.trim());
+}
+
 // Handles both adding an email to an existing account and signing in with email from scratch.
 export default function AccountEmailScreen() {
   const { returnToInvitation, setLookup, setReturnToInvitation } = useJoinSession();
@@ -59,7 +64,7 @@ export default function AccountEmailScreen() {
   // Validates basic email shape and asks the API to send the 6-digit verification code.
   const send = async () => {
     const address = email.trim();
-    if (!address.includes('@')) {
+    if (!looksLikeEmail(address)) {
       setError(ta('account.error'));
       return;
     }
@@ -81,7 +86,7 @@ export default function AccountEmailScreen() {
   // Re-sends the OTP once the cooldown timer reaches zero.
   const resend = async () => {
     const address = email.trim();
-    if (!address.includes('@') || secondsLeft > 0 || resending || busy) {
+    if (!looksLikeEmail(address) || secondsLeft > 0 || resending || busy) {
       return;
     }
 
@@ -262,7 +267,7 @@ export default function AccountEmailScreen() {
       <View style={styles.spacer} />
 
       <Button
-        disabled={busy}
+        disabled={busy || !looksLikeEmail(email)}
         label={ta('accountEmail.send')}
         onPress={() => {
           void send();

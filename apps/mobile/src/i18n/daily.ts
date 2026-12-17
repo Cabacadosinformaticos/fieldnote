@@ -73,6 +73,8 @@ const daily = {
   'today.freeRemaining': 'Pode fazer mais {count} hoje',
   'today.freeDoneToday': 'Já fez hoje',
   'today.freeLimitReached': 'Limite diário atingido. Pode voltar a registar amanhã.',
+  'today.freeDoneTitle': 'Registos livres de hoje feitos',
+  'today.freeDoneBody': 'Pode voltar a registar amanhã.',
   'today.freeUnsupported': 'Tipo de resposta não suportado',
 
   'sync.sentTitle': 'Tudo enviado',
@@ -307,6 +309,7 @@ const daily = {
   'entry.answer': 'A sua resposta',
   'entry.recording': 'A sua gravação',
   'entry.activity': 'Atividade',
+  'entry.origin': 'Origem',
   'entry.recorded': 'Gravado',
   'entry.received': 'Recebido',
   'entry.location': 'Local',

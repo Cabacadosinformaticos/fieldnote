@@ -16,6 +16,7 @@ import { ConfirmSheet } from '@/components/account/ConfirmSheet';
 import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeLabelKeys } from '@/components/daily/captureType';
 import {
+  entryOrigin,
   failureReason,
   formatFullRecorded,
   formatReceived,
@@ -208,6 +209,7 @@ export default function EntryDetailScreen() {
 
   const rows: { label: string; value: string }[] = [
     { label: td('entry.activity'), value: entry.activityTitle },
+    { label: td('entry.origin'), value: entryOrigin(entry) },
     { label: td('entry.recorded'), value: recorded },
     { label: td('entry.received'), value: received },
   ];
@@ -304,7 +306,6 @@ export default function EntryDetailScreen() {
                   })}
                   {scaleAnswer?.label ? ` · ${scaleAnswer.label}` : ''}
                 </Text>
-                <Text style={styles.scaleEnds}>{scaleAnswer?.origin}</Text>
               </View>
             </View>
             {entry.payload.scaleShown?.start_label ||

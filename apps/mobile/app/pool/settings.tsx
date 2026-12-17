@@ -1,9 +1,9 @@
 // Pool management screen showing the stored demographic summary, invite pause switch, and open invites.
 // Redirects back to /pool if no pool credential is present on this device.
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { apiErrorMessage } from '@/api/errors';
@@ -46,38 +46,52 @@ export default function PoolSettingsScreen() {
   const [showLeave, setShowLeave] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
-  // Loads pool member profile and open invitations in parallel on mount or retry.
-  useEffect(() => {
-    const load = async () => {
-      const stored = await getPoolCredential().catch(() => null);
-      setLoading(true);
-      setError(null);
-      if (!stored) {
-        router.replace(accountHref('/pool'));
-        return;
-      }
+  // Loads pool member profile and open invitations on focus or retry.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const requestAttempt = attempt;
 
-      const [{ data, error: apiError }, invites] = await Promise.all([
-        getPoolMember(stored),
-        listPoolInvitations(stored),
-      ]);
-      setLoading(false);
-      if (!data) {
-        setError(apiErrorMessage(apiError));
-        return;
-      }
+      const load = async () => {
+        const stored = await getPoolCredential().catch(() => null);
+        if (!active || requestAttempt !== attempt) {
+          return;
+        }
+        setLoading(true);
+        setError(null);
+        if (!stored) {
+          router.replace(accountHref('/pool'));
+          return;
+        }
 
-      setCredential(stored);
-      setMember(data);
-      setReceiving(!data.invitations_paused);
-      if (invites.data) {
-        // only show unanswered invites here, expired ones would just clutter the card
-        setInvitations(invites.data.filter((item) => item.status === 'sent'));
-      }
-    };
+        const [{ data, error: apiError }, invites] = await Promise.all([
+          getPoolMember(stored),
+          listPoolInvitations(stored),
+        ]);
+        if (!active || requestAttempt !== attempt) {
+          return;
+        }
+        setLoading(false);
+        if (!data) {
+          setError(apiErrorMessage(apiError));
+          return;
+        }
 
-    void load();
-  }, [attempt]);
+        setCredential(stored);
+        setMember(data);
+        setReceiving(!data.invitations_paused);
+        if (invites.data) {
+          // only show unanswered invites here, expired ones would just clutter the card
+          setInvitations(invites.data.filter((item) => item.status === 'sent'));
+        }
+      };
+
+      void load();
+      return () => {
+        active = false;
+      };
+    }, [attempt]),
+  );
 
   // Optimistically toggles whether the member receives new pool invitations.
   const toggleReceiving = async (value: boolean) => {

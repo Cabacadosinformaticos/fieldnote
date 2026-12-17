@@ -88,6 +88,42 @@ export function FreeEntrySection({
   const availableActivities = activities.filter(
     (item) => !availabilityOf(item).disabled,
   );
+
+  // Every free activity reached its daily cap: show a calm closing card instead of a disabled one.
+  const allAtDailyLimit =
+    activities.length > 0 &&
+    activities.every(
+      (item) =>
+        item.maxFreeEntriesPerDay !== null &&
+        item.freeEntriesUsedToday >= item.maxFreeEntriesPerDay,
+    );
+
+  if (allAtDailyLimit) {
+    if (main) {
+      return (
+        <View style={[styles.card, styles.cardMain]}>
+          <View style={styles.iconMain}>
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={28}
+              color={colors.primary}
+            />
+          </View>
+          <Text style={styles.titleMain}>{td('today.freeDoneTitle')}</Text>
+          <Text style={styles.bodyMain}>{td('today.freeDoneBody')}</Text>
+        </View>
+      );
+    }
+
+    return (
+      <View style={[styles.card, styles.cardSecondary]}>
+        <Text style={styles.title}>{td('today.freeDoneTitle')}</Text>
+        <Text style={styles.short}>{td('today.freeDoneBody')}</Text>
+        <View style={styles.spacer} />
+      </View>
+    );
+  }
+
   const activity = availableActivities[0] ?? activities[0];
 
   if (!activity) {

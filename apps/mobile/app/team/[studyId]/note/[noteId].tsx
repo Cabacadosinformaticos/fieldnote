@@ -74,6 +74,7 @@ import {
   formatDiaryClock,
   formatDiaryDateTime,
 } from '@/diary/format';
+import { isWithinWeatherWindow } from '@/diary/weather';
 import { tt } from '@/i18n/tt';
 import { teamHref } from '@/team/navigation';
 import { getTeamSession, type TeamSession } from '@/team/session';
@@ -595,10 +596,17 @@ export default function TeamNoteEditorScreen() {
     if (isOtherAuthor) {
       return;
     }
+    const weatherAllowed = isWithinWeatherWindow(nextIso);
     draftRef.current = {
       ...draftRef.current,
       takenAt: nextIso,
+      ...(weatherAllowed ? {} : { weather: null }),
     };
+    if (!weatherAllowed) {
+      setWeather(null);
+      setWeatherOutcome(null);
+      setFetchingWeather(false);
+    }
     setSavedNotice(false);
     setTakenAt(nextIso);
     setDateSheetOpen(false);
@@ -684,6 +692,12 @@ export default function TeamNoteEditorScreen() {
         weather: null,
       };
 
+      // Current weather only makes sense for notes written around now.
+      if (!isWithinWeatherWindow(draftRef.current.takenAt)) {
+        setWeatherOutcome(null);
+        return;
+      }
+
       const net = await NetInfo.fetch().catch(() => null);
       if (locationNonceRef.current !== attempt) {
         return;
@@ -702,6 +716,11 @@ export default function TeamNoteEditorScreen() {
       )
         .then((fetchedWeather) => {
           if (locationNonceRef.current !== attempt) {
+            return null;
+          }
+          if (!isWithinWeatherWindow(draftRef.current.takenAt)) {
+            setWeather(null);
+            setWeatherOutcome(null);
             return null;
           }
           if (fetchedWeather) {
@@ -944,6 +963,8 @@ export default function TeamNoteEditorScreen() {
     weatherDisplay = { kind: 'text', text: weatherSummaryLine };
   } else if (isOtherAuthor) {
     weatherDisplay = null;
+  } else if (!isWithinWeatherWindow(takenAt)) {
+    weatherDisplay = { kind: 'muted', text: tt('note.weatherOnlyNow') };
   } else if (offline || weatherOutcome === 'offline') {
     weatherDisplay = { kind: 'muted', text: tt('note.weatherOffline') };
   } else if (weatherOutcome === 'error') {

@@ -360,10 +360,13 @@ export default function TeamDiaryScreen() {
   }
 
   const pillConfig = syncPillConfig(syncStatus);
+  const fabHeight = 52;
   const bottomFabOffset = Math.max(insets.bottom, spacing.lg) + spacing.md;
+  const contentBottomPadding =
+    scope === 'mine' ? bottomFabOffset + fabHeight + spacing.xxl : spacing.xxl;
   const toastBottom =
     scope === 'mine'
-      ? bottomFabOffset + 52 + spacing.md
+      ? bottomFabOffset + fabHeight + spacing.md
       : Math.max(insets.bottom, spacing.lg) + spacing.md;
 
   return (
@@ -371,7 +374,7 @@ export default function TeamDiaryScreen() {
       <SafeAreaView edges={['top']} style={styles.safeArea}>
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={[styles.content, scope !== 'mine' && styles.contentNoFab]}
+          contentContainerStyle={[styles.content, { paddingBottom: contentBottomPadding }]}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
@@ -711,11 +714,8 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
-    paddingBottom: 112,
-    gap: spacing.md,
-  },
-  contentNoFab: {
     paddingBottom: spacing.xxl,
+    gap: spacing.md,
   },
   savedToastOverlay: {
     position: 'absolute',

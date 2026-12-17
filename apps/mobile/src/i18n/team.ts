@@ -185,6 +185,7 @@ const team = {
   'note.weatherOffline': 'Sem rede: o tempo não foi obtido',
   'note.weatherError': 'Não foi possível obter o tempo.',
   'note.weatherNotRecorded': 'Meteorologia não registada.',
+  'note.weatherOnlyNow': 'Meteorologia só é obtida para notas do momento',
   'note.weatherObtainedAt': 'obtido às {time}',
   'note.bodyLabel': 'Nota',
   'note.bodyPlaceholder': 'Escreva as suas observações…',

@@ -164,7 +164,11 @@ export default function PoolProfileScreen() {
       await savePoolCredential(result.data.credential);
     }
 
-    router.replace(accountHref('/pool/settings'));
+    if (credential) {
+      router.back();
+    } else {
+      router.replace(accountHref('/pool/settings'));
+    }
   };
 
   if (!ready) {

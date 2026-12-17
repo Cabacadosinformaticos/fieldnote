@@ -176,8 +176,8 @@ const more = {
     'Apagamento definitivo e automático da sua identidade, dos seus registos e de todas as cópias dos ficheiros. Nessa data, as cópias de segurança anteriores ao pedido já expiraram, por isso não fica nenhuma cópia.',
   'erase.whenB2':
     'Até lá, pode cancelar em Estudos, Detalhes, com «Cancelar o apagamento». Ao cancelar, a participação e os dados voltam ao que eram e entram de novo nas cópias de segurança a partir da cópia seguinte.',
-  'erase.confirmLabel': 'Para confirmar, escreva APAGAR',
-  'erase.confirmPlaceholder': 'APAGAR',
+  'erase.confirmLabel': 'Escreva APAGAR',
+  'erase.confirmPlaceholder': '',
   'erase.cta': 'Apagar os meus dados',
   'erase.cancel': 'Cancelar',
 

@@ -1,5 +1,20 @@
 // Pure European Portuguese weather formatting helpers for Open-Meteo diary weather payloads.
 
+/** Current weather only describes the moment: notes further than this from now get no weather. */
+export const NOTE_WEATHER_WINDOW_MS = 60 * 60 * 1000;
+
+/** Whether a note's timestamp is within one hour of now, so current weather is meaningful. */
+export function isWithinWeatherWindow(
+  iso: string,
+  nowMs: number = Date.now(),
+): boolean {
+  const takenMs = Date.parse(iso);
+  return (
+    Number.isFinite(takenMs) &&
+    Math.abs(nowMs - takenMs) <= NOTE_WEATHER_WINDOW_MS
+  );
+}
+
 /** Maps WMO weather codes returned by Open-Meteo to short European Portuguese descriptions. */
 export function wmoWeatherLabelPt(code: number): string | null {
   if (!Number.isInteger(code)) {
