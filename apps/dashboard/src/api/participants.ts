@@ -580,14 +580,12 @@ export function participantFilterCount(
  * The raw id is an implementation detail, so the state supplies the label instead.
  */
 export function participantLabel(
-  participant: Pick<ParticipantOut, 'alias' | 'status'>,
+  participant: Pick<ParticipantOut, 'alias'>,
 ): string {
   if (participant.alias) {
     return participant.alias
   }
-  return participant.status === 'pending_approval'
-    ? t('label.pendingAlias')
-    : t('label.awaitingAlias')
+  return t('label.noPseudonym')
 }
 
 // Filter participants by alias (case-insensitive substring match).

@@ -105,9 +105,6 @@ const pt = {
     'Limita quantos pedidos de todo o estudo saem ao mesmo tempo, para os registos não chegarem todos juntos.',
   'new.counter.decrease': 'Diminuir',
   'new.counter.increase': 'Aumentar',
-  'new.suggestion.lead': 'Valor sugerido: calculado quando houver participantes.',
-  'new.suggestion.body':
-    'O Fieldnote usa o número de participantes e as horas que cada um indicar. Sem participantes, a sugestão usa o máximo por omissão.',
   'new.consent.label': 'Texto apresentado ao participante',
   'new.consent.textPlaceholder': 'Escreva aqui o texto de consentimento.',
   'new.consent.versionHint':
@@ -300,6 +297,7 @@ const pt = {
   'overview.type.audio': 'Áudios',
   'overview.type.scale': 'Escalas',
   'overview.type.choice': 'Escolhas',
+  'overview.type.drawing': 'Desenhos',
 
   /* Daily schedule plan and CSP solver failure reasons */
   'plan.title': 'Plano',
@@ -459,6 +457,7 @@ const pt = {
   'overview.entryType.audio': 'Áudio',
   'overview.entryType.scale': 'Escala',
   'overview.entryType.choice': 'Escolha',
+  'overview.entryType.drawing': 'Desenho',
 
   'overview.attention.approvalsTitle': '{count} entradas por aprovar',
   'overview.attention.approvalsTitleOne': '1 entrada por aprovar',

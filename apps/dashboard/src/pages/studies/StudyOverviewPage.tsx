@@ -56,7 +56,7 @@ const entryTypeKeys: Record<EntryType, StudiesKey> = {
   audio: 'overview.entryType.audio',
   scale: 'overview.entryType.scale',
   choice: 'overview.entryType.choice',
-  drawing: 'overview.entryType.photo',
+  drawing: 'overview.entryType.drawing',
 }
 
 const typeNameKeys: Record<EntryType, StudiesKey> = {
@@ -66,7 +66,7 @@ const typeNameKeys: Record<EntryType, StudiesKey> = {
   audio: 'overview.type.audio',
   scale: 'overview.type.scale',
   choice: 'overview.type.choice',
-  drawing: 'overview.type.photo',
+  drawing: 'overview.type.drawing',
 }
 
 const typeColors: Record<EntryType, string> = {
@@ -79,7 +79,7 @@ const typeColors: Record<EntryType, string> = {
   drawing: '#1E3FB0',
 }
 
-const entryTypeOrder: EntryType[] = ['photo', 'text', 'audio', 'video', 'scale', 'choice']
+const entryTypeOrder: EntryType[] = ['photo', 'text', 'audio', 'video', 'scale', 'choice', 'drawing']
 
 // 14 hourly buckets from 08:00 to 21:00 (matching the daily prompt window).
 const chartHours = Array.from({ length: 14 }, (_, index) => index + 8)
@@ -197,7 +197,9 @@ function alertDetail(
     return t('overview.attention.approvalsDetail')
   }
   if (alert.kind === 'failed_media') {
-    return t('overview.attention.failedMediaDetail')
+    return alert.activity_title
+      ? t('overview.attention.failedMediaDetail', { activity: alert.activity_title })
+      : ''
   }
   if (alert.kind === 'unplanned_prompts') {
     return t('overview.attention.unplannedDetail', { count: alert.count ?? 0 })
@@ -1028,6 +1030,7 @@ export default function StudyOverviewPage() {
             </span>
           </div>
 
+          <div className="st-scroll-x">
           <div
             className="st-adherence-table"
             // Explicit ARIA table roles keep screen-reader navigation intact over CSS Grid divs.
@@ -1091,6 +1094,7 @@ export default function StudyOverviewPage() {
               <p className="st-empty">{t('overview.adherence.empty')}</p>
             ) : null}
 
+          </div>
           </div>
 
           <div className="st-adherence-footer">

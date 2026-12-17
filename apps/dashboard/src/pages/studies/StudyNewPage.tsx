@@ -24,7 +24,7 @@ import { CheckIcon } from '../../components/icons'
 import { emailDisplayName, emailInitials } from '../../components/participants/format'
 import { evaluateStartChecklist, STUDY_TIMEZONES } from '../../components/studies/format'
 import StartChecklist from '../../components/studies/StartChecklist'
-import { InfoIcon, LightbulbIcon } from '../../components/studies/StudyIcons'
+import { InfoIcon } from '../../components/studies/StudyIcons'
 import { t } from '../../i18n/studies'
 import '../../styles/studies.css'
 
@@ -656,13 +656,6 @@ export default function StudyNewPage() {
                 value={maxPerSlot}
                 onChange={setMaxPerSlot}
               />
-            </div>
-
-            <div className="st-note st-note-info">
-              <LightbulbIcon />
-              <span>
-                <strong>{t('new.suggestion.lead')}</strong> {t('new.suggestion.body')}
-              </span>
             </div>
           </section>
 

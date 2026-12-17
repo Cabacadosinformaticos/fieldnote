@@ -307,3 +307,22 @@
     padding: var(--fn-space-32) var(--fn-space-20) var(--fn-space-48);
   }
 }
+
+/* Root error boundary and not-found page */
+
+.error-boundary,
+.notfound-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: var(--fn-space-24);
+}
+
+.error-boundary-card,
+.notfound-card {
+  align-items: flex-start;
+  gap: var(--fn-space-16);
+  width: 100%;
+  max-width: 460px;
+}

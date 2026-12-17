@@ -60,8 +60,7 @@ export const pt = {
   'status.deleting': 'A apagar',
   'status.deletingOn': 'A apagar a {date}',
 
-  'label.pendingAlias': 'Por aprovar',
-  'label.awaitingAlias': 'Por atribuir',
+  'label.noPseudonym': 'Sem pseudónimo',
 
   'entry.qr': 'Código QR',
   'entry.written': 'Código escrito',
@@ -116,9 +115,6 @@ export const pt = {
   'table.status': 'Estado',
   'table.entry': 'Entrada',
   'table.consent': 'Consentimento',
-  'table.language': 'Idioma',
-  'table.localePt': 'PT',
-  'table.localeEn': 'EN',
   'table.hours': 'Horas indicadas',
   'table.anyTime': 'Qualquer hora',
   'table.lastToday': 'hoje {time}',

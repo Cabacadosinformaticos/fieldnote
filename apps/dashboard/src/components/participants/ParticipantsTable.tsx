@@ -380,7 +380,6 @@ export default function ParticipantsTable({
               <th scope="col">{t('table.status')}</th>
               <th scope="col">{t('table.entry')}</th>
               <th scope="col">{t('table.consent')}</th>
-              <th scope="col">{t('table.language')}</th>
               <th scope="col">{t('table.hours')}</th>
               {columns.map((date, index) => {
                 const isToday = Boolean(date) && date === today
@@ -423,7 +422,10 @@ export default function ParticipantsTable({
               return (
                 <tr key={item.id}>
                   <td>
-                    <Link className="pts-id-link mono" to={detailsTo}>
+                    <Link
+                      className={item.alias ? 'pts-id-link mono' : 'pts-id-link'}
+                      to={detailsTo}
+                    >
                       {participantLabel(item)}
                     </Link>
                   </td>
@@ -432,13 +434,6 @@ export default function ParticipantsTable({
                   </td>
                   <td>{t(entryRouteKey(item.entry_route))}</td>
                   <td className="mono pts-consent">{formatDateTime(item.consented_at)}</td>
-                  <td>
-                    {item.locale === 'pt'
-                      ? t('table.localePt')
-                      : item.locale === 'en'
-                        ? t('table.localeEn')
-                        : t('table.dash')}
-                  </td>
                   <td className="mono pts-hours-cell" title={availabilityText(item)}>
                     {compactAvailabilityText(item)}
                   </td>

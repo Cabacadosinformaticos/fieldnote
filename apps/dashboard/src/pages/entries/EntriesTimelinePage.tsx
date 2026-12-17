@@ -69,8 +69,9 @@ const DEFAULT_DAY_START = 8
 const DEFAULT_DAY_END = 22
 // Guess before ResizeObserver fires on first paint.
 const DEFAULT_TRACK_WIDTH = 720
-const STACK_DISTANCE_PX = 12
-const STACK_STEP_PX = 16
+const STACK_DISTANCE_PX = 28
+const STACK_MIN_MINUTES = 10
+const STACK_STEP_PX = 30
 const HOURS_SPAN = 3
 
 export type TimelineAxis = {
@@ -156,7 +157,7 @@ export function layoutMarkers<T extends { key: string; minutes: number; kind: Ti
     return left.item.key.localeCompare(right.item.key)
   })
 
-  const rowLastX: number[] = []
+  const rowLast: { xPx: number; minutes: number }[] = []
   const placed: {
     item: T
     fraction: number
@@ -166,12 +167,16 @@ export function layoutMarkers<T extends { key: string; minutes: number; kind: Ti
   }[] = []
 
   for (const entry of mapped) {
-    let row = rowLastX.findIndex((lastX) => entry.xPx - lastX >= STACK_DISTANCE_PX)
+    let row = rowLast.findIndex(
+      (last) =>
+        entry.xPx - last.xPx >= STACK_DISTANCE_PX &&
+        entry.item.minutes - last.minutes >= STACK_MIN_MINUTES,
+    )
     if (row === -1) {
-      row = rowLastX.length
-      rowLastX.push(entry.xPx)
+      row = rowLast.length
+      rowLast.push({ xPx: entry.xPx, minutes: entry.item.minutes })
     } else {
-      rowLastX[row] = entry.xPx
+      rowLast[row] = { xPx: entry.xPx, minutes: entry.item.minutes }
     }
     placed.push({ ...entry, row })
   }
@@ -181,9 +186,13 @@ export function layoutMarkers<T extends { key: string; minutes: number; kind: Ti
   const positioned: PositionedMarker<T>[] = []
   let clusterStart = 0
   let clusterMaxX = placed[0]?.xPx ?? 0
+  let clusterMaxMinutes = placed[0]?.item.minutes ?? 0
   for (let index = 0; index < placed.length; index += 1) {
     const current = placed[index]
-    const startsNewCluster = index > clusterStart && current.xPx - clusterMaxX >= STACK_DISTANCE_PX
+    const startsNewCluster =
+      index > clusterStart &&
+      current.xPx - clusterMaxX >= STACK_DISTANCE_PX &&
+      current.item.minutes - clusterMaxMinutes >= STACK_MIN_MINUTES
     if (startsNewCluster) {
       const slice = placed.slice(clusterStart, index)
       const rowsUsed = slice.reduce((max, entry) => Math.max(max, entry.row), 0) + 1
@@ -198,8 +207,10 @@ export function layoutMarkers<T extends { key: string; minutes: number; kind: Ti
       }
       clusterStart = index
       clusterMaxX = current.xPx
+      clusterMaxMinutes = current.item.minutes
     } else {
       clusterMaxX = Math.max(clusterMaxX, current.xPx)
+      clusterMaxMinutes = Math.max(clusterMaxMinutes, current.item.minutes)
     }
   }
   if (clusterStart < placed.length) {
@@ -861,59 +872,70 @@ export default function EntriesTimelinePage() {
             ))}
             {showNow ? <span className="en-now-line" style={{ left: pos(nowFraction) }} /> : null}
           </div>
-          {participantRows.map((participant) => (
-            <div className="en-lane en-lane-hours" key={participant.id}>
-              <div className="en-lane-axis">
-                <span className="mono">{participant.alias}</span>
-              </div>
-              <div className="en-lane-track">
-                {marksFor(participant.id, anchor).map((item) => {
-                  const fraction =
-                    (item.minutes / 60 - effectiveHoursStart) /
-                    Math.max(1, hoursEnd - effectiveHoursStart)
-                  const left = pos(fraction)
-                  // 0.68 was eyeballed so right-side labels don't clip off the card.
-                  const labelOnLeft = fraction > 0.68
-                  const labelTitle =
-                    item.kind === 'request'
-                      ? t('timeline.noResponse')
-                      : item.free
-                        ? t('timeline.freeType', {
-                            type: t(entryKindMeta[item.kind].labelKey),
-                          })
-                        : `${t(entryKindMeta[item.kind].labelKey)} · ${item.activityTitle}`
+          {participantRows.map((participant) => {
+            const positioned = layoutMarkers(marksFor(participant.id, anchor), {
+              startHour: effectiveHoursStart,
+              endHour: hoursEnd,
+              widthPx: trackWidth,
+            })
+            const maxRow = positioned.reduce((max, entry) => Math.max(max, entry.row), 0)
+            const laneHeight = Math.max(64, 36 + maxRow * STACK_STEP_PX + 16)
+            return (
+              <div
+                className="en-lane en-lane-hours"
+                key={participant.id}
+                style={{ height: `${laneHeight}px` }}
+              >
+                <div className="en-lane-axis">
+                  <span className="mono">{participant.alias}</span>
+                </div>
+                <div className="en-lane-track">
+                  {positioned.map(({ item, fraction, offsetY }) => {
+                    const left = pos(fraction)
+                    // 0.68 was eyeballed so right-side labels don't clip off the card.
+                    const labelOnLeft = fraction > 0.68
+                    const labelTitle =
+                      item.kind === 'request'
+                        ? t('timeline.noResponse')
+                        : item.free
+                          ? t('timeline.freeType', {
+                              type: t(entryKindMeta[item.kind].labelKey),
+                            })
+                          : `${t(entryKindMeta[item.kind].labelKey)} · ${item.activityTitle}`
 
-                  return (
-                    <div key={item.key}>
-                      <button
-                        type="button"
-                        className={markClass(item, 'is-hours')}
-                        aria-label={markAria(item, anchor)}
-                        aria-pressed={item.key === selected?.key}
-                        style={markStyle(item, fraction)}
-                        onClick={() => setSelectedId(item.key)}
-                      >
-                        <EntryTypeIcon kind={item.kind} width={16} height={16} />
-                      </button>
-                      <div
-                        className={`en-mark-label${labelOnLeft ? ' is-left' : ''}`}
-                        style={
-                          labelOnLeft
-                            ? { right: `calc(100% - ${left} + 26px)` }
-                            : { left: `calc(${left} + 26px)` }
-                        }
-                      >
-                        <span>
-                          <span className="mono">{item.time}</span> · {labelTitle}
-                        </span>
-                        <span>{item.activityTitle}</span>
+                    return (
+                      <div key={item.key}>
+                        <button
+                          type="button"
+                          className={markClass(item, 'is-hours')}
+                          aria-label={markAria(item, anchor)}
+                          aria-pressed={item.key === selected?.key}
+                          style={markStyle(item, fraction, offsetY)}
+                          onClick={() => setSelectedId(item.key)}
+                        >
+                          <EntryTypeIcon kind={item.kind} width={16} height={16} />
+                        </button>
+                        <div
+                          className={`en-mark-label${labelOnLeft ? ' is-left' : ''}`}
+                          style={{
+                            ...(labelOnLeft
+                              ? { right: `calc(100% - ${left} + 26px)` }
+                              : { left: `calc(${left} + 26px)` }),
+                            ...(offsetY !== 0 ? { top: `calc(50% + ${offsetY}px)` } : {}),
+                          }}
+                        >
+                          <span>
+                            <span className="mono">{item.time}</span> · {labelTitle}
+                          </span>
+                          <span>{item.activityTitle}</span>
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
           <div className="en-chart-bottom" />
         </div>
       </div>

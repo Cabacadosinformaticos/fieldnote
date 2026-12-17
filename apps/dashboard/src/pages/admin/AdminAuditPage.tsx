@@ -89,6 +89,8 @@ const auditActions: { codes: string[]; labelKey: AdminKey }[] = [
   { codes: ['totp_enrolment_confirmed'], labelKey: 'audit.action.totp_enrolment_confirmed' },
   { codes: ['totp_reset'], labelKey: 'audit.action.totp_reset' },
   { codes: ['account_created'], labelKey: 'audit.action.account_created' },
+  { codes: ['account_email_codes_deleted'], labelKey: 'audit.action.account_email_codes_deleted' },
+  { codes: ['account_signed_in'], labelKey: 'audit.action.account_signed_in' },
   { codes: ['account_link_sent'], labelKey: 'audit.action.account_link_sent' },
   { codes: ['account_link_failed'], labelKey: 'audit.action.account_link_failed' },
   { codes: ['account_role_changed'], labelKey: 'audit.action.account_role_changed' },
@@ -124,6 +126,21 @@ const auditActions: { codes: string[]; labelKey: AdminKey }[] = [
   { codes: ['activity_created'], labelKey: 'audit.action.activity_created' },
   { codes: ['activity_updated'], labelKey: 'audit.action.activity_updated' },
   { codes: ['activity_deleted'], labelKey: 'audit.action.activity_deleted' },
+  { codes: ['activity_created_from_template'], labelKey: 'audit.action.activity_created_from_template' },
+  { codes: ['activity_template_saved'], labelKey: 'audit.action.activity_template_saved' },
+  { codes: ['activity_template_deleted'], labelKey: 'audit.action.activity_template_deleted' },
+  { codes: ['field_note_created'], labelKey: 'audit.action.field_note_created' },
+  { codes: ['field_note_updated'], labelKey: 'audit.action.field_note_updated' },
+  { codes: ['field_note_deleted'], labelKey: 'audit.action.field_note_deleted' },
+  { codes: ['diary_note_created'], labelKey: 'audit.action.diary_note_created' },
+  { codes: ['diary_note_updated'], labelKey: 'audit.action.diary_note_updated' },
+  { codes: ['diary_note_deleted'], labelKey: 'audit.action.diary_note_deleted' },
+  { codes: ['diary_tab_created'], labelKey: 'audit.action.diary_tab_created' },
+  { codes: ['diary_tab_updated'], labelKey: 'audit.action.diary_tab_updated' },
+  { codes: ['diary_tab_deleted'], labelKey: 'audit.action.diary_tab_deleted' },
+  { codes: ['team_pairing_created'], labelKey: 'audit.action.team_pairing_created' },
+  { codes: ['team_device_paired'], labelKey: 'audit.action.team_device_paired' },
+  { codes: ['team_device_revoked'], labelKey: 'audit.action.team_device_revoked' },
   { codes: ['participant_added'], labelKey: 'audit.action.participant_added' },
   { codes: ['participant_approved'], labelKey: 'audit.action.participant_approved' },
   { codes: ['participant_declined'], labelKey: 'audit.action.participant_declined' },
@@ -132,15 +149,23 @@ const auditActions: { codes: string[]; labelKey: AdminKey }[] = [
   { codes: ['participant_identity_read'], labelKey: 'audit.action.participant_identity_read' },
   { codes: ['participant_erased'], labelKey: 'audit.action.participant_erased' },
   { codes: ['entry_created'], labelKey: 'audit.action.entry_created' },
+  { codes: ['entry_location_read'], labelKey: 'audit.action.entry_location_read' },
+  { codes: ['entry_route_read'], labelKey: 'audit.action.entry_route_read' },
   { codes: ['media_upload_url_issued'], labelKey: 'audit.action.media_upload_url_issued' },
-  { codes: ['media_url_issued'], labelKey: 'audit.action.media_url_issued' },
+  { codes: ['media_urls_issued'], labelKey: 'audit.action.media_urls_issued' },
+  { codes: ['thumbnail_urls_issued'], labelKey: 'audit.action.thumbnail_urls_issued' },
+  { codes: ['prompt_requests_created'], labelKey: 'audit.action.prompt_requests_created' },
   { codes: ['export'], labelKey: 'audit.action.export' },
   { codes: ['erasure_requested'], labelKey: 'audit.action.erasure_requested' },
   { codes: ['erasure_cancelled'], labelKey: 'audit.action.erasure_cancelled' },
   { codes: ['erasure_request_created'], labelKey: 'audit.action.erasure_request_created' },
+  { codes: ['erasure_request_linked'], labelKey: 'audit.action.erasure_request_linked' },
   { codes: ['erasure_request_cancelled'], labelKey: 'audit.action.erasure_request_cancelled' },
   { codes: ['erasure_request_done'], labelKey: 'audit.action.erasure_request_done' },
   { codes: ['pool_invitations_sent'], labelKey: 'audit.action.pool_invitations_sent' },
+  { codes: ['pool_invitation_expired'], labelKey: 'audit.action.pool_invitation_expired' },
+  { codes: ['pending_media_deleted'], labelKey: 'audit.action.pending_media_deleted' },
+  { codes: ['outbox_events_pruned'], labelKey: 'audit.action.outbox_events_pruned' },
   { codes: ['password_reset_requested'], labelKey: 'audit.action.password_reset_requested' },
   { codes: ['password_reset_completed'], labelKey: 'audit.action.password_reset_completed' },
   { codes: ['password_changed'], labelKey: 'audit.action.password_changed' },
@@ -199,6 +224,9 @@ const detailLabels: Record<string, AdminKey> = {
   unplanned: 'audit.detail.unplanned',
   seconds: 'audit.detail.seconds',
   search: 'audit.detail.search',
+  version: 'audit.detail.version',
+  media_count: 'audit.detail.media_count',
+  label: 'audit.detail.label',
 }
 
 const reasonLabels: Record<string, AdminKey> = {
@@ -229,6 +257,8 @@ const kindLabels: Record<string, AdminKey> = {
   multiple_choice: 'audit.detail.kind.multiple_choice',
   yes_no: 'audit.detail.kind.yes_no',
   short_text: 'audit.detail.kind.short_text',
+  conversation: 'audit.detail.kind.conversation',
+  note: 'audit.detail.kind.note',
 }
 
 const entryTypeLabels: Record<string, AdminKey> = {
@@ -526,7 +556,8 @@ function describeEvent(event: AuditEvent, studyTitles: Map<string, string>): str
       return count !== null ? `${count} etiquetas associadas ao registo.` : 'Etiquetas do registo alteradas.'
     }
     case 'media_upload_url_issued':
-    case 'media_url_issued':
+    case 'media_urls_issued':
+    case 'thumbnail_urls_issued':
     case 'media_retry_requested':
     case 'media_failed':
     case 'media_processing_failed': {

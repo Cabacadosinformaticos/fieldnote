@@ -155,4 +155,11 @@ export const pt = {
   'studyAccess.reason.admin': 'A administração só consulta os estudos.',
   'studyAccess.reason.closed': 'O estudo terminou: já não aceita alterações.',
   'studyAccess.reason.role': 'O seu papel não permite esta ação.',
+
+  /* Root error boundary and unknown routes */
+  'errorBoundary.title': 'Algo correu mal nesta página.',
+  'errorBoundary.reload': 'Recarregar',
+  'notFound.title': 'Página não encontrada',
+  'notFound.body': 'O endereço que abriu não existe ou já não está disponível.',
+  'notFound.back': 'Estudos',
 } as const

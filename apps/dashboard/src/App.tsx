@@ -26,6 +26,7 @@ import TeamDevicesPage from './pages/diary/TeamDevicesPage'
 import FieldNotesPage from './pages/fieldnotes/FieldNotesPage'
 import FieldNoteEditPage from './pages/fieldnotes/FieldNoteEditPage'
 import InviteCodeNewPage from './pages/participants/InviteCodeNewPage'
+import NotFoundPage from './pages/NotFoundPage'
 import InviteCodesPage from './pages/participants/InviteCodesPage'
 import ParticipantAddPage from './pages/participants/ParticipantAddPage'
 import ParticipantDetailPage from './pages/participants/ParticipantDetailPage'
@@ -138,7 +139,7 @@ export default function App() {
         </Route>
       </Route>
 
-      <Route path="*" element={<HomeRedirect />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
 }
