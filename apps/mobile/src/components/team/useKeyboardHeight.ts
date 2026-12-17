@@ -3,10 +3,12 @@
 
 import { useEffect, useState } from 'react';
 import { Keyboard, Platform, type KeyboardEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Returns the current keyboard height in dp, or 0 while it is hidden. */
 export function useKeyboardHeight(): number {
   const [height, setHeight] = useState(0);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -32,5 +34,8 @@ export function useKeyboardHeight(): number {
     };
   }, []);
 
+  // React Native on Android reports the IME inset minus the system bar inset, so on an
+  // edge-to-edge screen the docked input would stay hidden by the navigation bar's height.
+  if (height > 0 && Platform.OS === 'android') return height + insets.bottom;
   return height;
 }
