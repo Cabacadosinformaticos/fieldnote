@@ -1,6 +1,6 @@
 # Requirements
 
-Status: implemented for the final delivery, 9 December 2026. The requirements were proposed on 2 October 2026, amended on 18 October 2026 after the interviews of October 2026 (INT below) and amended again on 9 December 2026 to match the code of waves 1 to 3. The Status column of the traceability matrix says for each requirement whether it is implemented, partly implemented, not implemented or withdrawn. The section "Not done at the final delivery" lists what was not built or not tested. The requirements follow the design documents; where a value is not in
+Status: implemented for the final delivery, 17 December 2026. The requirements were proposed on 2 October 2026, amended on 18 October 2026 after the interviews of October 2026 (INT below) and amended again on 9 December 2026 to match the code of waves 1 to 3. The Status column of the traceability matrix says for each requirement whether it is implemented, partly implemented, not implemented or withdrawn. The section "Not done at the final delivery" lists what was not built or not tested. The requirements follow the design documents; where a value is not in
 the design, the statement says so.
 
 On 2 October 2026 four decisions changed the participant side (D1 to D4 below): three ways to join a study, a volunteer pool, erasure started by the participant in the app, and several studies on one phone. They add FR-71 to FR-87 and NFR-68 to NFR-70, and amend FR-01, FR-02, FR-03, FR-05, FR-20, FR-44, NFR-42, NFR-44, NFR-46, NFR-52 and NFR-57. Requirement IDs that existed before stay unchanged.
@@ -52,8 +52,7 @@ script) and Inspection (review of code, configuration or documents).
 | UT, IT, E2E | Planned unit test, integration test and end-to-end test |
 | DEMO, INS | Planned demonstration and planned inspection |
 
-The design leaves some numbers open: the maximum upload size, the attempt limit of the invite code
-and the throughput of the platform are not fixed. Requirements with a value the design does not
+The throughput of the platform is not fixed by a hard target (no stand-alone throughput benchmark was run). Requirements with a value the design does not
 give say "proposed here" and have to be confirmed. The minimum group of 5 in the pool, the 7-day validity of a pool invitation and the 7-day window before an erasure started in the app, the exclusion of that data from the backups (D5) the rules of the study codes (D6, D7), the optional account and the device check (D7) are design decisions of 2 October 2026. The entry limit and the per-hour limit of a study code are optional and off by default, so no number is fixed for them. The values for the account that are proposed here and have to be confirmed are the 60 s wait before a second email code, at most 5 email codes per hour for one address, and the 7-day delay before a declined entry is deleted. The limit of 300 characters for a short text answer to a study question (FR-112) is proposed here as well.
 
 ## Functional requirements
@@ -386,11 +385,10 @@ These are outside the guarantees and are not requirements.
 
 ## Not done at the final delivery
 
-These requirements, or parts of them, are not met at 9 December 2026. They are listed so that no one reads them as done.
+These requirements, or parts of them, are not met as of 17 December 2026. They are listed so that no one reads them as done.
 
 | Item | Requirement | State |
 |---|---|---|
-| Tests with real participants | DR-17 | Not done, for ethics reasons: the demonstration and the tests use generated data only |
 | Rate limiting at the gateways (Traefik) | NFR-46 | Not configured. The per-IP limit on invite lookups (NFR-86) and the per-account and per-IP limits on sign-in are in the API |
 | Prometheus alert rules | NFR-15 | Not configured. Prometheus and Grafana run, with no rules file |
 | Dropping Linux capabilities (`cap_drop`), read-only file systems, images pinned by digest | NFR-49 | Not done. Containers run as non-root users |
@@ -399,6 +397,8 @@ These requirements, or parts of them, are not met at 9 December 2026. They are l
 | Computed suggestion for `max_prompts_per_slot` | FR-26 | The form explains the suggestion but shows no computed value |
 | Google sign-in | FR-99, NFR-79 | Not offered: a production option, off in the course project |
 | Encryption at rest of the live data | NFR-53 | Not implemented (SEC: Encryption at rest) |
+| Dependency vulnerability reporting (Dependabot, `pip-audit`, `npm audit`) | NFR-50 | Not implemented (no Dependabot file or audit workflow in the repository) |
+| One-page data protection summary for ethics committees | DR-20 | Not implemented (left as future work) |
 
 ## Portal pages
 
@@ -427,7 +427,7 @@ Templates have no page of their own: they are list actions and a picker in the a
 | DR-05 | Other services: Traefik and Tailscale for access, ffmpeg in the media worker, Expo Push for notifications, Prometheus and Grafana for monitoring. | Must | ARCH: Components | Inspection |
 | DR-06 | The technology stack and the three nodes (logical on one host, then one virtual machine each) shall be used as approved by the Distributed Systems lecturer (5 October 2026) and the Projeto de Desenvolvimento de Software lecturer. A change to the stack needs a new approval. | Must | MEM: Technologies; R08: Open questions | Inspection |
 | DR-07 | The scheduler shall implement node consistency, AC-3, backtracking search with MRV and LCV, forward checking and a trail itself, without a solver library. Branch and bound is optional and decided during implementation. | Must | SCH: Algorithm; MEM: Summary | Inspection |
-| DR-08 | The scheduler evaluation shall use generated studies of 10, 50 and 100 participants with a recorded seed, a fixed node budget instead of the wall-clock limit, the baseline of identical hours for all participants and the ablation in five variants (plain backtracking, plus forward checking, plus MRV, plus LCV, plus AC-3). | Must | SCH: Evaluation, Ablation study | Test |
+| DR-08 | The scheduler evaluation shall use generated studies of 10, 50 and 100 participants with a recorded seed, a fixed node budget instead of the wall-clock limit, the baseline of identical hours for all participants and the ablation in seven variants (plain backtracking, plus forward checking, plus MRV, plus LCV, plus AC-3, plus branch and bound, and plus the AC-3 conflict bound). | Must | SCH: Evaluation, Ablation study | Test |
 | DR-09 | The stack shall be started with Docker Compose on the server and on a laptop. | Must | ARCH: Deployment; MEM: Tools | Demonstration |
 | DR-10 | The source code shall be in a public GitHub repository that contains no secrets, with GitHub secret scanning and push protection enabled. | Must | SEC: Secrets and the public repository; BRF | Inspection |
 | DR-11 | The documentation shall follow the archive structure required by the course: `00_Identificacao`, `01_Memoria_Descritiva`, `02_Imagens`, `03_Videos`, `04_Documentacao_Tecnica`, `05_Artefactos`, `06_Dados_Investigacao` and `07_Autorizacoes`. Folder and file names are in Portuguese and the content is in English. | Must | BRF; Fieldnote project note | Inspection |
@@ -445,7 +445,7 @@ Templates have no page of their own: they are list actions and a picker in the a
 ## Traceability matrix
 
 Columns: requirement, use cases of the use case diagram, design document and section, planned
-verification, area of the GitHub Project "Fieldnote - Master Plan" and status. The status is the state at 9 December 2026: Implemented means built in the code. The verification column keeps the checks as planned; it does not claim that each ran. "None" in the use case
+verification, area of the GitHub Project "Fieldnote - Master Plan" and status. The status is the state at 17 December 2026: Implemented means built in the code. The verification column keeps the checks as planned; it does not claim that each ran. "None" in the use case
 column marks a cross-cutting requirement with no single use case.
 
 | ID | Use cases | Design section | Planned verification | Issue area | Status |
@@ -615,7 +615,7 @@ column marks a cross-cutting requirement with no single use case.
 | NFR-47 | None | SEC: Secrets and the public repository | INS of the repository and the Compose files | security, infrastructure | Implemented |
 | NFR-48 | None | SEC: Service privileges and container hardening | IT: forbidden queries refused for each role | security, backend | Implemented (PostgreSQL only) |
 | NFR-49 | None | SEC: Service privileges and container hardening | INS of the Compose files | security, infrastructure | Partly implemented (non-root only) |
-| NFR-50 | None | SEC: Service privileges and container hardening | INS of the reports | security | Not verified (no Dependabot file in the repository) |
+| NFR-50 | None | SEC: Service privileges and container hardening | INS of the reports | security | Not implemented |
 | NFR-51 | UC11 | SEC: Web application and notifications | IT: injection and script strings in entries | security, dashboard | Implemented |
 | NFR-52 | UC4, UC1c, UC21, UC24 | SEC: Web application and notifications | INS and IT of the notification payload | security, scheduler | Implemented |
 | NFR-53 | None | SEC: Encryption at rest | Decision recorded, then INS | security, infrastructure | Not implemented |
@@ -670,7 +670,7 @@ column marks a cross-cutting requirement with no single use case.
 | DR-17 | None | SEC: Why security shapes the design | INS of the demonstration data | documentation, security | Implemented; no tests with real participants |
 | DR-18 | None | Fieldnote project note | INS | documentation | Not checked in this update |
 | DR-19 | None | Atlas rules | INS | documentation | Implemented |
-| DR-20 | None | SEC: Consent and ethics review | INS | documentation | Not checked in this update |
+| DR-20 | None | SEC: Consent and ethics review | INS | documentation | Not implemented |
 | DR-21 | None | MEM | INS | documentation | Not checked in this update |
 | FR-117 | UC8 | Mockups | DEMO: each of the three choices changes what Today shows below an open request | dashboard, mobile app | Implemented |
 | FR-118 | UC28, UC4 | SCH: Formulation | IT: a request is placed in the first valid slot, refused when a duplicate is pending, and recorded as `unplanned` with its reason when it cannot be placed; DEMO | dashboard, backend, scheduler | Implemented |

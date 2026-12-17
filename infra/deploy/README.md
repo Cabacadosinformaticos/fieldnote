@@ -161,7 +161,8 @@ docker compose -f compose.cluster.yaml --profile cluster down -v   # delete data
 ### Stop and restart one node
 
 ```sh
-docker compose -f compose.cluster.yaml stop etcd2 pg2 rabbitmq2 garage2 api2 traefik2
+docker compose -f compose.cluster.yaml stop etcd2 pg2 rabbitmq2 garage2 api2 outbox-relay2 media-worker2 traefik2
+# Add scheduler2 and ts-gw2 as well to stop every container on node 2.
 docker compose -f compose.cluster.yaml --profile node2 up -d --wait
 ```
 

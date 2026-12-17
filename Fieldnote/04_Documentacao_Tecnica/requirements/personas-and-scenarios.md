@@ -1,6 +1,6 @@
 # Personas and scenarios
 
-Status: implemented for the final delivery, 9 December 2026. Scenario 2 was amended on 18 October 2026, and scenarios 7 and 8 were added on 9 December 2026. The personas and scenarios are fictional. They are built from the
+Status: implemented for the final delivery, 17 December 2026. Scenario 2 was amended on 18 October 2026, and scenarios 7 and 8 were added on 9 December 2026. The personas and scenarios are fictional. They are built from the
 research files (`06_Dados_Investigacao/00` to `06_Dados_Investigacao/08`) and the design documents, they describe no real
 person, and they are not data from users. The scenarios describe how the implemented system behaves. No scenario was run with real participants, for ethics reasons; the demonstrations use generated data. Requirement IDs refer to [requirements](requirements.md) and
 use case IDs to [use cases](use-cases.md).
@@ -142,7 +142,7 @@ Actors: Tomás, Inês, Carla. Use cases: UC5, UC6, UC11, UC4. Requirements: NFR-
 4. While this happens Tomás sends an entry. The request fails, the API does not confirm it, and the app keeps the entry in its queue.
 5. When the new primary accepts writes, the app resends the entry with the same UUID. The API inserts it and confirms.
 6. Inês's dashboard loses its event connection. After a random delay of 1 to 5 s it reconnects and reloads the entries received since the last one it showed, without duplicates.
-7. Carla sees the alert in Grafana. Later she starts the containers of node 2, which rejoins its clusters and resynchronises.
+7. Carla sees the node drop in the Grafana dashboard (alert rules are not configured). Later she starts the containers of node 2, which rejoins its clusters and resynchronises.
 
 Result: The service keeps running on 2 of 3 members in every cluster. No entry that the API had confirmed is lost, and the entry in flight reaches the server once. This is failure scenario 2 and, for the database primary, scenario 3 of the fault model. On the final deployment each node is a virtual machine, and powering one off is failure scenario 12.
 

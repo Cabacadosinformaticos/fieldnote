@@ -294,7 +294,7 @@ These behaviours are written in the text above as part of the model and are not 
 
 The erasure job now also covers what earlier versions of this list named: deletion of published `outbox_event` rows after 7 days, automatic decline of waiting entries when a study code ends, `pool_invitation.status = 'expired'`, deletion of `account_email_code` rows a day after they expire, deletion of `media_object` rows and files `pending` for 7 days, and automatic closing of studies past `ends_on`.
 
-Figure 5 was drawn before the implementation; its source is `diagrams/data-model.mmd`. If it lacks tables or columns added later (`field_note`, `field_note_media`, `activity_template`, `team_device`, `team_pairing`, `diary_tab`, `diary_note`, `diary_note_media`, `prompt_request`, `invite_attempt`, and the columns above), the tables above are authoritative.
+Figure 5 was drawn before the implementation (editable Mermaid source kept outside the repository). If it lacks tables or columns added later (`field_note`, `field_note_media`, `activity_template`, `team_device`, `team_pairing`, `diary_tab`, `diary_note`, `diary_note_media`, `prompt_request`, `invite_attempt`, and the columns above), the tables above are authoritative.
 
 ## Design notes
 

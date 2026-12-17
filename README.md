@@ -35,7 +35,7 @@ Distribuída para Mobile Ethnography e Diary Studies").
 
 ## Status
 
-Final delivery, 9 December 2026. The API, the scheduler, the media worker, the researcher
+Final delivery, 17 December 2026. The API, the scheduler, the media worker, the researcher
 dashboard and the participant app run against the development stack and against the cluster,
 which is deployed as three virtual machines, one for each node, on one Proxmox host and reached
 through two Tailscale gateways with HTTPS. All twelve failure scenarios of the fault model have

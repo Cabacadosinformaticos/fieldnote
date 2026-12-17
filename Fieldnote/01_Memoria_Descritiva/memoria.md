@@ -1,6 +1,6 @@
 # Descriptive report: Fieldnote
 
-Version 3, 9 December 2026 (final delivery). The platform is built and runs; this version describes
+Version 3, 17 December 2026 (final delivery). The platform is built and runs; this version describes
 it as built. The phone fault test (FS8) was run on the Android emulator. On 14 December 2026 Tiago and César
 ran the checks on their own phones (airplane mode scenario, push with the app closed, camera and microphone); every
 check passed and no timings were measured.
@@ -37,7 +37,7 @@ Fieldnote is a distributed platform for mobile ethnography and diary studies. Pa
 
 The platform is built and runs. Researchers use a web dashboard to create studies and activities, invite participants with personal codes, poster codes or a volunteer pool, follow entries and adherence in real time, tag entries and export the data. Participants use an Android app, in Portuguese, to join a study by QR code or typed code, accept the consent, receive prompts and record text, photo, video, audio, scale, choice or drawing entries with date, time and, when the study asks for it, location, route and weather, or pick a picture from the gallery. Researchers can also send an activity at once to chosen participants, reuse activities as templates, keep a field notebook outside any study and see a study overview, and a study closes by itself after its end date. A study of kind `team` is a shared field diary: each researcher pairs their own phone with a QR code and writes notes, with photos, video, audio, drawings and recorded conversations, that sync offline and that the whole team reads. The app keeps entries in a local queue while offline and resends them without duplicates. Administrators manage researcher accounts, the audit log and data erasure.
 
-The backend runs as three nodes, one on each of three virtual machines of one Proxmox host, reached through two Tailscale gateways with HTTPS. Each node holds an API replica and one member of each data cluster: PostgreSQL with Patroni, RabbitMQ with quorum queues and Garage object storage with three copies of every file. We tested twelve failure scenarios with scripts, the twelfth being the power-off of a whole virtual machine. Scenarios 1 to 7, 10 and 11 ran on the server on the single-VM cluster, each four times (36 of 36 passed): the database leader is replaced in 27.2 s on average, a gateway failure loses none of 480 entries sent from ten simulated phones, the loss of a storage node loses none of 119 photo entries, and a standby scheduler takes over in 13.5 s. On 9 December 2026 scenarios 1 to 7, 10 and 11 passed four times each on the three-VM topology (36 of 36) and scenario 12 once for each of two virtual machines (the first attempts at 5, 7 and 10 failed only because of test-script bugs, since fixed); powering off the virtual machine that held the database leader gave a new leader in 36.0 s, and the other virtual machine in 42.8 s, in single runs. The restore of the encrypted backup passes on the development stack, and the phone in airplane mode passes on the Android emulator. The whole stack starts with Docker Compose and is monitored with Prometheus and Grafana.
+The backend runs as three nodes, one on each of three virtual machines of one Proxmox host, reached through two Tailscale gateways with HTTPS. Each node holds an API replica and one member of each data cluster: PostgreSQL with Patroni, RabbitMQ with quorum queues and Garage object storage with three copies of every file. We tested twelve failure scenarios with scripts, the twelfth being the power-off of a whole virtual machine. Scenarios 1 to 7, 10 and 11 ran on the server on the single-VM cluster, each four times (36 of 36 passed): the database leader is replaced in 27.2 s on average, a gateway failure loses none of 480 entries sent from ten simulated phones, the loss of a storage node loses none of 119 photo entries, and a standby scheduler takes over in 13.5 s. On 9 December 2026 scenarios 1 to 7, 10 and 11 passed four times each on the three-VM topology (36 of 36) and scenario 12 once for each of two virtual machines (the first attempts at 5, 7 and 10 failed only because of test-script bugs, since fixed); powering off the virtual machine that held the database leader gave a new leader in 36.0 s, and the other virtual machine in 42.8 s, in single runs. The restore of the encrypted backup passes on the development stack and on the off-host recovery machine (CT 320), and the phone in airplane mode passes on the Android emulator and, as of 14 December 2026, on the authors' own phones (without timings). The whole stack starts with Docker Compose and is monitored with Prometheus and Grafana.
 
 The artificial intelligence component is a constraint satisfaction scheduler implemented from scratch, with backtracking, forward checking, MRV, LCV and AC-3, which decides when to prompt each participant. On generated studies of up to 100 participants it breaks no constraint, while fixed-hour prompting overloads slots and breaks minimum gaps. On 300 small studies it matched an exhaustive search every time. AC-3 reports the clashes of minimum gaps and leaves to the search the choice of which prompt to drop, and an upper bound computed from those clashes is used by branch and bound. The score has a receptivity term that favours the part of the day in which the participant has answered most often. The scheduler also weighs load by entry type and shares capacity across studies.
 
@@ -62,7 +62,7 @@ vendor, which keeps the data in the vendor's infrastructure. A research unit tha
 an ethics committee for where participants' photos and voices are stored has a reason to run the
 platform itself, and then the platform, not a vendor, has to guarantee that no entry is lost. The
 research behind the method, the platforms that exist and the design choices is in
-`06_Dados_Investigacao` (nine research files with an index); file
+`06_Dados_Investigacao` (thirteen research files, 00 to 12, with an index); file
 `08-from-research-to-design.md` summarises how it changed the design.
 
 ### Motivation
@@ -221,7 +221,7 @@ The airplane mode scenario was also run on 14 December 2026 on the two authors' 
   optimum of an exhaustive search every time.
 - AC-3 finds the clashes of minimum gaps before the search, while the choice of which prompt
   to leave out stays with the search, which maximises the planned prompts.
-- Load weighted by entry type (video 5, photo 2, audio 2, others 1) and a capacity per slot shared
+- Load weighted by entry type (video 5, photo 2, audio 2, drawing 2, text/scale/choice 1) and a capacity per slot shared
   across running studies. At 100 participants it halves the weighted peak from 82 to 41 without
   losing a prompt.
 - Participant privacy by design: identity apart from entries, pseudonymous participants, the pool

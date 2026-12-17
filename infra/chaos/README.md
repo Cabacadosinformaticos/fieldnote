@@ -55,6 +55,7 @@ do, then starts the VM again and measures how long the node needs to rejoin.
 | 9 | Restore the latest encrypted backup | `fs9-restore-backup.sh` | yes |
 | 10 | Stop gateway 1 while clients are in use | `fs10-stop-gateway.sh` | yes |
 | 11 | Kill the active scheduler replica | `fs11-kill-scheduler.sh` | yes |
+| 12 | Power off a whole VM (nodes target only) | `fs12-stop-vm.sh` | yes |
 
 Scenario 9 (restoring the latest encrypted backup) runs against the **dev**
 Compose project (`fieldnote`), not the cluster: it writes an on-demand backup,
@@ -91,10 +92,10 @@ FIELDNOTE_RESEARCHER_TOKEN="$TOKEN" \
 create entries, so it still fails unless 3 entries were recorded during the
 offline window.
 
-Scenario 10 sends text entries only: the cluster API's S3 endpoint is
-`http://traefik1:8080`, so an entry that carries media cannot be created on any
-API replica while gateway 1 is down. Scenario 5 covers media uploads while a
-storage node is lost.
+Scenario 10 sends both text and photo entries (default `MEDIA_RATIO=0.3`): the
+cluster APIs reach object storage through the `s3-gateway` alias answered by
+both gateways, and signed URLs follow the gateway the request came through.
+Scenario 5 covers media uploads while a storage node is lost.
 
 Scenario 9 needs the dev stack running and the backup public key file
 (`infra/deploy/secrets/backup_public.pem`, gitignored). It builds the
@@ -191,6 +192,7 @@ Specific measurements:
 | `fs9` | the archive name, source/backup/restored entry and media counts (participants with a pending erasure excluded), and whether those participants are absent from the restore |
 | `fs10` | milliseconds until gateway 1 stops answering; load-generator losses/duplicates, number of gateway switches and the first switch time; time until gateway 1 is continuously healthy after the restart |
 | `fs11` | which replica held the lease, milliseconds until the standby holds a live lease, and whether both replicas run again |
+| `fs12` | milliseconds until a surviving gateway answers, Patroni has a leader and a synchronous standby, an API reaches the writable primary, RabbitMQ and Garage keep 2 healthy members and, when the stopped VM held it, the standby scheduler acquires the lease; time until all clusters converge back to 3 of 3 after `qm start` |
 
 Timing targets come from `fault-model.md`: API replica under 5 s (traffic
 continuity), database primary up to 45 s, synchronous replica a few seconds
@@ -218,12 +220,10 @@ assertions.
   apply a restart policy to a container stopped with `docker kill` (it treats it
   as a manual stop), so every script starts the container again after measuring;
   the manual start is the recovery action, not an automatic Docker restart.
-- **Process crash versus `docker kill`.** The fault model says a killed
-  container is restarted by Docker. With the current Compose configuration a
-  manual `docker kill` stays down, as observed on this host. The scripts
-  therefore measure the failover, then start the container explicitly. A crash
-  of the process itself (exit without `docker kill`) is still covered by
-  `restart: unless-stopped`.
+- **Process crash versus `docker kill`.** As noted in the fault model, Docker
+  restarts crashed processes (`restart: unless-stopped`), whereas a manual
+  `docker kill` stays down, so the scripts start the container explicitly after
+  measuring failover.
 - **Load and data are not changed.** No entries are written and no data is
   modified; the only state changes are container and network state, restored
   before the script exits.

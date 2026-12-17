@@ -1,6 +1,6 @@
 # Security
 
-Status: implemented, 9 December 2026, with the gaps listed in [implementation status](#implementation-status).
+Status: implemented, 17 December 2026, with the gaps listed in [implementation status](#implementation-status).
 The measures were written on 29 September 2026 and extended on 2 and 3 October 2026 (volunteer pool, erasure from the app,
 several studies on one phone, study codes, exclusion of pending erasures from the backups, optional participant account,
 device check against joining twice) and on 8 November 2026 (origin of audit rows). The threat model
@@ -591,10 +591,10 @@ study in which the person can take part.
 ## Consent and ethics review
 
 The platform records informed consent. Participants accept it in the app before the first activity, and
-the accepted version and the exact wording are stored (`consent`); a stale version is refused with `409 consent_version_changed`, and the app can show the accepted text and date. The app has its own privacy policy (version 1.0, December 2026) and a read-only screen with the accepted consent of each study. The policy and the consent text also say that the route is recorded every 30 s while the record screen is open and never in the background, that the weather is looked up at Open-Meteo with the position rounded to about 1 km and no identifier, that drawings and gallery pictures can be sent (EXIF removed on the server when the activity does not ask for location) and that field notes belong to the researcher. The consent text will state that for an erasure that reaches the team, daily backups keep the erased
-data for up to 7 days. It will also say what participants should avoid photographing or recording:
+the accepted version and the exact wording are stored (`consent`); a stale version is refused with `409 consent_version_changed`, and the app can show the accepted text and date. The app has its own privacy policy (version 1.0, December 2026) and a read-only screen with the accepted consent of each study. The policy and the consent text also say that the route is recorded every 30 s while the record screen is open and never in the background, that the weather is looked up at Open-Meteo with the position rounded to about 1 km and no identifier, that drawings and gallery pictures can be sent (EXIF removed on the server when the activity does not ask for location) and that field notes belong to the researcher. The consent text states that for an erasure that reaches the team, daily backups keep the erased
+data for up to 7 days. It also says what participants should avoid photographing or recording:
 people who have not agreed to take part, documents and house numbers. The instruction the researcher
-writes in each activity repeats this guidance. The consent text will also say that the platform keeps, for each study, a code derived from an identifier of the phone to stop the same phone joining twice, and that, for a person with an account, the platform can link the participations of that account while researchers cannot. The consent text will also say that the participant can leave the study or erase their data in the app, that the erasure happens 7 days after the request
+writes in each activity repeats this guidance. The consent text also says that the platform keeps, for each study, a code derived from an identifier of the phone to stop the same phone joining twice, and that, for a person with an account, the platform can link the participations of that account while researchers cannot. The consent text also says that the participant can leave the study or erase their data in the app, that the erasure happens 7 days after the request
 unless the participant cancels, and that from the request the data no longer goes into the backups, so no copy remains on the erasure date. For a study code with approval the text also says that the team confirms each entry.
 
 Informed consent in research ethics and consent as a legal basis under the GDPR are different things;
@@ -602,7 +602,7 @@ a university may rely on a task in the public interest instead. The legal basis,
 plan and, when needed, the impact assessment belong to the study. Fieldnote supplies the technical
 measures.
 
-A one-page data protection summary for ethics committees is planned for the final delivery and is not written. It states
+A one-page data protection summary for ethics committees was planned and is not written (left as future work). It states
 where data is stored, who can see it, how long it is kept and how it is erased.
 
 ## How the measures are verified
@@ -620,7 +620,7 @@ remain considered if time allows. The mapping of each planned check to a named t
 
 The host is a single point of failure and of security: whoever controls it holds the volumes and the
 secrets. Encrypted backups limit the damage if the archive leaves the host, and application-level
-encryption of the identity table would limit it further if adopted. The nodes are logical, so one host compromise reaches all three.
+encryption of the identity table would limit it further if adopted. The three nodes are virtual machines on one physical host, so a compromise of that host reaches all three.
 
 An administrator with direct access to the database can read and change data, including the audit
 log; detecting that would need the external hash anchoring described above.

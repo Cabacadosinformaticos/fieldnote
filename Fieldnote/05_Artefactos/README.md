@@ -14,9 +14,9 @@ Source code, design files, assets and database of the final delivery.
 
 | Item | What it is |
 |---|---|
-| [schema.sql](schema.sql) | Database schema in SQL, up to migration `0014_wave3_features`, generated from the Alembic migrations with `alembic upgrade head --sql`. The source of truth is `services/api/migrations/versions` |
+| [schema.sql](schema.sql) | Database schema in SQL, up to migration `0015_team_diary`, generated from the Alembic migrations with `alembic upgrade head --sql`. The source of truth is `services/api/migrations/versions` |
 | [assets/](assets/) | Logo (light and dark SVG) and the app icon |
-| [captures/](captures) | Screenshots of the running app and portal, and the chart of the fault recovery times |
+| [captures/](captures) | Screenshots of the November prototype and the charts of the fault recovery times; the screens of the final app and portal are in [captures/final/](captures/final/README.md) |
 | [mockups/](mockups/README.md) | 68 high-fidelity mockups (app and portal), the approved design |
 | [posters/](posters) | Study poster and A1 project poster |
 | [presentations/](presentations) | Slides of the first delivery and the summaries |

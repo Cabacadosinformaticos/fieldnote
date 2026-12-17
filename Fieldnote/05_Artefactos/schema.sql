@@ -1,4 +1,4 @@
--- Fieldnote database schema, PostgreSQL, up to migration 0014_wave3_features.
+-- Fieldnote database schema, PostgreSQL, up to migration 0015_team_diary.
 -- Generated offline from the Alembic migrations (no database needed):
 --   cd services/api && FIELDNOTE_DATABASE_URL=postgresql+psycopg://user:pass@127.0.0.1:5432/db uv run alembic upgrade head --sql
 -- The dummy URL is only read by env.py and is never contacted in offline mode.
@@ -595,9 +595,9 @@ CREATE TABLE erasure_request (
     CONSTRAINT fk_erasure_request_done_by_user_account FOREIGN KEY(done_by) REFERENCES user_account (id) ON DELETE SET NULL
 );
 
-CREATE INDEX ix_erasure_request_study_id ON erasure_request (study_id);
-
 CREATE INDEX ix_erasure_request_participant_id ON erasure_request (participant_id);
+
+CREATE INDEX ix_erasure_request_study_id ON erasure_request (study_id);
 
 CREATE UNIQUE INDEX uq_erasure_request_pending_participant ON erasure_request (participant_id) WHERE status = 'pending';
 
@@ -778,5 +778,118 @@ CREATE UNIQUE INDEX uq_activity_template_owner_name ON activity_template (owner_
 
 UPDATE alembic_version SET version_num='0014_wave3_features' WHERE alembic_version.version_num = '0013_participant_left_at';
 
-COMMIT;
+-- Running upgrade 0014_wave3_features -> 0015_team_diary
 
+CREATE TYPE study_kind AS ENUM ('participants', 'team');
+
+ALTER TABLE study ADD COLUMN kind study_kind DEFAULT 'participants' NOT NULL;
+
+CREATE TABLE team_device (
+    id UUID NOT NULL, 
+    study_id UUID NOT NULL, 
+    user_id UUID NOT NULL, 
+    label TEXT NOT NULL, 
+    token_hash TEXT NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    last_seen_at TIMESTAMP WITH TIME ZONE, 
+    revoked_at TIMESTAMP WITH TIME ZONE, 
+    CONSTRAINT pk_team_device PRIMARY KEY (id), 
+    CONSTRAINT ck_team_device_label_length CHECK (char_length(label) BETWEEN 1 AND 80), 
+    CONSTRAINT fk_team_device_study_id_study FOREIGN KEY(study_id) REFERENCES study (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_team_device_user_id_user_account FOREIGN KEY(user_id) REFERENCES user_account (id) ON DELETE CASCADE, 
+    CONSTRAINT uq_team_device_token_hash UNIQUE (token_hash)
+);
+
+CREATE INDEX ix_team_device_study_id ON team_device (study_id);
+
+CREATE INDEX ix_team_device_user_id ON team_device (user_id);
+
+CREATE TABLE team_pairing (
+    id UUID NOT NULL, 
+    study_id UUID NOT NULL, 
+    user_id UUID NOT NULL, 
+    code_hash TEXT NOT NULL, 
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    used_at TIMESTAMP WITH TIME ZONE, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    CONSTRAINT pk_team_pairing PRIMARY KEY (id), 
+    CONSTRAINT fk_team_pairing_study_id_study FOREIGN KEY(study_id) REFERENCES study (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_team_pairing_user_id_user_account FOREIGN KEY(user_id) REFERENCES user_account (id) ON DELETE CASCADE, 
+    CONSTRAINT uq_team_pairing_code_hash UNIQUE (code_hash)
+);
+
+CREATE INDEX ix_team_pairing_study_id ON team_pairing (study_id);
+
+CREATE INDEX ix_team_pairing_user_id ON team_pairing (user_id);
+
+CREATE TABLE diary_tab (
+    id UUID NOT NULL, 
+    study_id UUID NOT NULL, 
+    owner_user_id UUID, 
+    name TEXT NOT NULL, 
+    position INTEGER DEFAULT 0 NOT NULL, 
+    version INTEGER DEFAULT 1 NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    deleted_at TIMESTAMP WITH TIME ZONE, 
+    CONSTRAINT pk_diary_tab PRIMARY KEY (id), 
+    CONSTRAINT ck_diary_tab_name_length CHECK (char_length(name) BETWEEN 1 AND 60), 
+    CONSTRAINT fk_diary_tab_owner_user_id_user_account FOREIGN KEY(owner_user_id) REFERENCES user_account (id) ON DELETE SET NULL, 
+    CONSTRAINT fk_diary_tab_study_id_study FOREIGN KEY(study_id) REFERENCES study (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_diary_tab_study_id ON diary_tab (study_id);
+
+CREATE INDEX ix_diary_tab_owner_user_id ON diary_tab (owner_user_id);
+
+CREATE INDEX ix_diary_tab_study_id_updated_at ON diary_tab (study_id, updated_at);
+
+CREATE TABLE diary_note (
+    id UUID NOT NULL, 
+    study_id UUID NOT NULL, 
+    tab_id UUID NOT NULL, 
+    author_user_id UUID, 
+    kind TEXT NOT NULL, 
+    title TEXT DEFAULT '' NOT NULL, 
+    body TEXT DEFAULT '' NOT NULL, 
+    taken_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+    latitude DOUBLE PRECISION, 
+    longitude DOUBLE PRECISION, 
+    accuracy_m DOUBLE PRECISION, 
+    weather JSONB, 
+    marks JSONB DEFAULT '[]'::jsonb NOT NULL, 
+    version INTEGER DEFAULT 1 NOT NULL, 
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+    updated_by_user_id UUID, 
+    deleted_at TIMESTAMP WITH TIME ZONE, 
+    CONSTRAINT pk_diary_note PRIMARY KEY (id), 
+    CONSTRAINT ck_diary_note_kind_valid CHECK (kind IN ('note', 'conversation')), 
+    CONSTRAINT ck_diary_note_title_length CHECK (char_length(title) <= 200), 
+    CONSTRAINT ck_diary_note_body_length CHECK (char_length(body) <= 50000), 
+    CONSTRAINT ck_diary_note_coordinates_valid CHECK ((latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)), 
+    CONSTRAINT ck_diary_note_weather_valid CHECK (weather IS NULL OR jsonb_typeof(weather) = 'object'), 
+    CONSTRAINT ck_diary_note_marks_valid CHECK (jsonb_typeof(marks) = 'array'), 
+    CONSTRAINT fk_diary_note_author_user_id_user_account FOREIGN KEY(author_user_id) REFERENCES user_account (id) ON DELETE SET NULL, 
+    CONSTRAINT fk_diary_note_study_id_study FOREIGN KEY(study_id) REFERENCES study (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_diary_note_tab_id_diary_tab FOREIGN KEY(tab_id) REFERENCES diary_tab (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_diary_note_updated_by_user_id_user_account FOREIGN KEY(updated_by_user_id) REFERENCES user_account (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_diary_note_study_id_updated_at ON diary_note (study_id, updated_at);
+
+CREATE INDEX ix_diary_note_tab_id ON diary_note (tab_id);
+
+CREATE TABLE diary_note_media (
+    note_id UUID NOT NULL, 
+    media_object_id UUID NOT NULL, 
+    position INTEGER NOT NULL, 
+    CONSTRAINT pk_diary_note_media PRIMARY KEY (note_id, media_object_id), 
+    CONSTRAINT fk_diary_note_media_media_object_id_media_object FOREIGN KEY(media_object_id) REFERENCES media_object (id) ON DELETE CASCADE, 
+    CONSTRAINT fk_diary_note_media_note_id_diary_note FOREIGN KEY(note_id) REFERENCES diary_note (id) ON DELETE CASCADE, 
+    CONSTRAINT uq_diary_note_media_media_object_id UNIQUE (media_object_id)
+);
+
+UPDATE alembic_version SET version_num='0015_team_diary' WHERE alembic_version.version_num = '0014_wave3_features';
+
+COMMIT;

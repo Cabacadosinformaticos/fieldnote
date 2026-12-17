@@ -1,11 +1,11 @@
 # Automated test suites
 
-Counts of the automated tests of the repository. Last checked on 9 December 2026.
+Counts of the automated tests of the repository. Last checked on 17 December 2026.
 
 | Suite | Folder | Tests | Source of the count |
 |---|---|---|---|
-| API | `services/api/tests` | 581 passed | Last full run, 9 December 2026 (wave 3 verification, log in `_private/entregas/final/auditoria/briefs/ondas/logs`). Needs PostgreSQL, so it was not re-run for this archive |
-| Scheduler | `services/scheduler/tests` | 601 passed | Same run. `pytest --collect-only` lists 601 tests today. Needs PostgreSQL |
+| API | `services/api/tests` | 615 passed | Full run on 17 December 2026, 111 s. Needs PostgreSQL |
+| Scheduler | `services/scheduler/tests` | 602 passed | Full run on 17 December 2026, 26 s. Needs PostgreSQL |
 | Media worker | `services/media-worker/tests` | 59 passed | Run on 9 December 2026 for this archive, 8.2 s |
 | Backup | `services/backup/tests` | 62 passed | Run on 9 December 2026 for this archive, 2.2 s |
 | Load generator | `tools/loadgen/tests` | 11 passed | Run on 9 December 2026 for this archive, 0.04 s |

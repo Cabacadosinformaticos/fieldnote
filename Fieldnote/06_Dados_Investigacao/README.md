@@ -54,10 +54,10 @@ kind of prompt or system, and whether that transfers to Fieldnote. Where sources
 sides are presented and the project's position is stated with its reason.
 
 **From finding to decision.** Each topic file ends with a table of findings, the decision taken and
-its status. Adopted means the decision is part of the current design documents, which are still
-proposals; planned means it is in the design but must be tested before it is relied on; future
-work means it is not in the current design.
-None of the adopted items is implemented yet. File 08 collects them.
+its status. At the time the research notes were written (September and October 2026), "adopted"
+meant included in the design proposals; "planned" meant in the design and to be tested before being
+relied on; "future work" meant outside the design. The final implementation status of each
+requirement is tracked in `04_Documentacao_Tecnica/requirements/requirements.md`. File 08 collects them.
 
 **Accessed.** Sources of files 00 to 08 were accessed in September 2026, and those of files 10 to
 12 in October 2026.
@@ -75,7 +75,7 @@ None of the adopted items is implemented yet. File 08 collects them.
   proponents. Fieldnote is presented as a tool that supports it, not as a method.
 - Offline capture, real-time dashboards and alias-based participants already exist in other
   platforms. What we did not find elsewhere is the combination of media diaries, code public on GitHub for viewing
-  and self-hosting without a specific cloud, fault tolerance with a written fault model and planned
+  and self-hosting without a specific cloud, fault tolerance with a written fault model and scripted
   failure tests, and a constraint-based scheduler.
 - Prompt timing affects response and accuracy. Fieldnote plans ahead from declared availability
   instead of sensing context, for privacy and load control, and declares what that costs. Push

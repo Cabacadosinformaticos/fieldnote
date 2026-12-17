@@ -1,6 +1,6 @@
 # Architecture
 
-Status: implemented, 9 December 2026. The system described here runs on the team's Proxmox host as three virtual machines, one per node. The
+Status: implemented, 17 December 2026. The system described here runs on the team's Proxmox host as three virtual machines, one per node. The
 architecture and the technology stack were approved by the Distributed Systems lecturer on
 5 October 2026 and by the Projeto de Desenvolvimento de Software lecturer in a review of the
 whole repository. What is not done is listed in [what is not done](#what-is-not-done).
@@ -57,7 +57,7 @@ protection for that case is the off-host copy of the backups (see
 
 *Figure 8. Components as built and the node each one runs on. Services connect to all three
 members of a cluster (database host list, `rabbitmq` alias, Garage peers); the edges inside a node
-show the local member.* Source: [components.mmd](diagrams/components.mmd).
+show the local member.* Editable Mermaid source is kept outside the repository.
 
 | Node | Containers |
 |---|---|
@@ -220,7 +220,7 @@ per owner, with save-as-template and create-from-template.
 
 ### Team field diary
 
-A study of kind `team` (`study.kind`) is a shared notebook for the researchers of a project, with no participants, activities or plan. It runs on the same API replicas, database, broker, media worker and object storage as the rest of the platform, with no new service. It is implemented and was tested on the emulator and on the authors' phones; it has not been published in the repository archive yet.
+A study of kind `team` (`study.kind`) is a shared notebook for the researchers of a project, with no participants, activities or plan. It runs on the same API replicas, database, broker, media worker and object storage as the rest of the platform, with no new service. It is implemented in the repository, installed on the cluster since 15 December 2026 (checked through the API there), and tested on the Android emulator (not yet on a physical phone).
 
 Components:
 
@@ -362,7 +362,7 @@ because the app asks the API for pending prompts every time it opens. Push with 
 ## What is not done
 
 - Scenario 8 of the fault model (phone in airplane mode) passed on the Android emulator and, on 14 December 2026, on the two authors' phones (no timings measured).
-- Rate limiting at the gateways is not configured; only the API throttles logins and account sign-in codes.
+- Rate limiting at the gateways is not configured; the API throttles logins, account sign-in codes, failed invite lookups and team pairing attempts (20 per IP address in 10 minutes).
 - Prometheus has no alert rules.
 - The containers keep the default Docker capabilities and writable filesystems (no `cap_drop`, no read-only containers).
 - The overlay network between the VMs is not encrypted.

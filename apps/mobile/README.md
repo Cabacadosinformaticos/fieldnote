@@ -1,6 +1,6 @@
 # Fieldnote mobile app
 
-Expo app for study participants. It talks to the API through the two gateways and keeps entries in an offline queue until they reach the server.
+Expo app for study participants and for researchers using the team field diary. It talks to the API through the two gateways and keeps entries in an offline queue until they reach the server.
 
 ## Run on the Android emulator
 
