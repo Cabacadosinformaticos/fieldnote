@@ -11,6 +11,7 @@ import { EntryStatusPill } from '@/components/daily/EntryStatusPill';
 import { captureTypeIcons } from '@/components/daily/captureType';
 import {
   entryAnswer,
+  entryOrigin,
   failureReason,
   formatRecorded,
   scaleAnswerOf,
@@ -24,22 +25,39 @@ type EntryRowProps = {
   entry: OutboxEntry;
 };
 
+// Checks that a copied media file is still present on this phone.
+function localFileExists(uri: string | null): boolean {
+  if (!uri) {
+    return false;
+  }
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
 /** Renders entry icon (or face glyph for face scales), answer preview, timestamp, status pill, and failure banner. */
 export function EntryRow({ entry }: EntryRowProps) {
   const isPhoto = entry.entryType === 'photo';
+  const isDrawing = entry.entryType === 'drawing';
   const failed = entry.state === 'failed';
   const rawPhotoUri = isPhoto ? entry.media[0]?.localPath ?? null : null;
-  let hasLocalPhoto = false;
-  if (rawPhotoUri) {
-    try {
-      hasLocalPhoto = new File(rawPhotoUri).exists;
-    } catch {
-      hasLocalPhoto = false;
-    }
-  }
+  const drawingUri = isDrawing
+    ? entry.media.find((item) => item.mimeType === 'image/png')?.localPath ?? null
+    : null;
+  const drawingBackgroundUri = isDrawing
+    ? entry.media.find((item) => item.mimeType !== 'image/png')?.localPath ?? null
+    : null;
+  const thumbnailUri = isPhoto ? rawPhotoUri : drawingUri;
+  const backgroundUri = localFileExists(drawingBackgroundUri)
+    ? drawingBackgroundUri
+    : null;
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const showThumbnail = Boolean(
-    rawPhotoUri && hasLocalPhoto && failedUri !== rawPhotoUri,
+    thumbnailUri &&
+      localFileExists(thumbnailUri) &&
+      failedUri !== thumbnailUri,
   );
 
   // Face-scale entries show the actual chosen expression in the leading tile instead of a generic icon.
@@ -57,14 +75,41 @@ export function EntryRow({ entry }: EntryRowProps) {
         }
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <View style={[styles.tile, isPhoto ? styles.tilePhoto : styles.tileLight]}>
-          {showThumbnail && rawPhotoUri ? (
-            <Image
-              contentFit="cover"
-              onError={() => setFailedUri(rawPhotoUri)}
-              source={{ uri: rawPhotoUri }}
-              style={styles.thumbnail}
-            />
+        <View
+          style={[
+            styles.tile,
+            isPhoto
+              ? styles.tilePhoto
+              : isDrawing && showThumbnail
+                ? styles.tileDrawing
+                : styles.tileLight,
+          ]}
+        >
+          {showThumbnail && thumbnailUri ? (
+            isDrawing ? (
+              <View style={styles.drawingThumb}>
+                {backgroundUri ? (
+                  <Image
+                    contentFit="contain"
+                    source={{ uri: backgroundUri }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
+                <Image
+                  contentFit="contain"
+                  onError={() => setFailedUri(thumbnailUri)}
+                  source={{ uri: thumbnailUri }}
+                  style={StyleSheet.absoluteFill}
+                />
+              </View>
+            ) : (
+              <Image
+                contentFit="cover"
+                onError={() => setFailedUri(thumbnailUri)}
+                source={{ uri: thumbnailUri }}
+                style={styles.thumbnail}
+              />
+            )
           ) : scale?.faceLevel !== null && scale?.faceLevel !== undefined ? (
             <ScaleFace
               color={colors.primaryDark}
@@ -88,11 +133,9 @@ export function EntryRow({ entry }: EntryRowProps) {
               {answer}
             </Text>
           ) : null}
-          {scale ? (
-            <Text numberOfLines={1} style={styles.when}>
-              {scale.origin}
-            </Text>
-          ) : null}
+          <Text numberOfLines={1} style={styles.when}>
+            {entryOrigin(entry)}
+          </Text>
           <View style={styles.metaRow}>
             <Text numberOfLines={1} style={styles.when}>
               {formatRecorded(entry.recordedAt)}
@@ -147,8 +190,15 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  drawingThumb: {
+    width: '100%',
+    height: '100%',
+  },
   tilePhoto: {
     backgroundColor: '#2E6B4F',
+  },
+  tileDrawing: {
+    backgroundColor: colors.white,
   },
   tileLight: {
     backgroundColor: colors.primarySoft,

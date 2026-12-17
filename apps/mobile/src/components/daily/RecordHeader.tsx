@@ -94,7 +94,10 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
+    // Opaque bar so scrolled content never shows through under the two-line title.
+    paddingBottom: spacing.lg,
+    backgroundColor: colors.background,
+    zIndex: 1,
   },
   text: {
     flex: 1,

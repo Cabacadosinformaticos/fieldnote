@@ -163,7 +163,7 @@ const more = {
   'erase.nowB2':
     'A equipa deixa de ver os seus dados, que ficam fora das exportações.',
   'erase.nowB3':
-    'A partir de hoje, os seus dados já não entram nas cópias de segurança.',
+    'A partir de hoje, os seus dados já não entram nas cópias de segurança novas. As cópias de segurança antigas ainda guardam uma cópia até expirarem (no máximo 7 dias).',
   'erase.nowB4':
     'Se houver registos ainda por enviar, são apagados do telemóvel de imediato.',
   'erase.nowB5':
@@ -173,9 +173,9 @@ const more = {
   'erase.busy': 'A pedir o apagamento…',
   'erase.error': 'Não foi possível pedir o apagamento. Tente outra vez.',
   'erase.whenB1':
-    'Apagamento definitivo e automático da sua identidade, dos seus registos e de todas as cópias dos ficheiros. As cópias de segurança anteriores ao pedido já expiraram: não fica nenhuma cópia.',
+    'Apagamento definitivo e automático da sua identidade, dos seus registos e de todas as cópias dos ficheiros. Nessa data, as cópias de segurança anteriores ao pedido já expiraram, por isso não fica nenhuma cópia.',
   'erase.whenB2':
-    'Até lá, pode cancelar em Estudos, Detalhes, com «Cancelar o apagamento». Tudo volta ao que era, incluindo as cópias de segurança.',
+    'Até lá, pode cancelar em Estudos, Detalhes, com «Cancelar o apagamento». Ao cancelar, a participação e os dados voltam ao que eram e entram de novo nas cópias de segurança a partir da cópia seguinte.',
   'erase.confirmLabel': 'Para confirmar, escreva APAGAR',
   'erase.confirmPlaceholder': 'APAGAR',
   'erase.cta': 'Apagar os meus dados',

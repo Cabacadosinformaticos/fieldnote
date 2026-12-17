@@ -126,12 +126,16 @@ export function formatReceived(iso: string): string {
   });
 }
 
-/** Extracts the short inline preview answer for choice, text, and drawing entries. */
+/** Extracts the short inline preview answer for choice, text, photo, and drawing entries. */
 export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): string | null {
   if (entry.entryType === 'choice') {
     return entry.payload.choice;
   }
-  if (entry.entryType === 'text' || entry.entryType === 'drawing') {
+  if (
+    entry.entryType === 'text' ||
+    entry.entryType === 'photo' ||
+    entry.entryType === 'drawing'
+  ) {
     const body = entry.payload.body;
     if (!body) {
       return null;
@@ -143,6 +147,15 @@ export function entryAnswer(entry: Pick<OutboxEntry, 'entryType' | 'payload'>): 
     return firstLine ?? null;
   }
   return null;
+}
+
+/** Label shared by every entry row: prompted entries show the request time, free entries say so. */
+export function entryOrigin(
+  entry: Pick<OutboxEntry, 'promptId' | 'recordedAt'>,
+): string {
+  return entry.promptId
+    ? td('entry.requestedAt', { time: clockOf(entry.recordedAt) })
+    : td('entry.freeRecord');
 }
 
 /** Filters outbox entries to the active study unless includeAll is requested. */
@@ -201,9 +214,7 @@ export function scaleAnswerOf(entry: OutboxEntry): {
       scale?.scale_type === 'faces' && position >= 0
         ? faceLevel(position, scale.points ?? 5)
         : null,
-    origin: entry.promptId
-      ? td('entry.requestedAt', { time: clockOf(entry.recordedAt) })
-      : td('entry.freeRecord'),
+    origin: entryOrigin(entry),
   };
 }
 

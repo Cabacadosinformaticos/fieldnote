@@ -136,7 +136,14 @@ test('hasUnlinkedLocalCredentials hides linking CTA once every local credential 
       { localStudyIdsWithToken: ['s1'], hasLocalPoolCredential: true },
       { linkedStudyIds: ['s1'], poolLinked: false },
     ),
-    true,
+    false,
+  );
+  assert.equal(
+    hasUnlinkedLocalCredentials(
+      { localStudyIdsWithToken: [], hasLocalPoolCredential: true },
+      { linkedStudyIds: [], poolLinked: false },
+    ),
+    false,
   );
 });
 

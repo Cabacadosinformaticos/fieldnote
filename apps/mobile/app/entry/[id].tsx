@@ -62,6 +62,14 @@ function localFileExists(uri: string | null | undefined): boolean {
 
 function MediaBlock({ entry }: { entry: OutboxEntry }) {
   const sent = entry.state === 'sent';
+  // Keep the stored photo/drawing ratio instead of forcing every preview into a fixed box.
+  const [aspectRatio, setAspectRatio] = useState(4 / 3);
+
+  const adoptImageSize = (width: number, height: number) => {
+    if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+      setAspectRatio(width / height);
+    }
+  };
 
   if (entry.entryType === 'drawing') {
     // Drawings can carry an optional background photo plus the transparent PNG strokes layer.
@@ -72,20 +80,26 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
         background?.localPath && localFileExists(background.localPath),
       );
       return (
-        <View style={styles.drawing}>
+        <View style={[styles.drawing, { aspectRatio }]}>
           {hasBackground && background?.localPath ? (
             <Image
               accessibilityLabel={td('entry.drawingPhotoLabel')}
-              contentFit="fill"
+              contentFit="cover"
+              onLoad={(event) =>
+                adoptImageSize(event.source.width, event.source.height)
+              }
               source={{ uri: background.localPath }}
-              style={styles.photo}
+              style={StyleSheet.absoluteFill}
             />
           ) : null}
           <Image
             accessibilityLabel={td('entry.drawingLabel')}
             contentFit="fill"
+            onLoad={(event) =>
+              adoptImageSize(event.source.width, event.source.height)
+            }
             source={{ uri: drawing.localPath }}
-            style={[styles.photo, styles.drawingOverlay]}
+            style={StyleSheet.absoluteFill}
           />
         </View>
       );
@@ -107,8 +121,11 @@ function MediaBlock({ entry }: { entry: OutboxEntry }) {
         <Image
           accessibilityLabel={td('entry.photoLabel')}
           contentFit="cover"
+          onLoad={(event) =>
+            adoptImageSize(event.source.width, event.source.height)
+          }
           source={{ uri: local }}
-          style={styles.photo}
+          style={[styles.photo, { aspectRatio }]}
         />
       );
     }
@@ -446,21 +463,14 @@ const styles = StyleSheet.create({
   },
   photo: {
     width: '100%',
-    height: 300,
     borderRadius: radii.card,
     backgroundColor: colors.scanBackground,
   },
   drawing: {
-    position: 'relative',
+    width: '100%',
     overflow: 'hidden',
     borderRadius: radii.card,
     backgroundColor: colors.white,
-  },
-  drawingOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    backgroundColor: 'transparent',
   },
   mediaPlaceholder: {
     minHeight: 140,

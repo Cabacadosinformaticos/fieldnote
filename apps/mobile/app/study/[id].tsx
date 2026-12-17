@@ -4,7 +4,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -217,6 +217,9 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
   const [sheet, setSheet] = useState<SheetKind>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Each focus refresh gets a generation so a stale request from before navigation cannot
+  // overwrite a newer answer or raise the offline banner after a successful load.
+  const requestGeneration = useRef(0);
 
   /**
    * Hydrates immediately from local cache, then refreshes from /participation/me when online.
@@ -228,11 +231,20 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
       return;
     }
 
-    const [cached, cachedDue, deviceToken] = await Promise.all([
-      getParticipation(id).catch(() => null),
-      getErasureDue(id).catch(() => null),
-      getDeviceToken(id).catch(() => null),
-    ]);
+    const generation = requestGeneration.current + 1;
+    requestGeneration.current = generation;
+    const current = () => requestGeneration.current === generation;
+
+    // Read SQLite and SecureStore in order so concurrent reads never race on mount.
+    const cached = await getParticipation(id).catch(() => null);
+    if (!current()) {
+      return;
+    }
+    const cachedDue = await getErasureDue(id).catch(() => null);
+    const deviceToken = await getDeviceToken(id).catch(() => null);
+    if (!current()) {
+      return;
+    }
 
     if (cached) {
       setDetail(detailFromCache(cached, cachedDue));
@@ -252,11 +264,18 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
     }
 
     try {
-      const { data } = await deviceClient(deviceToken).GET(
-        '/api/v1/participation/me',
-      );
+      const { data, error: apiError, response } = await deviceClient(
+        deviceToken,
+      ).GET('/api/v1/participation/me');
+      if (!current()) {
+        return;
+      }
       if (!data) {
-        if (cached) {
+        // An HTTP answer means the server is reachable: only transport failures are offline.
+        if (response?.status) {
+          setOffline(false);
+          setError(apiErrorMessage(apiError));
+        } else if (cached) {
           setOffline(true);
         } else {
           setError(tm('study.loadError'));
@@ -272,13 +291,18 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
         () => undefined,
       );
     } catch {
+      if (!current()) {
+        return;
+      }
       if (cached) {
         setOffline(true);
       } else {
         setError(networkErrorMessage());
       }
     } finally {
-      setLoading(false);
+      if (current()) {
+        setLoading(false);
+      }
     }
   }, [id]);
 
@@ -286,6 +310,10 @@ function StudyDetailsScreen({ id }: { id: string | undefined }) {
   useFocusEffect(
     useCallback(() => {
       void load();
+      return () => {
+        // Ignore the in-flight response once the screen blurs or unmounts.
+        requestGeneration.current += 1;
+      };
     }, [load]),
   );
 

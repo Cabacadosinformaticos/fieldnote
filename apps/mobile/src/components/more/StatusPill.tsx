@@ -32,7 +32,6 @@ export function StatusPill({ tone, label }: StatusPillProps) {
 
 const styles = StyleSheet.create({
   pill: {
-    alignSelf: 'flex-start',
     borderRadius: radii.pill,
     paddingVertical: 4,
     paddingHorizontal: 10,

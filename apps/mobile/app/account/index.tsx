@@ -420,6 +420,11 @@ export default function AccountScreen() {
                 {account.methods.email_masked ?? ta('account.emailNone')}
               </Text>
             </View>
+            {account.methods.recovery_code ? (
+              <Text style={styles.methodNote}>
+                {ta('account.recoveryCodeNote')}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.card}>
@@ -801,6 +806,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 14,
     lineHeight: 20,
+    color: colors.textMuted,
+  },
+  methodNote: {
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    lineHeight: 18,
     color: colors.textMuted,
   },
   studyRow: {

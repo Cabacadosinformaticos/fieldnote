@@ -298,7 +298,13 @@ export default function PoolProfileScreen() {
       <View style={styles.footer}>
         <Button
           disabled={busy}
-          label={busy ? ta('account.busy') : ta('poolProfile.save')}
+          label={
+            busy
+              ? ta('account.busy')
+              : credential
+                ? ta('poolProfile.saveChanges')
+                : ta('poolProfile.save')
+          }
           onPress={() => {
             void save();
           }}

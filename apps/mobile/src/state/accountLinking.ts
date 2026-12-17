@@ -11,16 +11,17 @@ export type AccountLinkingSummary = {
 };
 
 /**
- * True when this device holds at least one participation token or volunteer pool credential
- * that is not yet attached to `account`.
+ * True when this device holds at least one study participation token not yet attached to
+ * `account`. The pool credential is deliberately not counted: the "Ligar os estudos deste
+ * telemóvel" action only exists to attach studies, and an unlinked pool profile must not show
+ * it once every study is already linked.
  */
 export function hasUnlinkedLocalCredentials(
   local: LocalLinkingState,
   account: AccountLinkingSummary,
 ): boolean {
   const linkedStudyIds = new Set(account.linkedStudyIds);
-  if (local.localStudyIdsWithToken.some((studyId) => !linkedStudyIds.has(studyId))) {
-    return true;
-  }
-  return local.hasLocalPoolCredential && !account.poolLinked;
+  return local.localStudyIdsWithToken.some(
+    (studyId) => !linkedStudyIds.has(studyId),
+  );
 }

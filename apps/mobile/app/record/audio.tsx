@@ -17,10 +17,12 @@ import {
   AppState,
   Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -69,6 +71,8 @@ export default function AudioRecordScreen() {
     activityId: string;
     promptId?: string;
   }>();
+  const insets = useSafeAreaInsets();
+  const footerBottom = Math.max(spacing.lg, insets.bottom + spacing.md);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const recorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
@@ -289,26 +293,32 @@ export default function AudioRecordScreen() {
 
   return (
     <Screen
-      contentStyle={[styles.content, { paddingBottom: spacing.xxl }]}
-      edges={['top', 'bottom']}
+      contentStyle={styles.staticContent}
+      edges={['top']}
+      scroll={false}
     >
       <StatusBar style="dark" />
 
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
-      <View style={styles.body}>
-        {leaveGuard.dialog}
-        <InstructionCard
-          instruction={activity.instructions || td('record.noInstructions')}
-          warnings={activity.warnings}
-        />
-        <RouteTrackingNotice activity={activity} />
-        <CaptureTypeTabs
-          active="audio"
-          activityId={activity.id}
-          promptId={activity.promptId}
-          types={activity.captureTypes}
-        />
+      <ScrollView
+        contentContainerStyle={styles.scrollBody}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.body}>
+          {leaveGuard.dialog}
+          <InstructionCard
+            instruction={activity.instructions || td('record.noInstructions')}
+            warnings={activity.warnings}
+          />
+          <RouteTrackingNotice activity={activity} />
+          <CaptureTypeTabs
+            active="audio"
+            activityId={activity.id}
+            promptId={activity.promptId}
+            types={activity.captureTypes}
+          />
 
         {!permissionChecked ? (
           <View style={styles.loadingCard}>
@@ -418,12 +428,11 @@ export default function AudioRecordScreen() {
             </View>
         )}
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-      </View>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+        </View>
+      </ScrollView>
 
-      <View style={styles.spacer} />
-
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: footerBottom }]}>
         {phase === 'recording' || phase === 'stopping' ? (
           <Button
             disabled={phase === 'stopping'}
@@ -473,8 +482,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },
+  staticContent: {
+    flex: 1,
+  },
+  scrollBody: {
+    paddingBottom: spacing.xl,
+  },
   body: {
     paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xs,
     gap: spacing.md,
   },
   loading: {
@@ -642,9 +658,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: '#9B1C1C',
-  },
-  spacer: {
-    flexGrow: 1,
   },
   footer: {
     paddingHorizontal: spacing.xl,

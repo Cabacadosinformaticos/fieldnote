@@ -8,6 +8,7 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -72,7 +73,7 @@ export default function ScaleRecordScreen() {
     promptId?: string;
   }>();
   const insets = useSafeAreaInsets();
-  const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
+  const footerBottom = Math.max(spacing.lg, insets.bottom + spacing.md);
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [selected, setSelected] = useState<number | null>(null);
   const [sliderValue, setSliderValue] = useState(50); // visual midpoint only, not an answer yet
@@ -165,52 +166,120 @@ export default function ScaleRecordScreen() {
 
   return (
     <Screen
-      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      contentStyle={styles.staticContent}
       edges={['top']}
+      scroll={false}
     >
       <StatusBar style="dark" />
 
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
-      <View style={styles.body}>
-        {leaveGuard.dialog}
-        <InstructionCard
-          instruction={activity.instructions || td('record.noInstructions')}
-          warnings={activity.warnings}
-        />
-        <RouteTrackingNotice activity={activity} />
-        <CaptureTypeTabs
-          active="scale"
-          activityId={activity.id}
-          promptId={activity.promptId}
-          types={activity.captureTypes}
-        />
-
-        {scale.type === 'slider' ? (
-          <ScaleSlider
-            endLabel={scale.endLabel}
-            onChange={(next) => {
-              setSliderValue(next);
-              setSliderTouched(true); // first drag unlocks the Save button
-            }}
-            startLabel={scale.startLabel}
-            value={sliderValue}
+      <ScrollView
+        contentContainerStyle={styles.scrollBody}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.body}>
+          {leaveGuard.dialog}
+          <InstructionCard
+            instruction={activity.instructions || td('record.noInstructions')}
+            warnings={activity.warnings}
           />
-        ) : (
-          <View
-            accessibilityLabel={td('scale.group', { count })}
-            accessibilityRole="radiogroup"
-            style={styles.options}
-          >
-            {options.map((option, index) => {
-              const isSelected = value === option.value;
-              const label =
-                scale.type === 'faces'
-                  ? displayFaceLabels[index] || ''
-                  : option.label;
+          <RouteTrackingNotice activity={activity} />
+          <CaptureTypeTabs
+            active="scale"
+            activityId={activity.id}
+            promptId={activity.promptId}
+            types={activity.captureTypes}
+          />
 
-              // Faces keep their vertical rows; numeric scales become a row of buttons with anchor labels below.
-              if (scale.type === 'faces') {
+          {scale.type === 'slider' ? (
+            <ScaleSlider
+              endLabel={scale.endLabel}
+              onChange={(next) => {
+                setSliderValue(next);
+                setSliderTouched(true); // first drag unlocks the Save button
+              }}
+              startLabel={scale.startLabel}
+              value={sliderValue}
+            />
+          ) : (
+            <View
+              accessibilityLabel={td('scale.group', { count })}
+              accessibilityRole="radiogroup"
+              style={[
+                styles.options,
+                scale.type !== 'faces' && styles.optionsRow,
+                scale.type !== 'faces' &&
+                  compactNumbers &&
+                  styles.optionsRowCompact,
+              ]}
+            >
+              {options.map((option, index) => {
+                const isSelected = value === option.value;
+                const label =
+                  scale.type === 'faces'
+                    ? displayFaceLabels[index] || ''
+                    : option.label;
+
+                // Faces keep their vertical rows; numeric scales become a row of buttons with anchor labels below.
+                if (scale.type === 'faces') {
+                  return (
+                    <Pressable
+                      accessibilityLabel={
+                        label
+                          ? td('scale.optionLabel', {
+                              value: option.value,
+                              label,
+                            })
+                          : String(option.value)
+                      }
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: isSelected }}
+                      key={option.value}
+                      onPress={() => setSelected(option.value)}
+                      style={({ pressed }) => [
+                        styles.faceOption,
+                        isSelected && styles.optionSelected,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.faceNumber,
+                          isSelected && styles.selectedText,
+                        ]}
+                      >
+                        {option.value}
+                      </Text>
+                      <ScaleFace
+                        color={isSelected ? colors.white : colors.text}
+                        level={faceLevel(index, count)}
+                        selected={isSelected}
+                      />
+                      <Text
+                        style={[styles.faceText, isSelected && styles.selectedText]}
+                      >
+                        {label}
+                      </Text>
+                      <View
+                        style={[
+                          styles.faceCheck,
+                          isSelected ? styles.faceCheckSelected : styles.faceCheckIdle,
+                        ]}
+                      >
+                        {isSelected ? (
+                          <Ionicons
+                            name="checkmark"
+                            size={18}
+                            color={colors.primaryDark}
+                          />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  );
+                }
+
                 return (
                   <Pressable
                     accessibilityLabel={
@@ -226,108 +295,80 @@ export default function ScaleRecordScreen() {
                     key={option.value}
                     onPress={() => setSelected(option.value)}
                     style={({ pressed }) => [
-                      styles.faceOption,
+                      styles.numberOption,
                       isSelected && styles.optionSelected,
                       pressed && styles.pressed,
                     ]}
                   >
                     <Text
                       style={[
-                        styles.faceNumber,
+                        styles.number,
+                        compactNumbers && styles.numberCompact,
                         isSelected && styles.selectedText,
                       ]}
                     >
                       {option.value}
                     </Text>
-                    <ScaleFace
-                      color={isSelected ? colors.white : colors.text}
-                      level={faceLevel(index, count)}
-                      selected={isSelected}
-                    />
-                    <Text
-                      style={[styles.faceText, isSelected && styles.selectedText]}
-                    >
-                      {label}
-                    </Text>
-                    <View
-                      style={[
-                        styles.faceCheck,
-                        isSelected ? styles.faceCheckSelected : styles.faceCheckIdle,
-                      ]}
-                    >
-                      {isSelected ? (
+                    {isSelected ? (
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          styles.numberCheck,
+                          compactNumbers && styles.numberCheckCompact,
+                        ]}
+                      >
                         <Ionicons
                           name="checkmark"
-                          size={18}
-                          color={colors.primaryDark}
+                          size={compactNumbers ? 12 : 16}
+                          color={colors.white}
                         />
-                      ) : null}
-                    </View>
+                      </View>
+                    ) : null}
                   </Pressable>
                 );
-              }
-
-              return (
-                <Pressable
-                  accessibilityLabel={
-                    label
-                      ? td('scale.optionLabel', {
-                          value: option.value,
-                          label,
-                        })
-                      : String(option.value)
-                  }
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: isSelected }}
-                  key={option.value}
-                  onPress={() => setSelected(option.value)}
-                  style={({ pressed }) => [
-                    styles.numberOption,
-                    isSelected && styles.optionSelected,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.number,
-                      compactNumbers && styles.numberCompact,
-                      isSelected && styles.selectedText,
-                    ]}
-                  >
-                    {option.value}
-                  </Text>
-                  <View style={styles.numberCheckSlot}>
-                    {isSelected ? (
-                      <Ionicons
-                        name="checkmark"
-                        size={compactNumbers ? 14 : 18}
-                        color={colors.white}
-                      />
+              })}
+            </View>
+          )}
+          {scale.type !== 'slider' &&
+          scale.type !== 'faces' &&
+          hasAnchorLabels ? (
+            <View
+              style={[
+                styles.anchors,
+                compactNumbers && styles.anchorsCompact,
+              ]}
+            >
+              {options.map((option, index) => {
+                const anchor =
+                  index === 0
+                    ? startLabel
+                    : index === count - 1
+                      ? endLabel
+                      : count % 2 === 1 && index === (count - 1) / 2
+                        ? middleLabel
+                        : '';
+                return (
+                  <View key={option.value} style={styles.anchorCell}>
+                    {anchor ? (
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.anchorLabel,
+                          compactNumbers && styles.anchorLabelCompact,
+                        ]}
+                      >
+                        {anchor}
+                      </Text>
                     ) : null}
                   </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-        {scale.type !== 'slider' && scale.type !== 'faces' && hasAnchorLabels ? (
-          <View style={styles.anchors}>
-            <Text style={[styles.anchorLabel, styles.anchorStart]}>
-              {startLabel}
-            </Text>
-            <Text style={[styles.anchorLabel, styles.anchorMiddle]}>
-              {middleLabel}
-            </Text>
-            <Text style={[styles.anchorLabel, styles.anchorEnd]}>
-              {endLabel}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
 
-      <View style={styles.spacer} />
-
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: footerBottom }]}>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <Button
           disabled={value === null || saving}
@@ -348,8 +389,15 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
     gap: spacing.xxl,
   },
+  staticContent: {
+    flex: 1,
+  },
+  scrollBody: {
+    paddingBottom: spacing.xl,
+  },
   body: {
     paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xs,
     gap: spacing.xxl,
   },
   loading: {
@@ -372,12 +420,20 @@ const styles = StyleSheet.create({
   options: {
     gap: 10,
   },
+  optionsRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  optionsRowCompact: {
+    gap: spacing.xs,
+  },
   numberOption: {
     height: 72,
     minWidth: 0,
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
     borderRadius: radii.xl,
     borderWidth: 2,
     borderColor: colors.border,
@@ -405,13 +461,18 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   numberCompact: {
-    fontSize: 20,
-    lineHeight: 26,
+    fontSize: 17,
+    lineHeight: 22,
   },
-  numberCheckSlot: {
-    height: 18,
+  numberCheck: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 2,
     alignItems: 'center',
-    justifyContent: 'center',
+  },
+  numberCheckCompact: {
+    bottom: 4,
   },
   faceNumber: {
     width: 22,
@@ -434,22 +495,24 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     marginTop: -spacing.md,
   },
-  anchorLabel: {
+  anchorsCompact: {
+    gap: spacing.xs,
+  },
+  anchorCell: {
     minWidth: 0,
     flex: 1,
+    alignItems: 'center',
+  },
+  anchorLabel: {
     fontFamily: fonts.semibold,
     fontSize: 13,
     lineHeight: 18,
+    textAlign: 'center',
     color: colors.textBody,
   },
-  anchorStart: {
-    textAlign: 'left',
-  },
-  anchorMiddle: {
-    textAlign: 'center',
-  },
-  anchorEnd: {
-    textAlign: 'right',
+  anchorLabelCompact: {
+    fontSize: 10,
+    lineHeight: 13,
   },
   faceCheck: {
     width: 28,
@@ -467,9 +530,6 @@ const styles = StyleSheet.create({
   },
   selectedText: {
     color: colors.white,
-  },
-  spacer: {
-    flexGrow: 1,
   },
   footer: {
     paddingHorizontal: spacing.xl,

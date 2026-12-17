@@ -37,6 +37,8 @@ const account = {
   'account.manageBody': 'A conta está criada neste telemóvel.',
   'account.methodsTitle': 'Formas de entrar',
   'account.recoveryMethod': 'Código de recuperação',
+  'account.recoveryCodeNote':
+    'O código de recuperação só é mostrado quando a conta é criada.',
   'account.emailMethod': 'E-mail',
   'account.emailNone': 'Nenhum e-mail associado',
   'account.linkedTitle': 'Estudos ligados',
@@ -193,6 +195,7 @@ const account = {
   'poolProfile.languages': 'Línguas em que pode participar',
   'poolProfile.languagesHint': 'Pode escolher mais do que uma.',
   'poolProfile.save': 'Guardar e entrar na bolsa',
+  'poolProfile.saveChanges': 'Guardar alterações',
   'poolProfile.freguesiaSheetHint': 'Freguesias do concelho de {concelho}.',
 
   'poolSettings.title': 'Bolsa de voluntários',

@@ -293,6 +293,9 @@ export default function DrawingRecordScreen() {
       }
       // Only delete camera temp captures on abandon; gallery picks belong to the user.
       discardPhoto();
+      if (asset.width > 0 && asset.height > 0) {
+        setAspectRatio(asset.width / asset.height);
+      }
       setPhoto({
         uri: asset.uri,
         mimeType,
@@ -356,6 +359,7 @@ export default function DrawingRecordScreen() {
     const task = (async () => {
       let drawingUri: string | null = null;
       try {
+        // The exported PNG keeps the same ratio as the photo-backed canvas.
         const output = captureDimensions(aspectRatio);
         drawingUri = await captureRef(captureViewRef, {
           format: 'png',
