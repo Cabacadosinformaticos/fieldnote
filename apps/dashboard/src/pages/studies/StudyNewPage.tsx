@@ -23,6 +23,11 @@ import { useAuth } from '../../auth/useAuth'
 import { CheckIcon } from '../../components/icons'
 import { emailDisplayName, emailInitials } from '../../components/participants/format'
 import { evaluateStartChecklist, STUDY_TIMEZONES } from '../../components/studies/format'
+import {
+  SLOT_LIMIT_MAX,
+  SLOT_LIMIT_MIN,
+  suggestMaxPerSlot,
+} from '../../components/studies/slotSuggestion'
 import StartChecklist from '../../components/studies/StartChecklist'
 import { InfoIcon } from '../../components/studies/StudyIcons'
 import { t } from '../../i18n/studies'
@@ -71,6 +76,21 @@ const styleKeys: Record<
   fixed: { name: 'new.style.fixed.name', description: 'new.style.fixed.description' },
   balanced: { name: 'new.style.balanced.name', description: 'new.style.balanced.description' },
   varied: { name: 'new.style.varied.name', description: 'new.style.varied.description' },
+}
+
+const PARTICIPANTS_MIN = 1
+const PARTICIPANTS_MAX = 1000
+const HOURS_PER_DAY_MIN = 1
+const HOURS_PER_DAY_MAX = 24
+
+/** Parses a whole number within [min, max], returning null for empty or invalid input. */
+function parseWholeNumber(raw: string, min: number, max: number): number | null {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) {
+    return null
+  }
+  const value = Number.parseInt(trimmed, 10)
+  return value >= min && value <= max ? value : null
 }
 
 /** Returns today's local date in YYYY-MM-DD format for date input defaults. */
@@ -208,19 +228,23 @@ function Counter({
           id={id}
           className="st-counter-input"
           type="number"
-          min={1}
-          max={12}
+          min={SLOT_LIMIT_MIN}
+          max={SLOT_LIMIT_MAX}
           value={value}
           onChange={(event) => {
             const next = Number.parseInt(event.target.value, 10)
-            onChange(Number.isNaN(next) ? 1 : Math.min(12, Math.max(1, next)))
+            onChange(
+              Number.isNaN(next)
+                ? SLOT_LIMIT_MIN
+                : Math.min(SLOT_LIMIT_MAX, Math.max(SLOT_LIMIT_MIN, next)),
+            )
           }}
         />
         <button
           type="button"
           className="st-counter-btn"
           aria-label={t('new.counter.increase')}
-          onClick={() => onChange(Math.min(12, value + 1))}
+          onClick={() => onChange(Math.min(SLOT_LIMIT_MAX, value + 1))}
         >
           +
         </button>
@@ -264,6 +288,8 @@ export default function StudyNewPage() {
   const [calendarStyle, setCalendarStyle] = useState<CalendarStyleId>('varied')
   const [maxPerDay, setMaxPerDay] = useState(3)
   const [maxPerSlot, setMaxPerSlot] = useState(2)
+  const [expectedParticipants, setExpectedParticipants] = useState('20')
+  const [availableHours, setAvailableHours] = useState('12')
   const [consentText, setConsentText] = useState('')
   const [collaboratorEmail, setCollaboratorEmail] = useState('')
   const [collaborators, setCollaborators] = useState<string[]>([])
@@ -286,6 +312,11 @@ export default function StudyNewPage() {
   const ownerName = ownerEmail ? emailDisplayName(ownerEmail) : ''
   const ownerInitials = ownerEmail ? emailInitials(ownerEmail) : ''
   const studyDays = daysBetweenIso(start, end)
+  const suggestedMaxPerSlot = suggestMaxPerSlot({
+    participants: parseWholeNumber(expectedParticipants, PARTICIPANTS_MIN, PARTICIPANTS_MAX),
+    promptsPerDay: maxPerDay,
+    hoursPerDay: parseWholeNumber(availableHours, HOURS_PER_DAY_MIN, HOURS_PER_DAY_MAX),
+  })
   const today = todayInTimezone(timezone)
   const activityCount = created ? (activitiesQuery.data?.length ?? 0) : 0
   const activitiesLoading = Boolean(created && activitiesQuery.isLoading)
@@ -649,13 +680,76 @@ export default function StudyNewPage() {
                 value={maxPerDay}
                 onChange={setMaxPerDay}
               />
-              <Counter
-                id="max-per-slot"
-                label={t('new.counter.maxSlot')}
-                help={t('new.counter.maxSlotHelp')}
-                value={maxPerSlot}
-                onChange={setMaxPerSlot}
-              />
+              <div className="st-slot-group">
+                <Counter
+                  id="max-per-slot"
+                  label={t('new.counter.maxSlot')}
+                  help={t('new.counter.maxSlotHelp')}
+                  value={maxPerSlot}
+                  onChange={setMaxPerSlot}
+                />
+                <div className="st-slot-suggestion">
+                  <div className="st-slot-suggestion-inputs">
+                    <div className="st-field">
+                      <label htmlFor="expected-participants">
+                        {t('new.slotSuggestion.participants')}
+                      </label>
+                      <input
+                        id="expected-participants"
+                        className="st-input st-slot-suggestion-input"
+                        type="number"
+                        inputMode="numeric"
+                        min={PARTICIPANTS_MIN}
+                        max={PARTICIPANTS_MAX}
+                        step={1}
+                        value={expectedParticipants}
+                        onChange={(event) => setExpectedParticipants(event.target.value)}
+                      />
+                    </div>
+                    <div className="st-field">
+                      <label htmlFor="available-hours">{t('new.slotSuggestion.hours')}</label>
+                      <input
+                        id="available-hours"
+                        className="st-input st-slot-suggestion-input"
+                        type="number"
+                        inputMode="numeric"
+                        min={HOURS_PER_DAY_MIN}
+                        max={HOURS_PER_DAY_MAX}
+                        step={1}
+                        value={availableHours}
+                        onChange={(event) => setAvailableHours(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="st-slot-suggestion-result" aria-live="polite">
+                    {suggestedMaxPerSlot === null ? (
+                      <span className="st-field-help">{t('new.slotSuggestion.invalid')}</span>
+                    ) : (
+                      <>
+                        <span className="st-slot-suggestion-value">
+                          {suggestedMaxPerSlot === 1
+                            ? t('new.slotSuggestion.resultOne')
+                            : t('new.slotSuggestion.resultMany', { count: suggestedMaxPerSlot })}
+                        </span>
+                        {maxPerSlot === suggestedMaxPerSlot ? (
+                          <span className="st-slot-suggestion-applied">
+                            {t('new.slotSuggestion.applied')}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="st-btn st-btn-outline st-btn-xs"
+                            onClick={() => setMaxPerSlot(suggestedMaxPerSlot)}
+                          >
+                            {t('new.slotSuggestion.apply')}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <span className="st-field-help">{t('new.slotSuggestion.hint')}</span>
+                </div>
+              </div>
             </div>
           </section>
 

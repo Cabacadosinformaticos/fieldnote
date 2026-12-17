@@ -103,6 +103,16 @@ const pt = {
   'new.counter.maxSlot': 'Máximo de pedidos por intervalo de 15 minutos',
   'new.counter.maxSlotHelp':
     'Limita quantos pedidos de todo o estudo saem ao mesmo tempo, para os registos não chegarem todos juntos.',
+  'new.slotSuggestion.participants': 'Participantes previstos',
+  'new.slotSuggestion.hours': 'Horas disponíveis por dia',
+  'new.slotSuggestion.hint':
+    'Estimativa calculada a partir destes dois valores e do máximo de pedidos por dia.',
+  'new.slotSuggestion.resultOne': 'Sugestão: 1 pedido por intervalo',
+  'new.slotSuggestion.resultMany': 'Sugestão: {count} pedidos por intervalo',
+  'new.slotSuggestion.invalid':
+    'Indique participantes (1 a 1000) e horas por dia (1 a 24) para calcular.',
+  'new.slotSuggestion.apply': 'Usar',
+  'new.slotSuggestion.applied': 'Já selecionado',
   'new.counter.decrease': 'Diminuir',
   'new.counter.increase': 'Aumentar',
   'new.consent.label': 'Texto apresentado ao participante',
