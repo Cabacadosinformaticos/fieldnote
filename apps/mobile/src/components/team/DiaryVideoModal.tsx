@@ -352,31 +352,31 @@ export function DiaryVideoModal({ visible, onClose, onAttach }: DiaryVideoModalP
               />
             </View>
           ) : (
-            <View style={styles.camera}>
-              {permissionsReady ? (
-                <CameraView
-                  facing="back"
-                  mode="video"
-                  onCameraReady={() => setCameraReady(true)}
-                  onMountError={() => setError(td('record.camera.error'))}
-                  ref={cameraRef}
-                  style={StyleSheet.absoluteFill}
-                  videoBitrate={VIDEO_BITRATE_BPS}
-                  videoQuality="720p"
-                />
-              ) : (
-                <ActivityIndicator color={colors.white} />
-              )}
+            <View style={styles.cameraStage}>
+              <View style={styles.camera}>
+                {permissionsReady ? (
+                  <CameraView
+                    facing="back"
+                    mode="video"
+                    onCameraReady={() => setCameraReady(true)}
+                    onMountError={() => setError(td('record.camera.error'))}
+                    ref={cameraRef}
+                    style={StyleSheet.absoluteFill}
+                    videoBitrate={VIDEO_BITRATE_BPS}
+                    videoQuality="720p"
+                  />
+                ) : (
+                  <ActivityIndicator color={colors.white} />
+                )}
 
-              {phase === 'recording' ? (
-                <View style={styles.timerChip}>
-                  <View style={styles.recDot} />
-                  <Text style={styles.timerLabel}>
-                    {formatMarkOffset(elapsed)} / 02:00
-                  </Text>
-                </View>
-              ) : (
-                <>
+                {phase === 'recording' ? (
+                  <View style={styles.timerChip}>
+                    <View style={styles.recDot} />
+                    <Text style={styles.timerLabel}>
+                      {formatMarkOffset(elapsed)} / 02:00
+                    </Text>
+                  </View>
+                ) : (
                   <Pressable
                     accessibilityLabel={td('record.video.start')}
                     accessibilityRole="button"
@@ -392,30 +392,33 @@ export function DiaryVideoModal({ visible, onClose, onAttach }: DiaryVideoModalP
                   >
                     <Ionicons name="videocam" size={26} color={colors.white} />
                   </Pressable>
+                )}
+              </View>
 
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={selectingGallery}
-                    onPress={() => {
-                      void chooseFromGallery();
-                    }}
-                    style={({ pressed }) => [
-                      styles.galleryPill,
-                      selectingGallery && styles.disabled,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    {selectingGallery ? (
-                      <ActivityIndicator color={colors.primaryDark} />
-                    ) : (
-                      <>
-                        <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
-                        <Text style={styles.galleryLabel}>{tt('note.media.videoGallery')}</Text>
-                      </>
-                    )}
-                  </Pressable>
-                </>
-              )}
+              {/* Sits below the viewfinder so the gallery action never covers the record button. */}
+              {phase !== 'recording' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={selectingGallery}
+                  onPress={() => {
+                    void chooseFromGallery();
+                  }}
+                  style={({ pressed }) => [
+                    styles.galleryPill,
+                    selectingGallery && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  {selectingGallery ? (
+                    <ActivityIndicator color={colors.primaryDark} />
+                  ) : (
+                    <>
+                      <Ionicons name="images-outline" size={18} color={colors.primaryDark} />
+                      <Text style={styles.galleryLabel}>{tt('note.media.videoGallery')}</Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : null}
             </View>
           )}
 
@@ -487,6 +490,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
   },
+  cameraStage: {
+    gap: spacing.md,
+  },
   camera: {
     height: 380,
     borderRadius: radii.card,
@@ -532,15 +538,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   galleryPill: {
-    position: 'absolute',
-    left: spacing.md,
-    bottom: spacing.lg,
     minHeight: 44,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     paddingHorizontal: spacing.md,
     borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
   },
   galleryLabel: {

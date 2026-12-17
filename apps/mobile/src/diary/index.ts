@@ -37,6 +37,7 @@ export {
   countDirtyChangesByStudy,
   ensureDefaultLocalTab,
   getLocalNote,
+  listLocalMediaByStudy,
   listLocalMediaForNote,
   listStudyNotes,
   listStudyTabs,

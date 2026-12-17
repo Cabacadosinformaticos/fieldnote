@@ -281,14 +281,16 @@ export default function TodayScreen() {
       <StatusBar style="dark" />
 
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.studyLine}>
-            {studyLineOf(primaryParticipation, focusedActive)}
-          </Text>
-          <Text style={styles.title}>{td('today.title')}</Text>
-          <Text style={styles.date}>{longDateToday()}</Text>
+        <Text numberOfLines={1} style={styles.studyLine}>
+          {studyLineOf(primaryParticipation, focusedActive)}
+        </Text>
+        <View style={styles.headerRow}>
+          <View style={styles.headerText}>
+            <Text style={styles.title}>{td('today.title')}</Text>
+            <Text style={styles.date}>{longDateToday()}</Text>
+          </View>
+          <SyncStatus />
         </View>
-        <SyncStatus />
       </View>
 
       {loading ? (
@@ -496,11 +498,14 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   header: {
+    gap: 2,
+    paddingBottom: spacing.md,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
-    paddingBottom: spacing.md,
   },
   headerText: {
     flex: 1,

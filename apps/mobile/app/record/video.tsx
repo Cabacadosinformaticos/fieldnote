@@ -369,6 +369,7 @@ export default function VideoRecordScreen() {
           activityId={activity.id}
           promptId={activity.promptId}
           types={activity.captureTypes}
+          onBeforeSwitch={leaveGuard.allowSwitch}
         />
 
         {video ? (

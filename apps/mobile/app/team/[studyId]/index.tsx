@@ -25,6 +25,7 @@ import { Note } from '@/components/account/Note';
 import { ConversationCardMeta } from '@/components/team/ConversationCardMeta';
 import { DeviceInfoSheet } from '@/components/team/DeviceInfoSheet';
 import { DiaryScopeSwitch } from '@/components/team/DiaryScopeSwitch';
+import { splitConversationMedia } from '@/components/team/conversationMedia';
 import {
   TEAM_FEATURES,
   consumeNoteSavedToast,
@@ -97,7 +98,7 @@ export default function TeamDiaryScreen() {
   const {
     tabs,
     notes,
-    localMediaCounts,
+    localMediaByNote,
     dirtyCount,
     syncStatus,
     syncStatusLabel,
@@ -554,8 +555,25 @@ export default function TeamDiaryScreen() {
                 note.body,
                 tt('diary.untitled'),
               );
+              const noteLocalMedia = localMediaByNote[note.id] ?? [];
+              // A conversation's own recording is not an attachment; only generic media gets the paperclip.
               const attachmentCount =
-                note.media.length + (localMediaCounts[note.id] ?? 0);
+                note.kind === 'conversation'
+                  ? (() => {
+                      const split = splitConversationMedia(
+                        note.marks,
+                        note.media,
+                        noteLocalMedia,
+                      );
+                      return (
+                        split.genericServerMedia.length +
+                        split.genericLocalMedia.filter(
+                          (item) => item.state === 'local',
+                        ).length
+                      );
+                    })()
+                  : note.media.length +
+                    noteLocalMedia.filter((item) => item.state === 'local').length;
               const isOtherAuthor =
                 note.authorUserId !== null && note.authorUserId !== session.user.id;
 

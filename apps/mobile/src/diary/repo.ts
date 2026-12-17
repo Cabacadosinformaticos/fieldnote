@@ -392,6 +392,32 @@ export async function listLocalMediaCountsByStudy(
   return counts;
 }
 
+/** Lists every local media row for a study grouped by note_id (used to exclude a conversation's own recording). */
+export async function listLocalMediaByStudy(
+  studyId: string,
+): Promise<Record<string, LocalDiaryMedia[]>> {
+  const db = await queueDatabase();
+  const rows = await db.getAllAsync<LocalMediaRow & { note_id: string }>(
+    `SELECT m.*
+     FROM diary_media_local m
+     INNER JOIN diary_notes n ON n.id = m.note_id
+     WHERE n.study_id = ?
+     ORDER BY m.rowid ASC`,
+    [studyId],
+  );
+  const byNote: Record<string, LocalDiaryMedia[]> = {};
+  for (const row of rows) {
+    const item = toLocalMedia(row);
+    const bucket = byNote[item.noteId];
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      byNote[item.noteId] = [item];
+    }
+  }
+  return byNote;
+}
+
 /** Counts dirty tabs + dirty notes waiting to be pushed for a study. */
 export async function countDirtyChanges(studyId: string): Promise<number> {
   const db = await queueDatabase();

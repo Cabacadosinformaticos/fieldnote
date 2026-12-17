@@ -191,6 +191,7 @@ export default function ScaleRecordScreen() {
             activityId={activity.id}
             promptId={activity.promptId}
             types={activity.captureTypes}
+            onBeforeSwitch={leaveGuard.allowSwitch}
           />
 
           {scale.type === 'slider' ? (

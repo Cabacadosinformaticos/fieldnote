@@ -1,7 +1,7 @@
 // Top header bar and unsaved-content navigation guard shared by all capture screens.
 
 import { router, usePreventRemove } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -36,18 +36,30 @@ export function RecordHeader({ eyebrow, title }: RecordHeaderProps) {
 export function useRecordLeaveGuard(
   hasUnsavedContent: boolean,
   onLeave?: () => void | Promise<void>,
-): { dialog: ReactNode; allowLeave: () => void } {
+): { dialog: ReactNode; allowLeave: () => void; allowSwitch: () => void } {
   const [visible, setVisible] = useState(false);
   const repeatRemoval = useRef<(() => void) | null>(null);
   const skipConfirmation = useRef(false);
+  const switchWithoutPrompt = useRef(false);
+  const onLeaveRef = useRef(onLeave);
+
+  useEffect(() => {
+    onLeaveRef.current = onLeave;
+  }, [onLeave]);
 
   // When allowLeave() was called right before submitting, let the blocked navigation proceed immediately.
+  // Switching capture mode inside the same activity skips the dialog but still runs the cleanup first.
   usePreventRemove(
     hasUnsavedContent,
     useCallback(({ repeat }) => {
       if (skipConfirmation.current) {
         skipConfirmation.current = false;
         repeat();
+        return;
+      }
+      if (switchWithoutPrompt.current) {
+        switchWithoutPrompt.current = false;
+        Promise.resolve(onLeaveRef.current?.()).finally(() => repeat());
         return;
       }
       repeatRemoval.current = repeat;
@@ -67,6 +79,9 @@ export function useRecordLeaveGuard(
   return {
     allowLeave: () => {
       skipConfirmation.current = true;
+    },
+    allowSwitch: () => {
+      switchWithoutPrompt.current = true;
     },
     dialog: (
       <ConfirmSheet

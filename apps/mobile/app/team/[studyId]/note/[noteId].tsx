@@ -191,6 +191,8 @@ export default function TeamNoteEditorScreen() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState<string>('');
   const [hasPersisted, setHasPersisted] = useState<boolean>(!isNewInitial);
+  // True once the note existed before opening or the user pressed Guardar (autosaved drafts stay "Nova nota").
+  const [savedByUser, setSavedByUser] = useState<boolean>(!isNewInitial);
 
   const [locating, setLocating] = useState(false);
   const [fetchingWeather, setFetchingWeather] = useState(false);
@@ -317,6 +319,7 @@ export default function TeamNoteEditorScreen() {
         draftRef.current = loadedDraft;
         hasPersistedRef.current = true;
         setHasPersisted(true);
+        setSavedByUser(true);
         const key = snapshotKey(loadedDraft);
         savedSnapshotRef.current = key;
         setSavedSnapshot(key);
@@ -562,6 +565,7 @@ export default function TeamNoteEditorScreen() {
     setSaving(true);
     try {
       await persistDraft(true);
+      setSavedByUser(true);
       const savedNote = await getLocalNote(noteId).catch(() => null);
       markNoteSavedToast({
         studyId,
@@ -592,6 +596,64 @@ export default function TeamNoteEditorScreen() {
     router.back();
   };
 
+  // Starts a background weather lookup for the given coordinates, guarded by a request nonce.
+  const requestWeather = (lat: number, lon: number, attempt: number) => {
+    setFetchingWeather(true);
+    const task = (async () => {
+      try {
+        const net = await NetInfo.fetch().catch(() => null);
+        if (locationNonceRef.current !== attempt) {
+          return null;
+        }
+        if (!isWithinWeatherWindow(draftRef.current.takenAt)) {
+          return null;
+        }
+        if (net !== null && net.isConnected === false) {
+          setWeatherOutcome('offline');
+          return null;
+        }
+        const fetchedWeather = await fetchWeatherWithOneRetry(
+          lat,
+          lon,
+          () => locationNonceRef.current !== attempt,
+        );
+        if (locationNonceRef.current !== attempt) {
+          return null;
+        }
+        if (!isWithinWeatherWindow(draftRef.current.takenAt)) {
+          setWeather(null);
+          setWeatherOutcome(null);
+          return null;
+        }
+        if (fetchedWeather) {
+          draftRef.current = {
+            ...draftRef.current,
+            weather: fetchedWeather,
+          };
+          setWeather(fetchedWeather);
+          setWeatherOutcome(null);
+        } else {
+          setWeatherOutcome('error');
+        }
+        return fetchedWeather;
+      } catch {
+        if (locationNonceRef.current === attempt) {
+          setWeatherOutcome('error');
+        }
+        return null;
+      }
+    })().finally(() => {
+      if (weatherPromiseRef.current === task) {
+        weatherPromiseRef.current = null;
+      }
+      if (locationNonceRef.current === attempt) {
+        setFetchingWeather(false);
+      }
+    });
+    weatherPromiseRef.current = task;
+    return task;
+  };
+
   const applyDateEdit = (nextIso: string) => {
     if (isOtherAuthor) {
       return;
@@ -603,9 +665,27 @@ export default function TeamNoteEditorScreen() {
       ...(weatherAllowed ? {} : { weather: null }),
     };
     if (!weatherAllowed) {
+      locationNonceRef.current += 1;
+      weatherPromiseRef.current = null;
+      setLocating(false);
       setWeather(null);
       setWeatherOutcome(null);
       setFetchingWeather(false);
+    } else if (
+      draftRef.current.latitude !== null &&
+      draftRef.current.longitude !== null &&
+      !draftRef.current.weather &&
+      !weatherPromiseRef.current &&
+      !fetchingWeather
+    ) {
+      // The note's time became "now" again: fetch current weather once for the existing location.
+      const attempt = ++locationNonceRef.current;
+      setWeatherOutcome(null);
+      void requestWeather(
+        draftRef.current.latitude,
+        draftRef.current.longitude,
+        attempt,
+      );
     }
     setSavedNotice(false);
     setTakenAt(nextIso);
@@ -698,58 +778,8 @@ export default function TeamNoteEditorScreen() {
         return;
       }
 
-      const net = await NetInfo.fetch().catch(() => null);
-      if (locationNonceRef.current !== attempt) {
-        return;
-      }
-      if (net !== null && net.isConnected === false) {
-        setWeatherOutcome('offline');
-        return;
-      }
-
       // Weather is optional enrichment: never block on it, just show "A obter tempo…" until done.
-      setFetchingWeather(true);
-      const task = fetchWeatherWithOneRetry(
-        lat,
-        lon,
-        () => locationNonceRef.current !== attempt,
-      )
-        .then((fetchedWeather) => {
-          if (locationNonceRef.current !== attempt) {
-            return null;
-          }
-          if (!isWithinWeatherWindow(draftRef.current.takenAt)) {
-            setWeather(null);
-            setWeatherOutcome(null);
-            return null;
-          }
-          if (fetchedWeather) {
-            draftRef.current = {
-              ...draftRef.current,
-              weather: fetchedWeather,
-            };
-            setWeather(fetchedWeather);
-            setWeatherOutcome(null);
-          } else {
-            setWeatherOutcome('error');
-          }
-          return fetchedWeather;
-        })
-        .catch(() => {
-          if (locationNonceRef.current === attempt) {
-            setWeatherOutcome('error');
-          }
-          return null;
-        })
-        .finally(() => {
-          if (weatherPromiseRef.current === task) {
-            weatherPromiseRef.current = null;
-          }
-          if (locationNonceRef.current === attempt) {
-            setFetchingWeather(false);
-          }
-        });
-      weatherPromiseRef.current = task;
+      void requestWeather(lat, lon, attempt);
     } catch {
       if (locationNonceRef.current === attempt) {
         setLocationError(tt('note.locationError'));
@@ -986,7 +1016,7 @@ export default function TeamNoteEditorScreen() {
     ? tt('note.viewTitle')
     : noteKind === 'conversation'
       ? tt('conversation.title')
-      : !hasPersisted && isNewInitial
+      : !savedByUser
         ? tt('note.newTitle')
         : tt('note.editTitle');
 
@@ -1028,7 +1058,7 @@ export default function TeamNoteEditorScreen() {
           {screenTitle}
         </Text>
         <View style={styles.headerActions}>
-          {!isOtherAuthor && (hasPersisted || !isNewInitial) ? (
+          {!isOtherAuthor && savedByUser ? (
             <Pressable
               accessibilityLabel={tt('note.delete')}
               accessibilityRole="button"
@@ -2009,6 +2039,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   markTimeBadge: {
+    marginTop: 1,
     borderRadius: radii.sm,
     paddingHorizontal: 6,
     paddingVertical: 2,

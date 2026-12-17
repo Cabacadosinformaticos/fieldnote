@@ -90,13 +90,13 @@ export function EntryRow({ entry }: EntryRowProps) {
               <View style={styles.drawingThumb}>
                 {backgroundUri ? (
                   <Image
-                    contentFit="contain"
+                    contentFit="cover"
                     source={{ uri: backgroundUri }}
                     style={StyleSheet.absoluteFill}
                   />
                 ) : null}
                 <Image
-                  contentFit="contain"
+                  contentFit="cover"
                   onError={() => setFailedUri(thumbnailUri)}
                   source={{ uri: thumbnailUri }}
                   style={StyleSheet.absoluteFill}

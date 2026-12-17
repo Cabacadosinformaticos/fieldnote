@@ -6,6 +6,8 @@ import {
   getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
+  useAudioPlayer,
+  useAudioPlayerStatus,
   useAudioRecorder,
   useAudioRecorderState,
 } from 'expo-audio';
@@ -89,6 +91,10 @@ export default function AudioRecordScreen() {
   const [permissionChecked, setPermissionChecked] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [recording, setRecording] = useState<RecordedAudio | null>(null);
+  const player = useAudioPlayer(recording ? { uri: recording.uri } : null, {
+    updateInterval: 200,
+  });
+  const playback = useAudioPlayerStatus(player);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -251,8 +257,37 @@ export default function AudioRecordScreen() {
     }
   };
 
+  // Plays or pauses the recorded clip so the participant can listen before saving it.
+  const togglePlayback = async () => {
+    if (!recording) {
+      return;
+    }
+    if (playback.playing) {
+      player.pause();
+      return;
+    }
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+    }).catch(() => undefined);
+    const durationSec =
+      Number.isFinite(playback.duration) && playback.duration > 0
+        ? playback.duration
+        : recording.durationMs / 1000;
+    if (
+      playback.didJustFinish ||
+      (durationSec > 0 && playback.currentTime >= durationSec - 0.15)
+    ) {
+      await player.seekTo(0).catch(() => undefined);
+    }
+    player.play();
+  };
+
   // Deletes the temporary audio file and resets the recorder back to idle.
   const discard = () => {
+    if (playback.playing) {
+      player.pause();
+    }
     if (recording?.uri) {
       discardMedia(recording.uri);
     }
@@ -266,6 +301,9 @@ export default function AudioRecordScreen() {
   const saveAudio = async () => {
     if (!recording || saving) {
       return;
+    }
+    if (playback.playing) {
+      player.pause();
     }
     setSaving(true);
     setError(null);
@@ -318,6 +356,7 @@ export default function AudioRecordScreen() {
             activityId={activity.id}
             promptId={activity.promptId}
             types={activity.captureTypes}
+            onBeforeSwitch={leaveGuard.allowSwitch}
           />
 
         {!permissionChecked ? (
@@ -368,6 +407,27 @@ export default function AudioRecordScreen() {
                 })}
               </Text>
             </View>
+            <Pressable
+              accessibilityLabel={
+                playback.playing
+                  ? td('record.audio.pause')
+                  : td('record.audio.play')
+              }
+              accessibilityRole="button"
+              onPress={() => {
+                void togglePlayback();
+              }}
+              style={({ pressed }) => [
+                styles.playbackButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Ionicons
+                name={playback.playing ? 'pause' : 'play'}
+                size={22}
+                color={colors.primaryDark}
+              />
+            </Pressable>
           </View>
         ) : (
             <View style={styles.recorder}>
@@ -620,6 +680,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     color: colors.textMuted,
+  },
+  playbackButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primarySoft,
   },
   permissionCard: {
     alignItems: 'center',

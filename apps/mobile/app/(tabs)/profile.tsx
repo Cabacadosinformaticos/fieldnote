@@ -376,25 +376,13 @@ export default function HoursScreen() {
       ? `/team/${encodeURIComponent(teamSessions[0].study.id)}`
       : '/team';
 
-  // Prominent entry near the top; the older shortcut stays at the bottom of Horas.
+  // Prominent entry near the top; the older bottom shortcut was removed to avoid a duplicate.
   const teamDiaryEntry = (
     <View style={styles.teamDiaryCard}>
       <SettingsRow
         icon="journal-outline"
         onPress={() => router.push(teamHref(teamDiaryEntryTarget))}
         subtitle={teamDiaryEntrySubtitle}
-        title={tt('profile.teamDiary')}
-      />
-    </View>
-  );
-
-  const teamDiaryShortcut = (
-    <View style={styles.teamDiaryCard}>
-      <SettingsRow
-        icon="journal-outline"
-        // Always go through the team studies list so back from scan/code never lands on Horas.
-        onPress={() => router.push(teamHref('/team'))}
-        subtitle={tt('profile.teamDiarySubtitle')}
         title={tt('profile.teamDiary')}
       />
     </View>
@@ -409,7 +397,6 @@ export default function HoursScreen() {
           <Text style={styles.body}>{tm('hours.noStudies')}</Text>
         </View>
         {teamDiaryEntry}
-        {teamDiaryShortcut}
       </Screen>
     );
   }
@@ -638,8 +625,6 @@ export default function HoursScreen() {
           <Text style={styles.infoLine}>{tm('hours.note2')}</Text>
         </View>
       </View>
-
-      {teamDiaryShortcut}
 
       {sheet ? (
         <AvailabilitySheet

@@ -7,7 +7,12 @@ import { createAudioPlayer } from 'expo-audio';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { formatMarkOffset, listLocalMediaForNote } from '@/diary';
+import {
+  formatMarkOffset,
+  getLocalNote,
+  listLocalMediaForNote,
+  subscribeDiary,
+} from '@/diary';
 import { tt } from '@/i18n/tt';
 import { colors, fonts, radii, spacing } from '@/theme';
 
@@ -33,30 +38,42 @@ function useLocalAudioInfo(noteId: string): { uri: string | null; durationMs: nu
 
   useEffect(() => {
     let active = true;
-    void listLocalMediaForNote(noteId)
-      .then((items) => {
-        if (!active) {
-          return;
-        }
-        const audio = items.find((item) => item.mimeType.startsWith('audio/'));
-        setInfo(
-          audio
-            ? {
-                noteId,
-                uri: audio.localUri,
-                durationMs:
-                  typeof audio.durationMs === 'number' && audio.durationMs > 0
-                    ? audio.durationMs
-                    : 0,
-              }
-            : { noteId, uri: null, durationMs: 0 },
-        );
-      })
-      .catch(() => {
-        // Leave the info empty; the card simply omits the duration.
-      });
+    const load = () => {
+      void Promise.all([
+        listLocalMediaForNote(noteId),
+        getLocalNote(noteId).catch(() => null),
+      ])
+        .then(([items, note]) => {
+          if (!active) {
+            return;
+          }
+          const audio = items.find((item) => item.mimeType.startsWith('audio/'));
+          const serverAudio = note?.media
+            .slice()
+            .sort((a, b) => a.position - b.position)
+            .find((item) => item.mime_type.startsWith('audio/'));
+          setInfo({
+            noteId,
+            uri: audio?.localUri ?? serverAudio?.url ?? null,
+            durationMs:
+              typeof audio?.durationMs === 'number' && audio.durationMs > 0
+                ? audio.durationMs
+                : 0,
+          });
+        })
+        .catch(() => {
+          // Leave the info empty; the card simply omits the duration.
+        });
+    };
+
+    load();
+    // Media rows are staged after the note row and updated by sync, so reload on diary changes.
+    const unsubscribe = subscribeDiary(() => {
+      load();
+    });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [noteId]);
 
@@ -110,8 +127,9 @@ function useLocalAudioDurationMs(localUri: string | null): number {
           cleanup();
         }
       };
+      const isRemote = /^https?:\/\//i.test(localUri);
       interval = setInterval(readDuration, 150);
-      timeout = setTimeout(cleanup, 4000);
+      timeout = setTimeout(cleanup, isRemote ? 8000 : 4000);
       readDuration();
     } catch {
       cleanup();

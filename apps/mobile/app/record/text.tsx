@@ -3,13 +3,15 @@
 
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,6 +24,7 @@ import {
   RecordHeader,
   useRecordLeaveGuard,
 } from '@/components/daily/RecordHeader';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
 import { saveEntry } from '@/queue/save';
@@ -41,16 +44,30 @@ export default function TextRecordScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
+  const keyboardHeight = useKeyboardHeight();
   const { activity, loading } = useCachedActivity(activityId, promptId);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   // Restore any unfinished draft if the user switched capture tabs and came back.
   const [answer, setAnswer] = useState(() =>
     getRecordDraft(activityId, promptId),
   );
+  const [answerFocused, setAnswerFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const leaveGuard = useRecordLeaveGuard(
     shouldConfirmLeave({ text: answer }),
   );
+
+  // Keep the answer field above the keyboard once it opens.
+  useEffect(() => {
+    if (!answerFocused || keyboardHeight <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [answerFocused, keyboardHeight]);
 
   // Bail early while loading from SQLite or if the activity/type isn't valid here.
   if (loading) {
@@ -108,12 +125,19 @@ export default function TextRecordScreen() {
   };
 
   return (
-    <Screen
-      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
-      edges={['top']}
-    >
+    <Screen contentStyle={styles.staticContent} edges={['top']} scroll={false}>
       <StatusBar style="dark" />
 
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomPadding + keyboardHeight },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
@@ -129,6 +153,7 @@ export default function TextRecordScreen() {
           activityId={activity.id}
           promptId={activity.promptId}
           types={activity.captureTypes}
+          onBeforeSwitch={leaveGuard.allowSwitch}
         />
 
         <View style={styles.field}>
@@ -137,11 +162,13 @@ export default function TextRecordScreen() {
             accessibilityLabel={td('record.text.label')}
             maxLength={100000} // arbitrary high ceiling so nobody pastes a whole novel into SQLite
             multiline
+            onBlur={() => setAnswerFocused(false)}
             onChangeText={(text) => {
               setAnswer(text);
               // Keep draft store synced on each keystroke so switching capture types keeps the text.
               setRecordDraft(activity.id, activity.promptId, text);
             }}
+            onFocus={() => setAnswerFocused(true)}
             placeholder={td('record.text.placeholder')}
             placeholderTextColor={colors.textMuted}
             style={styles.input}
@@ -165,12 +192,20 @@ export default function TextRecordScreen() {
         />
         <Text style={styles.offline}>{td('record.offlineNote')}</Text>
       </View>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  staticContent: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },

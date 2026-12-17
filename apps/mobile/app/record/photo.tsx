@@ -10,16 +10,18 @@ import {
 import { Image } from 'expo-image';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -33,6 +35,7 @@ import {
   useRecordLeaveGuard,
 } from '@/components/daily/RecordHeader';
 import { clockOf } from '@/components/daily/entryFormat';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import { GalleryPickError, pickFromGallery } from '@/gallery/pickMedia';
 import { tg } from '@/i18n/dg';
 import { td } from '@/i18n/td';
@@ -56,14 +59,17 @@ export default function PhotoRecordScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
+  const keyboardHeight = useKeyboardHeight();
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [permission, requestPermission, getPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [photo, setPhoto] = useState<Captured | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [selectingGallery, setSelectingGallery] = useState(false);
   const [note, setNote] = useState('');
+  const [noteFocused, setNoteFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const photoUri = useRef<string | null>(null);
@@ -79,6 +85,17 @@ export default function PhotoRecordScreen() {
       photoUri.current = null;
     },
   );
+
+  // Keep the caption field above the keyboard once it opens.
+  useEffect(() => {
+    if (!noteFocused || keyboardHeight <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [noteFocused, keyboardHeight]);
 
   // Re-check camera permission on screen focus and AppState 'active' in case the user toggled it in OS Settings.
   useFocusEffect(
@@ -237,12 +254,19 @@ export default function PhotoRecordScreen() {
   const showPermissionPrompt = permission !== null && !permission.granted;
 
   return (
-    <Screen
-      contentStyle={[styles.content, { paddingBottom: bottomPadding }]}
-      edges={['top']}
-    >
+    <Screen contentStyle={styles.staticContent} edges={['top']} scroll={false}>
       <StatusBar style="dark" />
 
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: bottomPadding + keyboardHeight },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <View style={styles.body}>
@@ -258,6 +282,7 @@ export default function PhotoRecordScreen() {
           activityId={activity.id}
           promptId={activity.promptId}
           types={activity.captureTypes}
+          onBeforeSwitch={leaveGuard.allowSwitch}
         />
 
         {photo ? (
@@ -411,7 +436,9 @@ export default function PhotoRecordScreen() {
               accessibilityLabel={td('record.photo.noteLabel')}
               maxLength={100000}
               multiline
+              onBlur={() => setNoteFocused(false)}
               onChangeText={setNote}
+              onFocus={() => setNoteFocused(true)}
               placeholder={td('record.photo.notePlaceholder')}
               placeholderTextColor={colors.textMuted}
               style={styles.input}
@@ -437,12 +464,20 @@ export default function PhotoRecordScreen() {
         />
         <Text style={styles.offline}>{td('record.offlineNote')}</Text>
       </View>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  staticContent: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     paddingBottom: spacing.xxl,
     gap: spacing.md,
   },

@@ -113,9 +113,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#F4F7FF',
   },
   badge: {
+    marginTop: 2,
     borderRadius: radii.sm,
     paddingHorizontal: 7,
-    paddingVertical: 4,
+    paddingVertical: 2,
     backgroundColor: colors.primarySoft,
   },
   badgeActive: {
@@ -132,7 +133,6 @@ const styles = StyleSheet.create({
   },
   textArea: {
     flex: 1,
-    paddingVertical: 2,
   },
   text: {
     flex: 1,

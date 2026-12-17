@@ -116,6 +116,7 @@ export default function ChoiceRecordScreen() {
           activityId={activity.id}
           promptId={activity.promptId}
           types={activity.captureTypes}
+          onBeforeSwitch={leaveGuard.allowSwitch}
         />
         <View style={styles.questionBlock}>
           <Text style={styles.question}>{td('record.choice.title')}</Text>

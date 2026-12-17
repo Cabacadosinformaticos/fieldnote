@@ -1,6 +1,6 @@
 // React hook subscribing to local diary tabs/notes, dirty counts, and sync status for a study.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { team } from '@/i18n/team';
 
@@ -14,7 +14,7 @@ import {
   clearSyncErrors,
   countDirtyChanges,
   getSyncState,
-  listLocalMediaCountsByStudy,
+  listLocalMediaByStudy,
   listStudyNotes,
   listStudyTabs,
   listSyncErrors,
@@ -28,7 +28,12 @@ import {
   subscribeStudySync,
   syncStudy,
 } from './sync';
-import type { DiarySyncStatus, LocalDiaryNote, LocalDiaryTab } from './types';
+import type {
+  DiarySyncStatus,
+  LocalDiaryMedia,
+  LocalDiaryNote,
+  LocalDiaryTab,
+} from './types';
 
 export type DiarySyncIssue = DiarySyncErrorItem & { reason: string };
 
@@ -36,6 +41,7 @@ export type UseDiaryResult = {
   tabs: LocalDiaryTab[];
   notes: LocalDiaryNote[];
   localMediaCounts: Record<string, number>;
+  localMediaByNote: Record<string, LocalDiaryMedia[]>;
   dirtyCount: number;
   syncStatus: DiarySyncStatus;
   syncStatusLabel: string;
@@ -95,7 +101,9 @@ function syncErrorReason(code: string): string {
 export function useDiary(studyId: string | undefined): UseDiaryResult {
   const [tabs, setTabs] = useState<LocalDiaryTab[]>([]);
   const [notes, setNotes] = useState<LocalDiaryNote[]>([]);
-  const [localMediaCounts, setLocalMediaCounts] = useState<Record<string, number>>({});
+  const [localMediaByNote, setLocalMediaByNote] = useState<
+    Record<string, LocalDiaryMedia[]>
+  >({});
   const [dirtyCount, setDirtyCount] = useState(0);
   const [syncErrors, setSyncErrors] = useState<DiarySyncIssue[]>([]);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -114,7 +122,7 @@ export function useDiary(studyId: string | undefined): UseDiaryResult {
         if (isMounted() && current === requestId.current) {
           setTabs([]);
           setNotes([]);
-          setLocalMediaCounts({});
+          setLocalMediaByNote({});
           setDirtyCount(0);
           setSyncErrors([]);
           setLastSyncedAt(null);
@@ -124,11 +132,11 @@ export function useDiary(studyId: string | undefined): UseDiaryResult {
       }
 
       try {
-        const [nextTabs, nextNotes, nextMediaCounts, nextDirty, syncState, nextErrors] =
+        const [nextTabs, nextNotes, nextMediaByNote, nextDirty, syncState, nextErrors] =
           await Promise.all([
             listStudyTabs(studyId),
             listStudyNotes(studyId),
-            listLocalMediaCountsByStudy(studyId),
+            listLocalMediaByStudy(studyId),
             countDirtyChanges(studyId),
             getSyncState(studyId),
             listSyncErrors(studyId),
@@ -136,7 +144,7 @@ export function useDiary(studyId: string | undefined): UseDiaryResult {
         if (isMounted() && current === requestId.current) {
           setTabs(nextTabs);
           setNotes(nextNotes);
-          setLocalMediaCounts(nextMediaCounts);
+          setLocalMediaByNote(nextMediaByNote);
           setDirtyCount(nextDirty);
           setSyncErrors(
             nextErrors.map((item) => ({
@@ -234,10 +242,22 @@ export function useDiary(studyId: string | undefined): UseDiaryResult {
     tabs: syncErrors.filter((item) => item.kind === 'tab').length,
   };
 
+  const localMediaCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const [noteId, items] of Object.entries(localMediaByNote)) {
+      const pending = items.filter((item) => item.state === 'local').length;
+      if (pending > 0) {
+        counts[noteId] = pending;
+      }
+    }
+    return counts;
+  }, [localMediaByNote]);
+
   return {
     tabs,
     notes,
     localMediaCounts,
+    localMediaByNote,
     dirtyCount,
     syncStatus,
     syncStatusLabel: formatDiarySyncStatusLabel(syncStatus, dirtyCount, copy, errorCounts),

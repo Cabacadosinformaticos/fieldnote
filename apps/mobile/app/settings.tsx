@@ -4,14 +4,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { deviceClient } from '@/api/client';
 import { readApiErrorCode } from '@/api/errors';
@@ -23,6 +26,7 @@ import { Bullets } from '@/components/more/Bullets';
 import { SettingsRow } from '@/components/more/SettingsRow';
 import { moreHref } from '@/components/more/navigation';
 import { formatDate } from '@/components/join/format';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import { tm } from '@/i18n/tm';
 import {
   clearAccountToken,
@@ -54,7 +58,11 @@ import { colors, fonts, radii, spacing } from '@/theme';
 /** Loads local study count, account state, and pool status on focus, and handles full-device erasure. */
 export default function SettingsScreen() {
   const { setReturnToInvitation } = useJoinSession();
+  const insets = useSafeAreaInsets();
+  const keyboardHeight = useKeyboardHeight();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [confirmation, setConfirmation] = useState('');
+  const [confirmFocused, setConfirmFocused] = useState(false);
   const [count, setCount] = useState(0);
   const [singleConsentStudyId, setSingleConsentStudyId] = useState<string | null>(
     null,
@@ -71,6 +79,17 @@ export default function SettingsScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   // Require typing APAGAR explicitly before enabling the destructive button.
   const ready = confirmation.trim().toUpperCase() === 'APAGAR';
+
+  // Keep the APAGAR field above the keyboard once it opens.
+  useEffect(() => {
+    if (!confirmFocused || keyboardHeight <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [confirmFocused, keyboardHeight]);
 
   // Reads local participations first, then fetches confirmed/pending account and pool metadata.
   const load = useCallback(async () => {
@@ -343,9 +362,25 @@ export default function SettingsScreen() {
     : tm('settings.poolBody');
 
   return (
-    <Screen contentStyle={styles.content}>
+    <Screen
+      contentStyle={styles.staticContent}
+      edges={['top']}
+      scroll={false}
+    >
       <StatusBar style="dark" />
 
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingBottom: spacing.lg + insets.bottom + keyboardHeight,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        style={styles.scroll}
+      >
       <View style={styles.header}>
         <BackLink label={tm('common.back')} onPress={() => router.back()} />
         <Text style={styles.title}>{tm('settings.title')}</Text>
@@ -424,7 +459,9 @@ export default function SettingsScreen() {
             accessibilityLabel={tm('settings.confirmLabel')}
             autoCapitalize="characters"
             autoCorrect={false}
+            onBlur={() => setConfirmFocused(false)}
             onChangeText={setConfirmation}
+            onFocus={() => setConfirmFocused(true)}
             placeholder={tm('settings.confirmPlaceholder')}
             placeholderTextColor={colors.textMuted}
             spellCheck={false}
@@ -501,12 +538,20 @@ export default function SettingsScreen() {
             : tm('settings.eraseKeepAccountBody')}
         </Text>
       </ConfirmSheet>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  staticContent: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     gap: spacing.sm,
     paddingTop: spacing.xs,
     paddingHorizontal: spacing.xl,

@@ -24,6 +24,7 @@ import {
   TextInput,
   View,
   type HostInstance,
+  type ScrollViewInstance,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,6 +38,7 @@ import {
   RecordHeader,
   useRecordLeaveGuard,
 } from '@/components/daily/RecordHeader';
+import { useKeyboardHeight } from '@/components/team/useKeyboardHeight';
 import { ta } from '@/i18n/ta';
 import { td } from '@/i18n/td';
 import { useCachedActivity } from '@/queue/hooks';
@@ -151,9 +153,11 @@ export default function DrawingRecordScreen() {
   }>();
   const insets = useSafeAreaInsets();
   const dimensions = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
   const { activity, loading } = useCachedActivity(activityId, promptId);
   const [permission, requestPermission, getPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const captureViewRef = useRef<HostInstance | null>(null);
   const photoUri = useRef<string | null>(null);
   const captureTask = useRef<Promise<void> | null>(null);
@@ -166,6 +170,7 @@ export default function DrawingRecordScreen() {
   const [color, setColor] = useState<string>(DRAWING_COLORS[0].value);
   const [strokeWidth, setStrokeWidth] = useState<number>(DRAWING_WIDTHS[1].value);
   const [note, setNote] = useState('');
+  const [noteFocused, setNoteFocused] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [pickingPhoto, setPickingPhoto] = useState(false);
@@ -191,6 +196,17 @@ export default function DrawingRecordScreen() {
       }
     };
   }, []);
+
+  // Keep the caption field above the keyboard once it opens.
+  useEffect(() => {
+    if (!noteFocused || keyboardHeight <= 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [noteFocused, keyboardHeight]);
 
   // Re-check camera permission when entering the camera stage or returning from OS Settings.
   useFocusEffect(
@@ -432,9 +448,13 @@ export default function DrawingRecordScreen() {
       <RecordHeader eyebrow={activity.studyTitle} title={activity.title} />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.body,
-          { paddingBottom: Math.max(spacing.xxl, insets.bottom + spacing.lg) },
+          {
+            paddingBottom:
+              Math.max(spacing.xxl, insets.bottom + spacing.lg) + keyboardHeight,
+          },
         ]}
         keyboardShouldPersistTaps="handled"
         style={styles.scroll}
@@ -451,6 +471,7 @@ export default function DrawingRecordScreen() {
           activityId={activity.id}
           promptId={activity.promptId}
           types={activity.captureTypes}
+          onBeforeSwitch={leaveGuard.allowSwitch}
         />
 
         {stage === 'background' ? (
@@ -629,7 +650,9 @@ export default function DrawingRecordScreen() {
                 accessibilityLabel={td('record.drawing.noteLabel')}
                 maxLength={100000}
                 multiline
+                onBlur={() => setNoteFocused(false)}
                 onChangeText={setNote}
+                onFocus={() => setNoteFocused(true)}
                 placeholder={td('record.drawing.notePlaceholder')}
                 placeholderTextColor={colors.textMuted}
                 style={styles.input}

@@ -1,11 +1,12 @@
 // Entry detail screen ("/entry/[id]"): displays a captured outbox entry, its media/answer,
 // delivery metadata, and retry/discard controls when an upload fails.
 import { Ionicons } from '@expo/vector-icons';
+import { createAudioPlayer } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -59,6 +60,107 @@ function localFileExists(uri: string | null | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+// Reads a stored duration in milliseconds from an entry payload or media object, when present.
+function storedDurationMs(source: unknown): number | null {
+  if (!source || typeof source !== 'object') {
+    return null;
+  }
+  const record = source as Record<string, unknown>;
+  for (const key of ['durationMs', 'duration_ms']) {
+    const value = record[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return Math.round(value);
+    }
+  }
+  return null;
+}
+
+// Formats milliseconds as m:ss for the audio duration row.
+function formatAudioDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+// Resolves an audio entry's duration from its payload/media metadata or by probing the local file;
+// after upload the file is gone, so the row is omitted when no duration is available.
+function useAudioEntryDuration(entry: OutboxEntry | null): number | null {
+  let stored: number | null = null;
+  let localPath: string | null = null;
+  if (entry?.entryType === 'audio') {
+    stored = storedDurationMs(entry.payload);
+    if (stored === null) {
+      for (const media of entry.media) {
+        const candidate = storedDurationMs(media);
+        if (candidate !== null) {
+          stored = candidate;
+          break;
+        }
+      }
+    }
+    localPath =
+      entry.media.find((media) => media.mimeType.startsWith('audio/'))?.localPath ??
+      null;
+  }
+  const [probed, setProbed] = useState<{ uri: string; ms: number } | null>(null);
+
+  useEffect(() => {
+    if (stored !== null || !localPath || !localFileExists(localPath)) {
+      return;
+    }
+    let active = true;
+    let player: ReturnType<typeof createAudioPlayer> | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+      if (timeout !== null) {
+        clearTimeout(timeout);
+        timeout = null;
+      }
+      if (player !== null) {
+        try {
+          player.remove();
+        } catch {
+          // Already released by the native layer.
+        }
+        player = null;
+      }
+    };
+
+    try {
+      player = createAudioPlayer({ uri: localPath });
+      const readDuration = () => {
+        const seconds = player?.duration ?? 0;
+        if (Number.isFinite(seconds) && seconds > 0) {
+          if (active) {
+            setProbed({ uri: localPath, ms: Math.round(seconds * 1000) });
+          }
+          cleanup();
+        }
+      };
+      interval = setInterval(readDuration, 150);
+      timeout = setTimeout(cleanup, 4000);
+      readDuration();
+    } catch {
+      cleanup();
+    }
+
+    return () => {
+      active = false;
+      cleanup();
+    };
+  }, [localPath, stored]);
+
+  if (stored !== null) {
+    return stored;
+  }
+  return probed && probed.uri === localPath ? probed.ms : null;
 }
 
 function MediaBlock({ entry }: { entry: OutboxEntry }) {
@@ -167,6 +269,7 @@ export default function EntryDetailScreen() {
   const insets = useSafeAreaInsets();
   const bottomPadding = Math.max(spacing.xl, insets.bottom + spacing.lg);
   const { entry, loading } = useOutboxEntry(id);
+  const audioDurationMs = useAudioEntryDuration(entry);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -211,8 +314,16 @@ export default function EntryDetailScreen() {
     { label: td('entry.activity'), value: entry.activityTitle },
     { label: td('entry.origin'), value: entryOrigin(entry) },
     { label: td('entry.recorded'), value: recorded },
-    { label: td('entry.received'), value: received },
   ];
+
+  if (entry.entryType === 'audio' && audioDurationMs !== null && audioDurationMs > 0) {
+    rows.push({
+      label: td('entry.duration'),
+      value: formatAudioDuration(audioDurationMs),
+    });
+  }
+
+  rows.push({ label: td('entry.received'), value: received });
 
   const { latitude, longitude } = entry.payload;
   // Four decimals is ~11 m precision — enough for the participant to recognise where they answered.
