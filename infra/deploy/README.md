@@ -115,6 +115,13 @@ reachable by Prometheus inside the Compose network.
 
 The media worker does not expose metrics and is not scraped.
 
+The alert rules are in `prometheus/alerts.yml`. The `Fieldnote` dashboard shows the alerts that are
+firing at the top; nothing is sent by e-mail. Check the rules with `promtool check rules alerts.yml`
+and run their tests with `promtool test rules alerts.test.yml`, both from `prometheus/`.
+
+Each Traefik limits the requests of one address: 50 per second on the API with a burst of 200, and
+100 per second on media files with a burst of 400. The excess gets 429.
+
 ## Cluster
 
 `compose.cluster.yaml` runs the stack from `architecture.md` as three logical

@@ -78,7 +78,7 @@ and threat. The residual risk of each row is in the sections below.
 | API to PostgreSQL | I: reading the identity table | Read limited to the study owner and administrators, and audited |
 | Media worker to object storage | E: a malicious file exploits ffmpeg | Non-root container. Own database role without access to identities or entry content; ffmpeg runs with a protocol whitelist and a demuxer whitelist. Dropped capabilities are not implemented: the containers keep the default Docker capabilities |
 | Media worker | I: GPS in photos | Metadata stripped when the activity does not ask for location; original not downloadable until processed |
-| Clients to gateways | D: excess of requests | Per-account login lockout and per-IP and per-account limits on account sign-in codes in the API, three API replicas. Rate limits at Traefik are not configured |
+| Clients to gateways | D: excess of requests | Per-account login lockout and per-IP and per-account limits on account sign-in codes in the API, three API replicas. Rate limit per client address at each gateway |
 | Clients to gateways | I: eavesdropping | WireGuard through Tailscale, with HTTPS (ts.net certificate) on top |
 | Scheduler to push service | I: notification text on a lock screen | Texts carry no participant data |
 | Participant app to API | S, I: stealing or losing a recovery code | 80 bits, shown once, stored only as an Argon2id hash with a keyed lookup value; attempts limited per IP and per account. A lost code with no other method cannot be recovered, a declared limit. See participant account |
@@ -116,7 +116,7 @@ Traffic between nodes stays on the `cluster` Docker network, which is not publis
 `edge` network joins the gateways to the API replicas and the Garage S3 endpoints; the database, etcd
 and RabbitMQ are not on it.
 
-Rate limiting at Traefik is not configured. The API throttles logins per account (database lockout) and account sign-in codes per IP and per account; the account sign-in counters are in the memory of each API replica, so with three replicas the effective limit is up to three times the configured one, while the login lockout is in the database and TOTP failures share its counter. The limit on failed invite lookups is in the database (see study codes). This limits abuse by one address or account, not a distributed attack. A TOTP code cannot be replayed within its time step (`last_totp_step`) in login, in TOTP confirmation and in the administrator's erasure confirmation, and an administrator can reset another user's TOTP (`POST /admin/accounts/{id}/reset-totp`, audited).
+Each gateway limits requests per client address: 50 per second on the API with a burst of 200, and 100 per second on media files with a burst of 400; the excess gets 429. The address is the one that the Tailscale gateway writes, and each gateway counts alone. The API throttles logins per account (database lockout) and account sign-in codes per IP and per account; the account sign-in counters are in the memory of each API replica, so with three replicas the effective limit is up to three times the configured one, while the login lockout is in the database and TOTP failures share its counter. The limit on failed invite lookups is in the database (see study codes). This limits abuse by one address or account, not a distributed attack. A TOTP code cannot be replayed within its time step (`last_totp_step`) in login, in TOTP confirmation and in the administrator's erasure confirmation, and an administrator can reset another user's TOTP (`POST /admin/accounts/{id}/reset-totp`, audited).
 
 Tailnet access rules that separate test devices from administration machines are considered, not
 implemented. Gateway addresses are `fieldnote-gw1.<tailnet>.ts.net` and `fieldnote-gw2.<tailnet>.ts.net`; the names go to public certificate transparency logs, which the owner of the tailnet accepted.
@@ -428,7 +428,7 @@ A download does not pass through the API, so the audit log records the issue of 
 for which object and when, so a download stays attributable to a person.
 
 The media worker checks the real type of each file from its first bytes, not from its extension, and
-rejects anything that is not an image, audio or video. The dashboard shows images and plays audio and video inline. Exports use `Content-Disposition: attachment`. The API sets `X-Content-Type-Options: nosniff` on every response. Files under `/media` come straight from Garage through Traefik and do not get the header from the API, and Traefik does not set it, so the content type check by the media worker remains the barrier against a disguised HTML or SVG file there.
+rejects anything that is not an image, audio or video. The dashboard shows images and plays audio and video inline. Exports use `Content-Disposition: attachment`. The API sets `X-Content-Type-Options: nosniff` on every response. Files under `/media` come straight from Garage through Traefik, which adds the same header, and that route is left out of the access log because the signed URLs carry the signature in the query string.
 
 Photos from phones carry GPS coordinates in EXIF, and videos carry them in metadata atoms such as
 those of MP4. ffmpeg copies metadata by default. When the activity does not ask for location, the
@@ -572,9 +572,9 @@ The services connect to PostgreSQL with separate roles (`fieldnote_api`, `fieldn
 | Media worker | Read and write files; update media status | Read identities, accounts or entry content (no privilege on them) |
 | Scheduler | Read studies, activities and availability; write prompts | Access identities or entries (no privilege on them); it has no code for files |
 
-The images of the API, scheduler, media worker and backup run as a non-root user (`USER fieldnote`). The compose file does not
-drop capabilities, does not make file systems read-only and does not mark containers unprivileged explicitly (they are not
-privileged). Images are pinned to a version tag, not to a digest. Dependabot, `pip-audit` and `npm audit` are not configured.
+The images of the API, scheduler, media worker and backup run as a non-root user (`USER fieldnote`). The API,
+outbox relay, scheduler and erasure job also drop all Linux capabilities, have a read-only root file system with `/tmp` in memory,
+and set `no-new-privileges`. The media worker, the backup and the third-party services keep the Docker defaults. Images are pinned to a version tag, not to a digest. Dependabot, `pip-audit` and `npm audit` are not configured.
 
 ## Web application and notifications
 
@@ -663,11 +663,11 @@ study codes with approval and limits; the optional participant account with a re
 encrypted); the device check against joining twice; the volunteer pool with the minimum group of 5; the team field diary (pairing code, device token stored as a hash, revocation, tab ownership, audit events); the audit log with the origin
 of each row (address and browser only for team accounts); erasure requested in the app with the 7-day wait, erasure requests
 passed on by the team, and a job that settles the due erasures; encrypted daily backups that leave out pending erasures, and a copy on another machine;
-HTTPS on both gateways with Tailscale certificates and no port open to the Internet; secrets in env files generated by `cluster.sh init`; a limit of 20 failed invite lookups per client address in 10 minutes; separate PostgreSQL roles per service; triggers that make the audit log append only; `Content-Security-Policy`, `Referrer-Policy` and `nosniff` on API responses; asymmetric backups with the private key off the cluster and a pull to a second server.
+HTTPS on both gateways with Tailscale certificates and no port open to the Internet; secrets in env files that `cluster.sh init` creates; a limit of 20 failed invite lookups per client address in 10 minutes; separate PostgreSQL roles per service; triggers that make the audit log append only; `Content-Security-Policy`, `Referrer-Policy` and `nosniff` on API responses and media files; a rate limit per client address at both gateways; dropped capabilities and read-only file systems in the API, outbox relay, scheduler and erasure job; Prometheus alert rules; asymmetric backups with the private key off the cluster and a pull to a second server.
 
-Not implemented: rate limiting at the gateways (Traefik); a shared
-store for the account sign-in counters (they are per replica); Google sign-in; `cap_drop`, read-only file systems and image digests;
-`nosniff` at Traefik for `/media`; Prometheus alert rules; removing the query string from the `/media` access log; encryption of the volumes and of `participant_identity`; encryption of the overlay network between the VMs; separate RabbitMQ and Garage credentials per service; Dependabot and dependency audits (no workflow or dependabot file exists); the data protection summary. TOTP for
+Not implemented: a shared count of the gateway rate limit (each gateway counts alone); a shared
+store for the account sign-in counters (they are per replica); Google sign-in; `cap_drop` and read-only file systems in the media worker, backup and third-party containers; image digests;
+encryption of the volumes and of `participant_identity`; encryption of the overlay network between the VMs; separate RabbitMQ and Garage credentials per service; Dependabot and dependency audits (no workflow or dependabot file exists); the data protection summary. TOTP for
 researchers is not part of the design, and the security design still waits for validation by the Information Security lecturers.
 
 ## Related documents

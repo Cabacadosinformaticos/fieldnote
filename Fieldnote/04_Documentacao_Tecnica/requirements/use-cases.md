@@ -651,7 +651,7 @@ Main success scenario:
 
 1. The researcher enters the title, a description, the start and end dates and the time zone of the study. The study starts as `draft`.
 2. The researcher chooses the schedule style: `fixed`, `balanced` or `varied`.
-3. The researcher sets `max_prompts_per_day` and `max_prompts_per_slot`. The form says that a suggested slot cap is calculated from the number of participants and their availability; the dashboard does not yet compute that value (FR-26, partly implemented).
+3. The researcher sets `max_prompts_per_day` and `max_prompts_per_slot`. The form suggests a slot cap, calculated from the expected number of participants, their hours per day and the daily maximum (FR-26).
 4. The researcher optionally adds collaborators and chooses how to recruit: with personal invite codes, which are always available (UC10), with a study code for a poster (UC23), and optionally from the volunteer pool, whose criteria are set after the study exists (UC19).
 5. The researcher optionally defines questions for the participants (FR-112): single choice, multiple choice, yes or no, or short text. Every participant who joins is shown them after the consent and may leave them unanswered.
 6. The API creates the study with the researcher as owner and writes the change to the audit log.

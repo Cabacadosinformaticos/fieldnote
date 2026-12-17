@@ -58,7 +58,7 @@ use case IDs to [use cases](use-cases.md).
 Actors: Inês. Use cases: UC8, UC9, UC9b, UC10. Requirements: FR-22 to FR-28, FR-45 to FR-52.
 
 1. Inês signs in to the dashboard and creates the study "Everyday life in the square", with the time zone of Lisbon, 14 participants planned and the schedule style `varied`, because she wants entries from different parts of the day.
-2. She sets `max_prompts_per_day` to 3. The form explains that a `max_prompts_per_slot` is suggested from the number of participants and their availability. The dashboard does not compute the value yet (FR-26), so she sets the slot cap herself.
+2. She sets `max_prompts_per_day` to 3. She types the number of participants she expects and their hours per day, and the form suggests a `max_prompts_per_slot` (FR-26), which she applies.
 3. She adds Duarte as a collaborator.
 4. She defines an activity "A moment in the square". It accepts photo or text, has an expected effort of 3 minutes, requests location, allows free entries up to 2 a day, and carries an instruction that asks participants not to photograph people who have not agreed or house numbers.
 5. She sets the window from 08:00 to 22:00, 2 prompts a day and a minimum gap of 120 minutes. The dashboard shows the expected effort per participant and per day.
@@ -142,7 +142,7 @@ Actors: Tomás, Inês, Carla. Use cases: UC5, UC6, UC11, UC4. Requirements: NFR-
 4. While this happens Tomás sends an entry. The request fails, the API does not confirm it, and the app keeps the entry in its queue.
 5. When the new primary accepts writes, the app resends the entry with the same UUID. The API inserts it and confirms.
 6. Inês's dashboard loses its event connection. After a random delay of 1 to 5 s it reconnects and reloads the entries received since the last one it showed, without duplicates.
-7. Carla sees the node drop in the Grafana dashboard (alert rules are not configured). Later she starts the containers of node 2, which rejoins its clusters and resynchronises.
+7. Carla sees the node drop in the Grafana dashboard, with its alerts at the top. Later she starts the containers of node 2, which rejoins its clusters and resynchronises.
 
 Result: The service keeps running on 2 of 3 members in every cluster. No entry that the API had confirmed is lost, and the entry in flight reaches the server once. This is failure scenario 2 and, for the database primary, scenario 3 of the fault model. On the final deployment each node is a virtual machine, and powering one off is failure scenario 12.
 

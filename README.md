@@ -45,10 +45,8 @@ to a second server, which holds the private key and has a documented restore dri
 abandoned uploads is implemented. The scheduler is evaluated with a reproducible suite
 (`services/scheduler/evaluation/results.md`).
 
-Not done: rate limiting at the gateways (the API limits invite lookups per IP address and
-sign-ins per account and per IP address), Prometheus alert rules, dropping Linux capabilities in
-the containers, `nosniff` at Traefik, and tests with real participants (for ethics reasons, the
-tests use generated data). Push notifications with the app closed, the camera and the microphone
+Not done: encryption at rest of the live data, sending the Prometheus alerts outside Grafana, and
+tests with real participants (for ethics reasons, the tests use generated data). Push notifications with the app closed, the camera and the microphone
 were checked on the authors' own phones on 14 December 2026 and every check passed; no timings were measured. The
 app is built for Android only. The work plan, with owners and dates for every task, is in the
 [Fieldnote - Master Plan](https://github.com/users/Cabacadosinformaticos/projects/7) project.

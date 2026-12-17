@@ -43,7 +43,7 @@ The artificial intelligence component is a constraint satisfaction scheduler imp
 
 Security measures include Argon2id passwords, account lockout, time-limited signed media URLs, removal of location metadata from media, an audit log that the database keeps append-only, one database role for each service, backups encrypted with a public key and pulled to a second server that holds the private key, and erasure of participant data.
 
-The main limits are that the three virtual machines share one physical host, the app was built for Android only, and rate limiting at the gateways is not implemented.
+The main limits are that the three virtual machines share one physical host, the app was built for Android only, and there were no tests with real participants.
 
 ## Context
 
@@ -269,9 +269,8 @@ The airplane mode scenario was also run on 14 December 2026 on the two authors' 
 - There were no tests with real participants, for ethics reasons: the tests use generated data.
 - The app is built and tested for Android only.
 - Access is limited to devices on the project's Tailscale network.
-- Rate limiting at the gateways is not configured (the API limits invite lookups per IP address and
-  throttles sign-in), and there are no Prometheus alert rules. The containers do not drop Linux
-  capabilities, and `nosniff` is not set at Traefik.
+- Each gateway counts its own rate limit, and the Prometheus alerts show only in Grafana. The media
+  worker, the backup and the third-party containers keep the default Linux capabilities.
 - The backups are kept 6 days on the cluster and 7 days on the second server. The longer retention
   never exceeds the 7 days before an erasure started in the app completes.
 - Entries still in the app queue are lost if the app is uninstalled before they are sent.
@@ -282,7 +281,7 @@ The airplane mode scenario was also run on 14 December 2026 on the two authors' 
 ### Future work
 
 - Measure FS8 and push delivery times on physical phones (the 14 December 2026 checks passed but recorded no timings).
-- Add rate limiting at the gateways and Prometheus alert rules.
+- Send the Prometheus alerts outside Grafana.
 - Predict the chance that a participant answers at a time that fits their situation, using live
   phone context. The scheduler already uses the share of answers by part of the day.
 - Include the media processing queue in the load model, and adjust planned prompts to live phone
