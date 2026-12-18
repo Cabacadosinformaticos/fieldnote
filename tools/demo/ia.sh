@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Guided tour of the scheduler (the AI of Fieldnote), about 2 minutes, live from the cluster.
+# Guided tour of the scheduler (the AI of Fieldnote), about 2 minutes, on the cluster.
 #
 # The AI is a constraint satisfaction problem (CSP) solver: for every participant and day it
 # chooses WHEN each prompt is sent. It is not machine learning. This script shows its work in
-# the real database and logs, so the jury sees data and not slides.
+# the real database and logs.
 #
 # Usage: bash tools/demo/ia.sh [plano|restricoes|novo|lider|ac3|testes|tudo] [-y]
 #   plano       the plan of the day: solver runs (plan_run) and the prompts per participant
@@ -17,7 +17,7 @@
 #
 # Everything is read-only except "novo", which adds ONE pending prompt request through the
 # same function the API uses (services.prompt_requests.create_prompt_requests). The study to
-# use is chosen by title: IA_ESTUDO="Viver o Jardim" is the default.
+# use is chosen by title: IA_ESTUDO="Comprar no bairro" is the default.
 
 DEMO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$DEMO_DIR/comum.sh"
@@ -34,7 +34,7 @@ for arg in "$@"; do
   esac
 done
 
-TITULO_ESTUDO="${IA_ESTUDO:-Viver o Jardim da Estrela}"
+TITULO_ESTUDO="${IA_ESTUDO:-Comprar no bairro: os mercados de Lisboa}"
 SCHEDULER_DIR="$REPO_ROOT/services/scheduler"
 
 # Pause between sections when somebody is at the keyboard.
@@ -63,7 +63,7 @@ DIA="$(sql_ro "SELECT coalesce(
     (SELECT max(q.plan_date) FROM prompt q JOIN participant p ON p.id = q.participant_id WHERE p.study_id = '$ESTUDO_ID'));" -At)"
 HOJE="$(sql_ro "SELECT (now() AT TIME ZONE 'Europe/Lisbon')::date;" -At)"
 
-titulo "Fieldnote: o planeador (IA)"
+titulo "Fieldnote: o escalonador (IA)"
 nota "Estudo: ${C_B}$ESTUDO_NOME${C_0}"
 if [ -z "$DIA" ]; then
   erro_msg "Este estudo ainda nao tem pedidos planeados."
@@ -184,12 +184,12 @@ with SessionLocal() as s:
     print("OK", out[0].id, person.alias, activity.title)'
 
 seccao_novo() {
-  titulo "3. AO VIVO: pedir um prompt agora e ver o planeador reagir"
+  titulo "3. Pedir um prompt agora e ver o escalonador reagir"
   local replica no api n saida id alias atividade i estado
   replica="$(lease_replica)" || { erro_msg "nenhuma replica tem a reserva viva"; return; }
   no="${replica#scheduler}"
   nota "Quem planeia e a replica ${C_B}$replica${C_0} (a que tem a reserva). O pedido e so uma linha na base de dados:"
-  nota "o planeador ve-a no ciclo seguinte (5 s), aplica as MESMAS restricoes duras e decide a hora."
+  nota "o escalonador ve-a no ciclo seguinte (5 s), aplica as MESMAS restricoes duras e decide a hora."
   nota "Isto equivale a carregar em 'Enviar agora' no portal, para um participante sem notificacoes reais."
   cmd_mostra "docker exec -i api python - <estudo>     # services.prompt_requests.create_prompt_requests(...)"
   saida=""
@@ -199,11 +199,11 @@ seccao_novo() {
   case "$saida" in
     OK*) ;;
     *) erro_msg "  nao foi possivel criar o pedido: $(printf '%s' "${saida:-sem resposta}" | cut -c1-60)"
-       nota "  (o estudo tem de estar 'running'; no dia da defesa esta)"; return ;;
+       nota "  (o estudo tem de estar 'running')"; return ;;
   esac
   read -r _ id alias atividade <<< "$saida"
   ok_msg "  pedido $id criado para $alias (atividade: ${saida#OK $id $alias })"
-  nota "A acompanhar o pedido (tabela prompt_request) e o log do planeador:"
+  nota "A acompanhar o pedido (tabela prompt_request) e o log do escalonador:"
   local desde
   desde="$(date +%s)"
   for i in $(seq 1 30); do
@@ -213,7 +213,7 @@ seccao_novo() {
     sleep 1
   done
   nota ""
-  nota "Log do planeador ($replica), so as linhas deste pedido:"
+  nota "Log do escalonador ($replica), so as linhas deste pedido:"
   ssh_no "$no" "docker logs --since 60s $replica 2>&1 | grep -E 'immediate prompt|prompt request|lease'" | tail -4 | cut -c1-98 | sed 's/^/  /'
   nota ""
   nota "O resultado: o pedido, o novo prompt (occurrence 1000 ou mais = pedido imediato) e o tempo de resposta:"
@@ -222,14 +222,14 @@ seccao_novo() {
        coalesce(to_char(q.scheduled_at AT TIME ZONE 'Europe/Lisbon', 'HH24:MI'), '-') AS hora,
        coalesce(q.status::text, '-') AS prompt, coalesce(q.occurrence::text, '-') AS occurrence
   FROM prompt_request r LEFT JOIN prompt q ON q.id = r.prompt_id WHERE r.id = '$id';"
-  nota "Se o motivo for outside_availability ou daily_cap, o planeador recusou: respeitou as restricoes."
+  nota "Se o motivo for outside_availability ou daily_cap, o escalonador recusou: respeitou as restricoes."
 }
 
 # ---------------------------------------------------------------- 4. leader
 
 seccao_lider() {
   titulo "4. Eleicao de lider: quem planeia"
-  nota "Duas replicas do planeador correm, mas so uma trabalha: a que tem a linha da tabela leader_lease."
+  nota "Duas replicas do escalonador correm, mas so uma trabalha: a que tem a linha da tabela leader_lease."
   nota "Renova de 5 em 5 s, validade de 15 s; se morrer, a outra toma-a (FS11: 16,9 s, alvo 20 s)."
   cmd_mostra "SELECT * FROM leader_lease;"
   tabela "SELECT name, holder, expires_at AT TIME ZONE 'Europe/Lisbon' AS expira, (expires_at > now()) AS viva,
@@ -240,7 +240,7 @@ seccao_lider() {
     printf '  scheduler%s: %s\n' "$n" "$(ssh_no "$n" "docker ps --filter name=scheduler$n --format '{{.Status}}'")"
     ssh_no "$n" "docker logs scheduler$n 2>&1 | grep -E 'acquired the scheduler lease|lost the scheduler lease|replica .* started' | tail -2" | cut -c1-96 | sed 's/^/    /'
   done
-  nota "Para o ver mudar ao vivo: bash tools/demo/falhas.sh agendador"
+  nota "Para o ver mudar: bash tools/demo/falhas.sh agendador"
 }
 
 # ---------------------------------------------------------------- 5. AC-3 counterexample
@@ -274,7 +274,7 @@ seccao_testes() {
      tests/test_optimality.py tests/test_conflict_bound.py tests/test_receptivity.py 2>&1) | tr -d '\r' | tail -3 | sed 's/^/  /'
   local total
   total="$(cd "$SCHEDULER_DIR" && $py -m pytest --noconftest --collect-only -q -p no:cacheprovider tests 2>&1 | tr -d '\r' | tail -1)"
-  nota "  Na suite do planeador inteira: $total"
+  nota "  Na suite do escalonador inteira: $total"
 }
 
 # ---------------------------------------------------------------- run

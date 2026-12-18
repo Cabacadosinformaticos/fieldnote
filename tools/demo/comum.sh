@@ -43,7 +43,7 @@ titulo() {
   printf '\n%s==%s%s%s\n' "$C_T" "$text" "$(printf '=%.0s' $(seq 1 "$fill"))" "$C_0"
 }
 
-# A line of normal narration and a line of "what is about to run" (so the jury sees the command).
+# A line of normal narration and a line of "what is about to run" (so the command is visible).
 nota() { printf '%s\n' "$*"; }
 cmd_mostra() { printf '%s$ %s%s\n' "$C_WARN" "$(printf '%s' "$*" | cut -c1-96)" "$C_0"; }
 ok_msg() { printf '%s%s%s\n' "$C_OK" "$*" "$C_0"; }
@@ -201,5 +201,5 @@ lease_replica() {
   printf '%s\n' "${s%%:*}"
 }
 
-# Anything the jury should be able to cut from the screen to read later goes through here.
+# Anything worth copying from the screen to read later goes through here.
 linha() { printf '%s\n' "----------------------------------------------------------------------------------------------------" | cut -c1-"${1:-98}"; }

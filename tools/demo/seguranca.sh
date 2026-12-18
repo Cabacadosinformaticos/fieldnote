@@ -158,4 +158,24 @@ done
 nota "A API liga-se como: ${C_B}${utilizador:-?}${C_0} (so o utilizador, a palavra-passe nao e mostrada)"
 super="$(sql_ro "SELECT rolsuper FROM pg_roles WHERE rolname = '${utilizador:-x}';" -At)"
 if [ "$super" = f ]; then ok_msg "  => a role da API NAO e superutilizadora"; else erro_msg "  => verifica a role da API"; fi
+
+# ---------------------------------------------------------------- 7. Containers and gateways
+
+pausa
+titulo "7. Contentores com o minimo e limite de pedidos nos gateways"
+nota "API, outbox, escalonador e apagamentos: sem capabilities, disco so de leitura, utilizador sem privilegios."
+cmd_mostra "docker inspect api1 scheduler1 outbox-relay1 erasure-job1"
+ssh_no 1 "docker inspect api1 scheduler1 outbox-relay1 erasure-job1 --format '  {{.Name}}  utilizador={{.Config.User}}  cap_drop={{.HostConfig.CapDrop}}  so_leitura={{.HostConfig.ReadonlyRootfs}}'" | tr -d /
+cmd_mostra "docker exec api1 touch /app/teste"
+ssh_no 1 "docker exec api1 touch /app/teste 2>&1" | sed 's/^/  /'
+nota "Ficheiros (/media): o gateway junta o nosniff e esta rota nao entra no registo de acessos (os URLs tem assinatura)."
+cmd_mostra "curl -I $GW1_URL/media/x"
+curl -s -m 8 -o /dev/null -D - "$GW1_URL/media/x" | tr -d '\r' | grep -iE '^(HTTP|x-content-type)' | sed 's/^/  /'
+nota "Limite por endereco: 50 pedidos por segundo, com rajada de 200. Mando 600 seguidos, do portatil:"
+cmd_mostra "curl --parallel $GW2_URL/api/v1/health?[1-600]"
+codigos="$(curl -s -m 20 -Z --parallel-max 100 -o /dev/null -w '%{http_code}\n' "$GW2_URL/api/v1/health?[1-600]" | sort | uniq -c)"
+printf '%s\n' "$codigos" | sed 's/^/  /'
+if printf '%s' "$codigos" | grep -q ' 429'; then ok_msg "  => o gateway respondeu 429 (demasiados pedidos) ao excesso"; else erro_msg "  => nenhum 429: o limite nao foi atingido"; fi
+outro="$(ssh_no 2 "curl -s -m 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8092/api/v1/health")"
+if [ "$outro" = 200 ]; then ok_msg "  => outro cliente, no mesmo instante: 200 (o limite e por endereco)"; else erro_msg "  => outro cliente: $outro"; fi
 printf '\n'

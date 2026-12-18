@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Live fault demo for the final defence (distributed systems, 5 minutes).
 #
-# One scenario per run. Every run does the same seven steps, so the jury always sees the
+# One scenario per run. Every run does the same seven steps, so the output always shows the
 # same story:
 #   1. state before   Patroni, RabbitMQ, Garage, both gateways, scheduler leader, entry count
 #   2. load           the load generator (tools/loadgen) sends entries through the gateways
@@ -14,7 +14,7 @@
 #   7. evidence       transcript and logs saved in tools/demo/out/<timestamp>-<scenario>/
 #
 # Usage: bash tools/demo/falhas.sh [no1|lider|replica|rede|gateway|agendador|storage] [-y]
-#   no1        stop every container of node 1 (the guide's main fault, slide 7). Default.
+#   no1        stop every container of node 1 (the main scenario). Default.
 #   lider      kill the Patroni leader (PostgreSQL primary)
 #   replica    kill the synchronous replica
 #   rede       cut one node off the cluster network (network partition)
@@ -52,13 +52,13 @@ export FIELDNOTE_TARGET=nodes
 
 if [ -z "$CENARIO" ]; then
   if [ "$AUTO" -eq 0 ] && [ -t 0 ]; then
-    titulo "Falhas ao vivo: escolhe o cenario"
+    titulo "Falhas: escolhe o cenario"
     nota "  1) no1        parar o no 1 inteiro (cenario principal)"
     nota "  2) lider      matar a lider da base de dados"
     nota "  3) replica    matar a replica sincrona"
     nota "  4) rede       isolar um no da rede do cluster"
     nota "  5) gateway    parar o gateway 1"
-    nota "  6) agendador  matar o planeador ativo"
+    nota "  6) agendador  matar o escalonador ativo"
     nota "  7) storage    matar um no do armazenamento de objetos"
     read -rp "Numero (Enter = 1): " escolha
     case "${escolha:-1}" in
@@ -167,7 +167,7 @@ estado_cluster() {
   g2="$(http_codigo "$GW2_URL")"
   nota "${C_B}Gateways${C_0}  gateway 1: $(cor_http "$g1")   gateway 2: $(cor_http "$g2")"
   lease="$(lease_estado)" || lease="?"
-  nota "${C_B}Planeador${C_0}  reserva (leader_lease): ${lease}"
+  nota "${C_B}Escalonador${C_0}  reserva (leader_lease): ${lease}"
   entradas="$(sql_ro "SELECT count(*) FROM entry;" -At)" || entradas="?"
   nota "${C_B}Base de dados${C_0}  entradas guardadas (tabela entry): ${entradas}"
 
@@ -455,7 +455,7 @@ definir_cenario() {
   case "$CENARIO" in
     no1)
       C_TITULO="Parar o no 1 inteiro (todos os contentores da VM fieldnote-n1)"
-      C_DIZER="Vou parar todos os contentores do no 1: base de dados, gateway 1, RabbitMQ, Garage e planeador desse no."
+      C_DIZER="Vou parar todos os contentores do no 1: base de dados, gateway 1, RabbitMQ, Garage e escalonador desse no."
       C_MEDIA=0; C_MIN=2.2
       C_ALVO_FALHA=45; C_ALVO_FULL=90
       C_BASE_ALVO="alvo da BD 45 s (modelo de falhas); recuperacao 90 s (alvo da demo)"
@@ -477,7 +477,7 @@ definir_cenario() {
       evento "RabbitMQ so tem 2 nos a correr" ev_rmq2
       evento "Garage so tem 2 nos saudaveis" ev_gar2
       [ "$OLD_LEADER" = pg1 ] && evento "base de dados sem lider (escritas em pausa)" ev_sem_lider
-      [ "$OLD_LEASE" = scheduler1 ] && evento "planeador: a reserva passou para outra replica" ev_lease_moveu
+      [ "$OLD_LEASE" = scheduler1 ] && evento "escalonador: a reserva passou para outra replica" ev_lease_moveu
       evento "FAILOVER: lider e replica sincrona nos nos que sobram, gateway 2 a responder" c_falha_ok
       ;;
     lider)
@@ -573,10 +573,10 @@ definir_cenario() {
       evento "gateway 1 deixou de responder; o gateway 2 continua a servir" c_falha_ok
       ;;
     agendador)
-      [ -n "$OLD_LEASE" ] || { erro_msg "nao sei quem tem a reserva do planeador"; exit 2; }
+      [ -n "$OLD_LEASE" ] || { erro_msg "nao sei quem tem a reserva do escalonador"; exit 2; }
       INJ_NODE="${OLD_LEASE#scheduler}"
-      C_TITULO="Matar o planeador ativo ($OLD_LEASE, o que tem a reserva)"
-      C_DIZER="O planeador tem duas replicas e so uma trabalha, por uma reserva na base de dados. Vou matar a ativa."
+      C_TITULO="Matar o escalonador ativo ($OLD_LEASE, o que tem a reserva)"
+      C_DIZER="O escalonador tem duas replicas e so uma trabalha, por uma reserva na base de dados. Vou matar a ativa."
       C_MEDIA=0; C_MIN=1; C_HOLD=8
       C_ALVO_FALHA=20; C_ALVO_FULL=60
       C_BASE_ALVO="alvo 20 s (modelo de falhas); reposicao 60 s (alvo da demo)"
@@ -587,7 +587,7 @@ definir_cenario() {
       c_baixo() { [ "$LEASE_VIVA" != true ] || [ "$LEASE" != "$OLD_LEASE" ]; }
       c_falha_ok() { [ "$LEASE_VIVA" = true ] && [ "$LEASE" != "$OLD_LEASE" ] && [ "$LEASE" != "-" ]; }
       c_completo_ok() { [ "$RESTORED" = 1 ] && [ -n "$RES_PID" ] && ! kill -0 "$RES_PID" 2>/dev/null && [ "$LEASE_VIVA" = true ]; }
-      evento "FAILOVER: a outra replica tomou a reserva do planeador" c_falha_ok
+      evento "FAILOVER: a outra replica tomou a reserva do escalonador" c_falha_ok
       ;;
     storage)
       INJ_NODE=2
@@ -775,7 +775,7 @@ for i in $(seq "$BASE_TICKS" -1 1); do
   d=$(( 1000 - ($(now_ms) - t0) )); [ "$d" -gt 0 ] && sleep "$(awk -v d="$d" 'BEGIN{printf "%.2f", d/1000}')"
 done
 
-# Step 4: the fault. The command is printed first, so the jury sees what really runs.
+# Step 4: the fault. The command is printed first, so it is clear what really runs.
 titulo "4. A INJETAR A FALHA"
 nota "$C_DIZER"
 cmd_mostra "$INJ_SHOW"
