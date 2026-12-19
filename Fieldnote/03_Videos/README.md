@@ -7,6 +7,9 @@ Both videos are 1920×1080, H.264 with AAC audio, in English with a narrated voi
 | [fieldnote-explainer-en.mp4](fieldnote-explainer-en.mp4) | Demonstration, "One photo": a photo taken at a market stall is followed through the whole platform. A researcher sets up a study in the portal, a shopper joins by scanning a poster and chooses their hours, the scheduler plans the prompts, the entry is recorded offline and sent later, and it reaches the researcher intact even when a node fails | 2:27 |
 | [fieldnote-promo-en.mp4](fieldnote-promo-en.mp4) | Short presentation of the product for researchers | 0:44 |
 
+Each video has a cover image, also embedded in the MP4 file: [fieldnote-explainer-en-cover.png](fieldnote-explainer-en-cover.png)
+and [fieldnote-promo-en-cover.png](fieldnote-promo-en-cover.png) (3840×2160).
+
 The final presentation was given live on 18 December 2026.
 
 ## Credits
