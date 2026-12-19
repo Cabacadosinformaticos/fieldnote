@@ -6,7 +6,7 @@
 # after the boot (every container restarts with the Docker daemon).
 #
 # `qm stop` is a power-off, not a shutdown: nothing flushes. It never destroys the VM. The
-# Proxmox host is reached with ssh $PROXMOX_SSH (default bifrost-ts, passwordless sudo) and the
+# Proxmox host is reached with ssh $PROXMOX_SSH (default proxmox-host, passwordless sudo) and the
 # VM ids are 261, 262 and 263 for nodes 1, 2 and 3 (override with VMID_BASE=260).
 #
 # Usage: FIELDNOTE_TARGET=nodes bash infra/chaos/fs12-stop-vm.sh [node1|node2|node3]
@@ -17,7 +17,7 @@ export FIELDNOTE_TARGET=nodes
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
 SCENARIO="FS12 stop a whole VM"
-PROXMOX_SSH="${PROXMOX_SSH:-bifrost-ts}"
+PROXMOX_SSH="${PROXMOX_SSH:-proxmox-host}"
 VMID_BASE="${VMID_BASE:-260}"
 TARGET_NODE="${1:-node1}"
 case "$TARGET_NODE" in

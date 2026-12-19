@@ -33,6 +33,9 @@ The credentials above are the local development defaults of the repository.
 
 ## Load generator
 
-`tools/loadgen` sends entries with media through the gateways. Its measurements are the two entry-load fault scenarios:
-FS5 (45 entries sent, 45 confirmed while a storage node was killed) and FS10 (120 sent, 120 confirmed while a gateway was
-stopped). See [fault-runs](fault-runs/README.md). No stand-alone throughput benchmark was run.
+`tools/loadgen` sends entries with media through the gateways. Its measurements are the two entry-load fault scenarios
+over four runs each on the three-VM cluster (`infra/chaos/results/20261210-vm-per-node-repeats/summary-runs1-4.md`):
+FS5 (322 entries sent, 322 confirmed across four runs — 61, 120, 26 and 115 — while a storage node was killed, 0 lost,
+0 duplicated) and FS10 (480 sent, 480 confirmed — 120 per run — while a gateway was stopped, 0 lost, 0 duplicated). On
+the earlier single-VM cluster the four-run totals were 119/119 for FS5 (45/45 in run 1) and 480/480 for FS10 (120/120
+in run 1). See [fault-runs](fault-runs/README.md). No stand-alone throughput benchmark was run.

@@ -54,8 +54,8 @@ runs the pull against `http://127.0.0.1:8090` and closes the tunnel. Traefik's
 (`172.18.0.0/16`, docker_gwbridge); a request through the public gateways
 reaches Traefik over the overlay and gets 403 before Garage sees it.
 
-What runs today: container `fieldnote-offsite` (CT 320, 192.168.1.29) on the
-group's second server, 512 MiB, archives on a separate 20 GiB volume at
+What runs today: container `fieldnote-offsite` (192.168.1.29) on a second
+Proxmox server, 512 MiB, archives on a separate 20 GiB volume at
 `/srv/backups`, env in `/root/.fieldnote/offsite.env`. This container is also
 the recovery machine: the private key was generated there and never left it.
 

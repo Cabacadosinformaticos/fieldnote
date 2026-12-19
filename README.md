@@ -123,7 +123,7 @@ cd services/scheduler && uv run pytest -q      # also needs the dev stack
 cd services/media-worker && uv run pytest -q
 cd services/backup && uv run pytest -q
 cd tools/loadgen && uv run pytest -q
-cd services/scheduler && uv run python -m scheduler.evaluate   # scheduler evaluation tables, no database
+cd services/scheduler && uv run python -m scheduler.evaluation_suite   # scheduler evaluation tables (add --quick for a fast run), no database
 npm --prefix apps/dashboard run lint && npm --prefix apps/dashboard run build
 cd apps/mobile && npx tsc --noEmit && npx expo lint
 ```
@@ -201,8 +201,8 @@ The design was reviewed by the lecturers: the Artificial Intelligence lecturer a
 scheduler on 1 October 2026, the Distributed Systems lecturer approved the architecture and the
 stack on 5 October 2026, the Software Engineering lecturer approved the project on 7 October
 2026, and the Projeto de Desenvolvimento de Software lecturer approved the whole repository, from
-the UML models to the stack. The security design still waits for validation by the Information
-Security lecturers.
+the UML models to the stack. The Information Security lecturers validated the security design in the same
+period.
 
 ## Documentation
 

@@ -21,6 +21,22 @@ Not in this table:
 - Four earlier attempts made while no standby scheduler was running were discarded as invalid and are not copied.
 - The load test (T5, `tools/loadgen` against the scheduler) was not executed in this series.
 
-The method, scripts and the other tests (T1 new participant on the same day: plan created 19.3 s after the availability was
-set; T2 participant without a push token: prompt sent 2.9 s after its time) are described in
-`_private/entregas/ia-m3/testes-dinamicos.md` of the repository, which is in Portuguese.
+## Method and other tests
+
+Each test calls the live API on the three-VM cluster and queries PostgreSQL for the resulting `prompt_request`, `prompt`
+and scheduler lease timestamps (see [scheduler.md](../../../04_Documentacao_Tecnica/scheduler.md) for the immediate-request
+and lease design):
+
+- **T1, new participant on the same day:** a test participant joins a running study and declares availability for the
+  current day; the scheduler detects the change on its replan poll (10 s) and creates the same-day plan 19.3 s after
+  availability is set.
+- **T2, participant without a push token:** a scheduled prompt for a participant with no Expo push token is still marked
+  `sent` 2.9 s after its scheduled time, so the app fetches it on open.
+- **T3, send now:** `POST /studies/{id}/prompt-requests` returns 202; the scheduler leader picks up the pending request,
+  places it in the first feasible 15-minute slot and marks it `planned` and `sent`.
+- **T4a / T4b, leader failover:** with a pending immediate request, the active scheduler leader is stopped with
+  `docker stop` (T4a, clean lease release) or killed with `docker kill` (T4b, standby waits for the 15 s lease TTL); the
+  standby acquires the lease and processes the request once.
+- **Minimum-gap check (`GAP` in `rep_results.jsonl`):** two immediate requests sent 11 s apart for the same participant
+  with a 60-minute minimum gap; the first becomes `planned` (`occurrence` 1000) and the second becomes `unplanned` with
+  reason `min_gap_infeasible`.

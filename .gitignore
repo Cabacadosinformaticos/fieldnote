@@ -45,10 +45,12 @@ Fieldnote/04_Documentacao_Tecnica/diagrams/*.py
 
 # Secrets of a server deployment of the cluster.
 infra/deploy/api.env
+infra/deploy/secrets/
 !infra/chaos/results/**/*.log
 
 # Local files written by the tools (demo logins)
 .local/
 
-# Evidence written by the live demo scripts (tools/demo)
+# Evidence and local config for the live demo scripts (tools/demo)
 tools/demo/out/
+tools/demo/local.env

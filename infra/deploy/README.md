@@ -9,7 +9,10 @@ service is in the `dev` profile.
 
 ```sh
 cp .env.example .env
-docker compose --profile dev up -d --build
+mkdir -p secrets
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out backup_private.pem   # keep this file off the cluster
+openssl pkey -in backup_private.pem -pubout -out secrets/backup_public.pem
+docker compose --profile dev up -d --build --wait
 ```
 
 ## Stop and reset
@@ -23,13 +26,13 @@ docker compose --profile dev down -v       # stop and delete all data
 
 | Service | URL / port |
 |---|---|
-| Traefik gateway | http://localhost:8080 |
-| API health | http://localhost:8080/api/v1/health |
-| Media (Garage, path-style) | http://localhost:8080/media/ |
-| Traefik dashboard (dev only) | http://localhost:8081/dashboard/ |
-| Mailpit UI | http://localhost:8025 |
+| Traefik gateway | http://127.0.0.1:8080 |
+| API health | http://127.0.0.1:8080/api/v1/health |
+| Media (Garage, path-style) | http://127.0.0.1:8080/media/ |
+| Traefik dashboard (dev only) | http://127.0.0.1:8081/dashboard/ |
+| Mailpit UI | http://127.0.0.1:8025 |
 | Mailpit SMTP | `mailpit:1025` on the `cluster` network |
-| RabbitMQ management | http://localhost:15672 |
+| RabbitMQ management | http://127.0.0.1:15672 |
 | Prometheus | http://127.0.0.1:9090 |
 | Grafana | http://127.0.0.1:3000 |
 | PostgreSQL | `127.0.0.1:5432`, user and database `fieldnote` |
@@ -214,8 +217,8 @@ Garage ~5 MiB, API ~70 MiB, Traefik ~20 MiB. The dev stack adds about 290 MiB.
 ## Cluster with one VM per node
 
 `compose.cluster.yaml` keeps the three logical nodes on one Docker host. The deployment of the final
-delivery runs **one VM per node** on the Proxmox host bifrost: `fieldnote-n1` (192.168.1.26, VM 261),
-`fieldnote-n2` (192.168.1.27, VM 262) and `fieldnote-n3` (192.168.1.28, VM 263). Each VM has its own
+delivery runs **one VM per node** on one Proxmox host: `fieldnote-n1` (192.168.1.26),
+`fieldnote-n2` (192.168.1.27) and `fieldnote-n3` (192.168.1.28). Each VM has its own
 Compose file, `compose.node1.yaml`, `compose.node2.yaml` and `compose.node3.yaml`, generated from
 `compose.cluster.yaml` by `gen-node-compose.py` (`python gen-node-compose.py --check` fails when
 they are stale).
