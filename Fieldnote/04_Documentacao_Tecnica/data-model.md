@@ -1,9 +1,9 @@
 # Data model
 
-Status: implemented, 15 December 2026. The tables and columns below match the SQLAlchemy models and the Alembic migrations through
+Status: implemented, 17 December 2026. The tables and columns below match the SQLAlchemy models and the Alembic migrations through
 `0015_team_diary` (`0001` initial schema, `0002` erasure file deletions, password reset tokens and consent text, `0003` and `0004` TOTP
 confirmation and the temporary-password flag replaced by the email-link flow, `0005` plan run time, `0006` display of free entries on Today, `0007`
-account names, origin of audit rows and erasure requests, `0008_prompt_requests_plan_run` the table `prompt_request` and the columns `plan_run.score` and `plan_run.cut_reason`, `0009_consent_snapshot` `study.consent_version`, `consent.text` and the table `invite_attempt`, `0010_totp_last_step` `user_account.last_totp_step`, `0012_audit_log_append_only` the triggers on `audit_log`, `0013_participant_left_at` `participant.left_at`, `0014_wave3_features` the research context described below, and `0015_team_diary` `study.kind` and the tables of the team field diary). There is no migration `0011`: the `down_revision` of `0012` is `0010`. The history of the design is that it was written on 29 September 2026, extended on 2 October
+account names, origin of audit rows and erasure requests, `0008_prompt_requests_plan_run` the table `prompt_request` and the columns `plan_run.score` and `plan_run.cut_reason`, `0009_consent_snapshot` `study.consent_version`, `consent.text` and the table `invite_attempt`, `0010_totp_last_step` `user_account.last_totp_step`, `0012_audit_log_append_only` the triggers on `audit_log`, `0013_participant_left_at` `participant.left_at`, `0014_wave3_features` the research context described below, and `0015_team_diary` `study.kind` and the tables of the team diary). There is no migration `0011`: the `down_revision` of `0012` is `0010`. The history of the design is that it was written on 29 September 2026, extended on 2 October
 2026 (volunteer pool, participant state, several studies on one phone, invite codes with study codes, approval, exclusion of pending erasures from backups,
 optional account, device check) and on 18 October 2026 with the changes after the interviews of October 2026 (R09): study questions and answers, availability
 as intervals and the record of the response scale. Background jobs that the text below calls for and that are not implemented are listed under
@@ -11,7 +11,7 @@ as intervals and the record of the response scale. Background jobs that the text
 
 ![Data model](diagrams/data-model.svg)
 
-*Figure 5. Data model. Solid lines are foreign keys; dashed lines are logical references without a foreign key (the outbox, the audit log and the scheduler lease).*
+*Figure 1. Data model. Solid lines are foreign keys; dashed lines are logical references without a foreign key (the outbox, the audit log and the scheduler lease).*
 
 ## Why the model looks like this
 
@@ -242,6 +242,8 @@ Three changes adopted after the interviews of October 2026 (R09) add data. None 
 
 Constraints and rules of this migration: `entry.route` has the check `route_valid` (JSON array of at most 2,000 elements) and `weather` the check `weather_valid` (JSON object); a missing route or weather is SQL NULL, not JSON `null`. The API stores `weather` only with a location in the same entry and a `fetched_at` within 15 minutes of `recorded_at`. Route points must lie between 6 hours before and 2 minutes after `recorded_at`, and the activity must have `track_route` (`422 route_not_requested` or `route_out_of_window`). `from_gallery` is allowed only for photo and video entries and `captured_at` only with it (`captured_at_invalid`). A drawing entry needs exactly one PNG and optionally one background image (`drawing_media_invalid`). The `entry_type` enum gains `drawing`, and so does the check `ck_activity_entry_types_valid`. `choice` activities keep their options in `activity.options.choices`, and the `choice` of an entry must be one of them (`choice_invalid`). `field_note.owner_user_id` cascades on user delete and `field_note` has a coordinate-pair check. Names in `activity_template` are unique per owner without regard to case (`uq_activity_template_owner_name` on `lower(name)`).
 
+**Team diary.** Migration `0015_team_diary` adds the `study_kind` enum (`participants`, `team`) and column `study.kind` (default `participants`), plus five tables for shared team studies: `team_device` (paired researcher phones, `label` 1–80 chars, unique `token_hash`), `team_pairing` (single-use 10-minute pairing codes stored as unique `code_hash`), `diary_tab` (per-researcher tabs, `name` 1–60 chars, `position`, `version`, `deleted_at` tombstone), `diary_note` (client-generated UUID, `kind` in `note` or `conversation`, `title` up to 200 chars, `body` up to 50,000 chars, `taken_at`, optional paired `latitude`/`longitude` and `accuracy_m`, `weather` JSON object, `marks` JSON array, `version`, `updated_by_user_id`, `deleted_at` tombstone) and `diary_note_media` (ordered links from `note_id` to unique `media_object_id`). Deleting a `user_account` sets `diary_tab.owner_user_id`, `diary_note.author_user_id` and `diary_note.updated_by_user_id` to null so team notes are preserved.
+
 ## Main entities
 
 | Entity | Purpose |
@@ -269,7 +271,7 @@ Constraints and rules of this migration: `entry.route` has the check `route_vali
 | `plan_run` | One run of the scheduler for a study and a day: whether it finished or was cut by the time limit, nodes expanded, prompts planned and unplanned, solve time, `score` (the soft score of the plan), `cut_reason` (why the search stopped) and when it ran |
 | `prompt_request` | A researcher's request to send an activity to a participant now ("Enviar agora"): `study_id`, `activity_id`, `participant_id`, `requested_by` (null if the user is deleted), `requested_at`, `status` (`pending`, `planned` or `unplanned`), `prompt_id` (set null if the prompt is deleted), `reason` (the unplanned reason) and `processed_at`. A partial index serves the scheduler's query for pending requests. The scheduler turns a pending request into a prompt with occurrence of 1000 or more, or records why it could not (see [scheduler](scheduler.md)) |
 | `invite_attempt` | One failed invite lookup or accept: `ip_hash` (SHA-256 of the client address with a fixed salt; the address is never stored) and `created_at`. Rows older than the window are pruned on write. It gives the limit of 20 failures per 10 minutes per client address, shared by all API replicas |
-| `media_object` | A file in object storage attached to an entry or a field note, with `object_key`, `mime_type`, `size_bytes`, its checksum and status: `pending` from the moment an upload URL is issued, then `uploaded`, `processed` or `failed`. Field-note files have a null `entry_id` |
+| `media_object` | A file in object storage attached to an entry, a field note or a team diary note, with `object_key`, `mime_type`, `size_bytes`, its checksum and status: `pending` from the moment an upload URL is issued, then `uploaded`, `processed` or `failed`. Field-note and team-diary files have a null `entry_id` |
 | `field_note` | A researcher's field notebook entry: owner (`owner_user_id`), `title`, `body`, `taken_at`, an optional `latitude` and `longitude` pair, and `created_at` and `updated_at` |
 | `field_note_media` | Ordered links (`position`) from a field note to its media objects. The pair (`field_note_id`, `media_object_id`) is the primary key and each media object is unique, so it belongs to at most one note |
 | `activity_template` | An owner's reusable activity template: `name`, JSON object `payload` with the activity fields, and `created_at`. Names are unique per owner without regard to case |
@@ -294,7 +296,7 @@ These behaviours are written in the text above as part of the model and are not 
 
 The erasure job now also covers what earlier versions of this list named: deletion of published `outbox_event` rows after 7 days, automatic decline of waiting entries when a study code ends, `pool_invitation.status = 'expired'`, deletion of `account_email_code` rows a day after they expire, deletion of `media_object` rows and files `pending` for 7 days, and automatic closing of studies past `ends_on`.
 
-Figure 5 was drawn before the implementation (editable Mermaid source kept outside the repository). If it lacks tables or columns added later (`field_note`, `field_note_media`, `activity_template`, `team_device`, `team_pairing`, `diary_tab`, `diary_note`, `diary_note_media`, `prompt_request`, `invite_attempt`, and the columns above), the tables above are authoritative.
+Figure 1 was drawn before the implementation (editable Mermaid source kept outside the repository). If it lacks tables or columns added later (`field_note`, `field_note_media`, `activity_template`, `team_device`, `team_pairing`, `diary_tab`, `diary_note`, `diary_note_media`, `prompt_request`, `invite_attempt`, and the columns above), the tables above are authoritative.
 
 ## Design notes
 

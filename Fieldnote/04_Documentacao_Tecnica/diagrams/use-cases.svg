@@ -1,8 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1860" height="2320" viewBox="0 0 1860 2320">
+<svg xmlns="http://www.w3.org/2000/svg" width="1860" height="2600" viewBox="0 0 1860 2600">
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9" fill="none" stroke="#3B4A6B" stroke-width="1.5"/></marker></defs>
-<rect width="1860" height="2320" fill="#FFFFFF"/>
-<text x="930.0" y="30.0" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Figure 2. Use cases of Fieldnote by actor</text>
-<rect x="170" y="218" width="1520" height="1820" rx="10" fill="#FBFCFE" stroke="#3B4A6B" stroke-width="2"/>
+<rect width="1860" height="2600" fill="#FFFFFF"/>
+<rect x="170" y="218" width="1520" height="2100" rx="10" fill="#FBFCFE" stroke="#3B4A6B" stroke-width="2"/>
 <text x="190" y="242.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Fieldnote</text>
 <rect x="195" y="265" width="672" height="616" rx="8" fill="#FFFFFF" stroke="#6B7488" stroke-width="1.3" stroke-dasharray="6,4"/>
 <text x="209" y="285.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Daily use</text>
@@ -13,7 +12,7 @@
 <ellipse cx="351" cy="499" rx="130" ry="37" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
 <text x="351" y="483.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Record an entry</text>
 <text x="351" y="499.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(text, photo, video, audio,</text>
-<text x="351" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">scale, choice)</text>
+<text x="351" y="515.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">scale, choice, drawing)</text>
 <ellipse cx="711" cy="499" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
 <text x="711" y="499.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Attach location</text>
 <ellipse cx="351" cy="579" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
@@ -107,18 +106,29 @@
 <text x="1007" y="1445.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Fieldwork</text>
 <ellipse cx="1509" cy="1499" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
 <text x="1509" y="1499.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Keep a field note</text>
-<rect x="993" y="1585" width="672" height="376" rx="8" fill="#FFFFFF" stroke="#6B7488" stroke-width="1.3" stroke-dasharray="6,4"/>
-<text x="1007" y="1605.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Administration</text>
+<rect x="993" y="1585" width="672" height="296" rx="8" fill="#FFFFFF" stroke="#6B7488" stroke-width="1.3" stroke-dasharray="6,4"/>
+<text x="1007" y="1605.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Team diary</text>
 <ellipse cx="1509" cy="1659" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
-<text x="1509" y="1651.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Manage researcher</text>
-<text x="1509" y="1667.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">accounts</text>
-<ellipse cx="1509" cy="1739" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
-<text x="1509" y="1739.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Oversee all studies</text>
-<ellipse cx="1509" cy="1819" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
-<text x="1509" y="1819.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Consult the audit log</text>
-<ellipse cx="1509" cy="1899" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
-<text x="1509" y="1891.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Handle data</text>
-<text x="1509" y="1907.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">erasure requests</text>
+<text x="1509" y="1651.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Pair a phone with a</text>
+<text x="1509" y="1667.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">team study</text>
+<ellipse cx="1509" cy="1739" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="1731.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Write a field note or</text>
+<text x="1509" y="1747.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">record a conversation</text>
+<ellipse cx="1509" cy="1819" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="1811.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Read and edit the team</text>
+<text x="1509" y="1827.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">diary in the portal</text>
+<rect x="993" y="1905" width="672" height="376" rx="8" fill="#FFFFFF" stroke="#6B7488" stroke-width="1.3" stroke-dasharray="6,4"/>
+<text x="1007" y="1925.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Administration</text>
+<ellipse cx="1509" cy="1979" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="1971.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Manage researcher</text>
+<text x="1509" y="1987.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">accounts</text>
+<ellipse cx="1509" cy="2059" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="2059.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Oversee all studies</text>
+<ellipse cx="1509" cy="2139" rx="130" ry="26" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="2139.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Consult the audit log</text>
+<ellipse cx="1509" cy="2219" rx="130" ry="30" fill="#F7F9FC" stroke="#3B4A6B" stroke-width="1.5"/>
+<text x="1509" y="2211.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Handle data</text>
+<text x="1509" y="2227.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">erasure requests</text>
 <path d="M 125 339 V 1939" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M 125 339 H 221.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="125" cy="339" r="3" fill="#3B4A6B"/>
@@ -160,7 +170,7 @@
 <circle cx="62" cy="1109.0" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
 <path d="M62 1120.0 V1153.0 M42 1133.0 H82 M62 1153.0 L46 1177.0 M62 1153.0 L78 1177.0" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
 <text x="62" y="1195.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Participant</text>
-<path d="M 1735 379 V 1499" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M 1735 379 V 1819" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M 1735 379 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="1735" cy="379" r="3" fill="#3B4A6B"/>
 <path d="M 1735 459 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
@@ -187,23 +197,29 @@
 <circle cx="1735" cy="1339" r="3" fill="#3B4A6B"/>
 <path d="M 1735 1499 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="1735" cy="1499" r="3" fill="#3B4A6B"/>
-<path d="M 1735 939.0 H 1778" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="1798" cy="909.0" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
-<path d="M1798 920.0 V953.0 M1778 933.0 H1818 M1798 953.0 L1782 977.0 M1798 953.0 L1814 977.0" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
-<text x="1798" y="995.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Researcher</text>
-<path d="M 1735 1659 V 1899" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <path d="M 1735 1659 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="1735" cy="1659" r="3" fill="#3B4A6B"/>
 <path d="M 1735 1739 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="1735" cy="1739" r="3" fill="#3B4A6B"/>
 <path d="M 1735 1819 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 <circle cx="1735" cy="1819" r="3" fill="#3B4A6B"/>
-<path d="M 1735 1899 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="1735" cy="1899" r="3" fill="#3B4A6B"/>
-<path d="M 1735 1779.0 H 1778" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<circle cx="1798" cy="1749.0" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
-<path d="M1798 1760.0 V1793.0 M1778 1773.0 H1818 M1798 1793.0 L1782 1817.0 M1798 1793.0 L1814 1817.0" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
-<text x="1798" y="1835.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Administrator</text>
+<path d="M 1735 1099.0 H 1778" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1798" cy="1069.0" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
+<path d="M1798 1080.0 V1113.0 M1778 1093.0 H1818 M1798 1113.0 L1782 1137.0 M1798 1113.0 L1814 1137.0" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
+<text x="1798" y="1155.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Researcher</text>
+<path d="M 1735 1979 V 2219" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M 1735 1979 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1735" cy="1979" r="3" fill="#3B4A6B"/>
+<path d="M 1735 2059 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1735" cy="2059" r="3" fill="#3B4A6B"/>
+<path d="M 1735 2139 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1735" cy="2139" r="3" fill="#3B4A6B"/>
+<path d="M 1735 2219 H 1639.0" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1735" cy="2219" r="3" fill="#3B4A6B"/>
+<path d="M 1735 2099.0 H 1778" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="1798" cy="2069.0" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
+<path d="M1798 2080.0 V2113.0 M1778 2093.0 H1818 M1798 2113.0 L1782 2137.0 M1798 2113.0 L1814 2137.0" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
+<text x="1798" y="2155.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="bold" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Administrator</text>
 <circle cx="930" cy="105" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
 <path d="M930 116 V149 M910 129 H950 M930 149 L914 173 M930 149 L946 173" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
 <text x="964" y="127.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="normal" font-style="italic" text-anchor="start" dominant-baseline="middle" fill="#6B7488">«external system»</text>
@@ -246,19 +262,19 @@
 <path d="M 411.0 1832.4 V 1812.0 H 531.0 V 1586.0 H 411.0 V 1573.3" fill="none" stroke="#3B4A6B" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="7,5" marker-end="url(#arrow)"/>
 <rect x="499.6" y="1750.0" width="62.8" height="18" fill="#FFFFFF"/>
 <text x="531.0" y="1759.0" font-family="Arial, Helvetica, sans-serif" font-size="12.5" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">«extend»</text>
-<circle cx="303" cy="2123" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
-<path d="M303 2134 V2167 M283 2147 H323 M303 2167 L287 2191 M303 2167 L319 2191" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
-<text x="303" y="2208.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Mail server</text>
-<text x="303" y="2225.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(local mail catcher</text>
-<text x="303" y="2242.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">in the course project)</text>
-<text x="303" y="2262.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="normal" font-style="italic" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">«external system»</text>
-<circle cx="620" cy="2123" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
-<path d="M620 2134 V2167 M600 2147 H640 M620 2167 L604 2191 M620 2167 L636 2191" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
-<text x="620" y="2208.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Google sign-in</text>
-<text x="620" y="2225.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(production option, off)</text>
-<text x="620" y="2245.5" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="normal" font-style="italic" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">«external system»</text>
-<path d="M 303.0 1966.9 V 2110" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<path d="M 399.0 1966.9 V 2066 H 612 V 2110" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<path d="M 477.4 1852.0 H 665 V 2147 H 642" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
-<path d="M 477.4 1866.0 H 520 V 2088 H 315 V 2110" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="303" cy="2403" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
+<path d="M303 2414 V2447 M283 2427 H323 M303 2447 L287 2471 M303 2447 L319 2471" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
+<text x="303" y="2488.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Mail server</text>
+<text x="303" y="2505.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(local mail catcher</text>
+<text x="303" y="2522.0" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">in the course project)</text>
+<text x="303" y="2542.0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="normal" font-style="italic" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">«external system»</text>
+<circle cx="620" cy="2403" r="11" fill="#FFFFFF" stroke="#3B4A6B" stroke-width="1.8"/>
+<path d="M620 2414 V2447 M600 2427 H640 M620 2447 L604 2471 M620 2447 L636 2471" fill="none" stroke="#3B4A6B" stroke-width="1.8" stroke-linecap="round"/>
+<text x="620" y="2488.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Google sign-in</text>
+<text x="620" y="2505.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" font-style="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(production option, off)</text>
+<text x="620" y="2525.5" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="normal" font-style="italic" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">«external system»</text>
+<path d="M 303.0 1966.9 V 2390" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M 399.0 1966.9 V 2346 H 612 V 2390" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M 477.4 1852.0 H 665 V 2427 H 642" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M 477.4 1866.0 H 520 V 2368 H 315 V 2390" fill="none" stroke="#3B4A6B" stroke-width="1.6" stroke-linejoin="round"/>
 </svg>

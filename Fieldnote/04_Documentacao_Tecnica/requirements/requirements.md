@@ -7,16 +7,16 @@ On 2 October 2026 four decisions changed the participant side (D1 to D4 below): 
 
 Two more decisions of the same day (D5 and D6 below) change the erasure timing and add reusable study codes for posters. D5 amends FR-80, FR-81, NFR-13 and NFR-44. D6 adds FR-88 to FR-94 and NFR-71 to NFR-74, and amends FR-01, FR-03, FR-82, FR-83, FR-87, NFR-46 and NFR-52. The multi-study screens now use a Studies tab instead of a switcher at the top (FR-82, FR-83).
 
-A third group of decisions of the same day (D7 below, the mockup addendum v5) settles the open rules of the study codes (an optional entry limit, declined entries not counted, undecided entries declined when the code ends, an optional per-hour limit and a new option that requires an account), adds an optional participant account (FR-95 to FR-104, NFR-75 to NFR-80) and adds a check against joining the same study twice that works without an account (FR-105, FR-106, NFR-81). D7 amends FR-01, FR-02, FR-03, FR-79, FR-80, FR-81, FR-87 to FR-94, NFR-42, NFR-46, NFR-57 and NFR-72 to NFR-74, and adds FR-95 to FR-106 and NFR-75 to NFR-81. The account stays optional: the participant app still works with no account, no email address and no password.
+A third group of decisions of the same day (D7 below) settles the open rules of the study codes (an optional entry limit, declined entries not counted, undecided entries declined when the code ends, an optional per-hour limit and a new option that requires an account), adds an optional participant account (FR-95 to FR-104, NFR-75 to NFR-80) and adds a check against joining the same study twice that works without an account (FR-105, FR-106, NFR-81). D7 amends FR-01, FR-02, FR-03, FR-79, FR-80, FR-81, FR-87 to FR-94, NFR-42, NFR-46, NFR-57 and NFR-72 to NFR-74, and adds FR-95 to FR-106 and NFR-75 to NFR-81. The account stays optional: the participant app still works with no account, no email address and no password.
 
 After four interviews with researchers and designers on 13 and 15 October 2026 (research file R09), the team adopted design changes that are in the current mockups: the response scale chosen for each activity, availability as a list of intervals with weekdays, a reduced Today screen, one block for the instruction and the warnings, optional study questions when joining, a timeline of entries, an adherence matrix for each participant, five poster styles, the removal of a participant by the team instead of revoking a phone, a confirmation when an entry is saved, and accessibility rules. They add FR-107 to FR-116 and NFR-82 to NFR-85, and amend FR-05, FR-09, FR-18, FR-21, FR-24, FR-29, FR-44, FR-46, FR-64, FR-80, FR-84, FR-87, FR-89, FR-93, FR-94, FR-106, NFR-13 and NFR-72. Requirement IDs that existed before stay unchanged. Ideas that the interviews raised and the team had not adopted on 18 October 2026 (sending an activity now, a field notebook for the researcher, route recording, sketching, uploads from the gallery, weather context and activity templates) were built later and are FR-118 to FR-124. More activity types than text, photo, video, audio, scale, choice and drawing are not requirements.
 
-On 8 December 2026 decision D8 made the participant app Portuguese only, which withdraws FR-04 and NFR-55 (the identifiers stay, marked withdrawn). On 9 December 2026 the requirements were aligned with the code of the three development waves. The amended requirements are FR-03, FR-08, FR-09, FR-12, FR-13, FR-15, FR-16, FR-24, FR-34, FR-44, FR-50, FR-52, FR-54, FR-63, FR-64, FR-68, FR-69, FR-80, FR-85, NFR-13, NFR-20, NFR-41, NFR-43, NFR-46, NFR-48, NFR-49, NFR-59, NFR-60, NFR-62 and DR-06. The new requirements are FR-118 to FR-129 and NFR-86 to NFR-90. On 15 December 2026 the team field diary added FR-130 to FR-140 and NFR-91 and NFR-92 (section "Team field diary"); the real-phone tests of 14 December 2026 changed the status of FR-06, FR-08, FR-15, FR-77 and DR-14. The researcher portal pages are listed in the section "Portal pages". Requirement IDs that existed before stay unchanged.
+On 8 December 2026 decision D8 made the participant app Portuguese only, which withdraws FR-04 and NFR-55 (the identifiers stay, marked withdrawn). On 9 December 2026 the requirements were aligned with the code of the three development waves. The amended requirements are FR-03, FR-08, FR-09, FR-12, FR-13, FR-15, FR-16, FR-24, FR-34, FR-44, FR-50, FR-52, FR-54, FR-63, FR-64, FR-68, FR-69, FR-80, FR-85, NFR-13, NFR-20, NFR-41, NFR-43, NFR-46, NFR-48, NFR-49, NFR-59, NFR-60, NFR-62 and DR-06. The new requirements are FR-118 to FR-129 and NFR-86 to NFR-90. On 15 December 2026 the team diary added FR-130 to FR-140 and NFR-91 and NFR-92 (section "Team diary"); the real-phone tests of 14 December 2026 changed the status of FR-06, FR-08, FR-15, FR-77 and DR-14. The researcher portal pages are listed in the section "Portal pages". Requirement IDs that existed before stay unchanged.
 
 ## Scope and use
 
 Fieldnote is a distributed, fault-tolerant platform for diary studies and mobile ethnography.
-Researchers use a web dashboard, participants use a React Native app and administrators manage
+Researchers use a researcher portal, participants use a React Native app and administrators manage
 accounts. The requirements cover proposal 11 of the course briefing and the design documents.
 Personas and scenarios are in [personas and scenarios](personas-and-scenarios.md) and the
 use case descriptions are in [use cases](use-cases.md).
@@ -43,10 +43,10 @@ script) and Inspection (review of code, configuration or documents).
 | MEM | [Descriptive report](../../01_Memoria_Descritiva/memoria.md) |
 | UC1 to UC36 | Use cases of [use-cases.svg](../diagrams/use-cases.svg), described in [use cases](use-cases.md), including UC1b, UC1c, UC5b and UC9b. The diagram shows UC1 to UC27 only |
 | FS-1 to FS-12 | Failure scenarios 1 to 12 of the fault model, run by scripts in `infra/chaos/` (FS-12 powers off a whole virtual machine) |
-| D1 to D4 | The four decisions of 2 October 2026, recorded in the mockup addendum v3 (a local team document): D1 three ways to join a study, D2 volunteer pool, D3 delete my data from the app, D4 several studies on one phone |
-| D5, D6 | Two further decisions of 2 October 2026, recorded in the mockup addendum v4 (a local team document): D5 the data of a participant whose erasure is pending stays out of the backups, D6 reusable study codes for posters |
-| D7 | The decisions of 2 October 2026 recorded in the mockup addendum v5 (a local team document): F1 the rules of the study codes, F2 the optional participant account, F3 one participation per study without an account |
-| D8 | The decision of 8 December 2026 (numbered D5 in the decision log of the final delivery, not to be confused with D5 above): the participant app and the consent text are in Portuguese only, with no English interface |
+| D1 to D4 | The four design decisions of 2 October 2026: D1 three ways to join a study, D2 volunteer pool, D3 delete my data from the app, D4 several studies on one phone |
+| D5, D6 | Two further design decisions of 2 October 2026: D5 the data of a participant whose erasure is pending stays out of the backups, D6 reusable study codes for posters |
+| D7 | Further design decisions of 2 October 2026: F1 the rules of the study codes, F2 the optional participant account, F3 one participation per study without an account |
+| D8 | The design decision of 8 December 2026: the participant app and the consent text are in Portuguese only, with no English interface |
 | ST-1 to ST-7 | The seven automated security tests of the security design, in its order: researcher cannot read or export another study; participant cannot read another participant's entries; revoked token stops on every replica; signed URL stops after expiry; exported media carry no coordinates when the activity does not ask for location; rate limits apply under load; an export with no options has no identity, location or media |
 | SE, AB | Scheduler evaluation and ablation study of the scheduler design |
 | UT, IT, E2E | Planned unit test, integration test and end-to-end test |
@@ -111,7 +111,7 @@ give say "proposed here" and have to be confirmed. The minimum group of 5 in the
 | FR-109 | When the study defines questions (FR-112), the app shall show them after the informed consent (FR-03) and before the participant chooses the hours (FR-05), with a note that the answers are linked to the participant's pseudonym and not to a name. The participant can leave any question unanswered and continue. The system stores each answer for the participant row, which researchers know by its alias, with the text of the question as it was shown. A study with no questions skips the step. | Should | INT 1; DM: `study_question`, `study_answer` | Test, demonstration |
 | FR-110 | When the app has saved an entry on the phone, whether or not it has been sent, it shall show a short confirmation animation. The animation shows no points, scores, badges or streaks, because rewarding the number of entries could bias the data. When the system's reduced-motion setting is on, the app shows a static confirmation instead. | Could | INT 3, 4 | Demonstration, inspection |
 
-### Researcher dashboard
+### Researcher portal
 
 | ID | Requirement | Priority | Source | Verification |
 |---|---|---|---|---|
@@ -211,7 +211,7 @@ give say "proposed here" and have to be confirmed. The minimum group of 5 in the
 | FR-128 | An administrator shall be able to reset the TOTP enrolment of another account (audited), and TOTP codes shall be accepted once per time step. | Should | `routers/admin.py`, migration 0010 | Test |
 | FR-129 | The dashboard overview of a study shall load from server-side aggregates (daily counts, alerts, the caller's role) with a fixed small number of requests, independent of the number of days and activities. | Should | Commit e64ad34 | Test |
 
-### Team field diary
+### Team diary
 
 A study of kind `team` is a shared field notebook for the researchers of one project. It has no participants, activities or plan. The code is in `services/api/app/routers/diary.py`, `routers/team.py`, `services/diary.py` and `services/team_devices.py`, the portal pages in `apps/dashboard/src/pages/diary/` and the phone screens in `apps/mobile/app/team/`.
 
@@ -247,7 +247,7 @@ A study of kind `team` is a shared field notebook for the researchers of one pro
 | NFR-10 | A failed broker node or object storage node shall cause no interruption, because the remaining two members keep the quorum, and an upload in progress shall complete, retried with a new signed URL if it was connected to the failed storage node. | Must | FM: Recovery time targets | Test |
 | NFR-11 | When one node is cut off from the `cluster` network, the isolated node shall stop serving requests, the other two nodes shall keep accepting writes and the node shall resynchronise when it reconnects. | Must | FM: Demonstration scenarios; ARCH: Networks | Test |
 | NFR-12 | After a media job fails 5 times, the broker shall move it to a dead-letter queue and the media object shall be marked `failed`. The original file is kept. | Must | FM: What can be lost or repeated | Test |
-| NFR-13 | The system shall make a daily `pg_dump` and a copy of the object storage bucket, encrypt them on the host with a public key whose private key is kept off the host, send them to another machine and keep them for 6 days by default on the cluster (at most 7), and keep the copies pulled to the other machine for 7 days. That machine, the container CT 320, is also the recovery machine and holds the private key. The dump shall leave out the rows of every participant whose status is `erasure_scheduled`, with the dependent rows (identity, consent, availability, answers to the study questions, prompts, entries, media records and tags), and the copy of the bucket shall skip the objects of those participants. The retention shall never be longer than the 7-day period before an erasure started in the app (FR-80). The restore of NFR-14 therefore brings back no participant whose erasure was pending at the backup time. | Must | FM: Single points of failure; SEC: Erasure, retention and backups; D5 | Test, inspection |
+| NFR-13 | The system shall make a daily `pg_dump` and a copy of the object storage bucket, encrypt them on the host with a public key whose private key is kept off the host, send them to another machine and keep them for 6 days by default on the cluster (at most 7), and keep the copies pulled to the other machine for 7 days. That machine, a separate container on a second Proxmox server, is also the recovery machine and holds the private key. The dump shall leave out the rows of every participant whose status is `erasure_scheduled`, with the dependent rows (identity, consent, availability, answers to the study questions, prompts, entries, media records and tags), and the copy of the bucket shall skip the objects of those participants. The retention shall never be longer than the 7-day period before an erasure started in the app (FR-80). The restore of NFR-14 therefore brings back no participant whose erasure was pending at the backup time. | Must | FM: Single points of failure; SEC: Erasure, retention and backups; D5 | Test, inspection |
 | NFR-14 | A restore of the latest backup on a clean stack shall bring back the database and the files of the backup day, with matching counts of entries and files, except for participants whose erasure from the app was pending at the backup time (NFR-13). | Must | FM: Demonstration scenarios | Test, demonstration |
 | NFR-15 | The system shall expose metrics to Prometheus and show them in Grafana, with alerts, during the failure demonstration. The loss of monitoring shall not affect the service. | Should | FM: Single points of failure; ARCH: Components | Demonstration |
 
@@ -407,7 +407,7 @@ The researcher portal is a web application in Portuguese. Navigation and actions
 | Studies | `/estudos` (list), `/estudos/novo` |
 | One study | `/estudos/:id/visao-geral`, `plano`, `atividades` (with `nova` and `:activityId`; the activities page has the template picker and the "Enviar agora" dialog), `participantes` (with `adicionar`, `codigos`, `codigos/novo`, `codigos/cartaz`, `convidar` and `:participantId`), `registos` (with `linha-do-tempo`), `exportar`, `definicoes` |
 | Field notebook (researchers only) | `/caderno`, `/caderno/nova`, `/caderno/:noteId` |
-| Team field diary (study of kind `team`) | `/estudos/:id/diario` (with `nova` and `:noteId`), `/estudos/:id/telemoveis` (paired phones and the pairing code) |
+| Team diary (study of kind `team`) | `/estudos/:id/diario` (with `nova` and `:noteId`), `/estudos/:id/telemoveis` (paired phones and the pairing code) |
 | Administration | `/admin/contas` (with `nova`), `/admin/estudos`, `/admin/bolsa-de-voluntarios`, `/admin/auditoria`, `/admin/pedidos-de-apagamento` |
 
 Templates have no page of their own: they are list actions and a picker in the activities page.
@@ -426,15 +426,15 @@ Templates have no page of their own: they are list actions and a picker in the a
 | DR-08 | The scheduler evaluation shall use generated studies of 10, 50 and 100 participants with a recorded seed, a fixed node budget instead of the wall-clock limit, the baseline of identical hours for all participants and the ablation in seven variants (plain backtracking, plus forward checking, plus MRV, plus LCV, plus AC-3, plus branch and bound, and plus the AC-3 conflict bound). | Must | SCH: Evaluation, Ablation study | Test |
 | DR-09 | The stack shall be started with Docker Compose on the server and on a laptop. | Must | ARCH: Deployment; MEM: Tools | Demonstration |
 | DR-10 | The source code shall be in a public GitHub repository that contains no secrets, with GitHub secret scanning and push protection enabled. | Must | SEC: Secrets and the public repository; BRF | Inspection |
-| DR-11 | The documentation shall follow the archive structure required by the course: `00_Identificacao`, `01_Memoria_Descritiva`, `02_Imagens`, `03_Videos`, `04_Documentacao_Tecnica`, `05_Artefactos`, `06_Dados_Investigacao` and `07_Autorizacoes`. Folder and file names are in Portuguese and the content is in English. | Must | BRF; Fieldnote project note | Inspection |
+| DR-11 | The documentation shall follow the archive structure required by the course: `00_Identificacao`, `01_Memoria_Descritiva`, `02_Imagens`, `03_Videos`, `04_Documentacao_Tecnica`, `05_Artefactos`, `06_Dados_Investigacao` and `07_Autorizacoes`. Folder and file names are in Portuguese and the content is in English. | Must | BRF; the team's documentation workspace | Inspection |
 | DR-12 | The work shall be planned in a GitHub Project with issues that have an owner, a start date, a target date, a priority, an effort estimate and an area (infrastructure, backend, mobile app, dashboard, scheduler, security, documentation), and with one milestone for each of the four deliveries (pitch, first, second, final). | Must | MEM: Methodology | Inspection |
 | DR-13 | Every code change shall go through a pull request reviewed by the other team member. | Should | MEM: Methodology | Inspection |
 | DR-14 | The mobile app shall be tested on Android with Expo Go and Android devices of the team. | Must | MEM: Tools, Limitations | Demonstration |
 | DR-15 | The failure scenarios (FS-1 to FS-12) shall be run by scripts in `infra/chaos/` while a load generator sends entries. Each script records the time to detection, the time to recovery, failed requests and lost entries. | Must | FM: Demonstration scenarios | Demonstration |
 | DR-16 | The seven security tests of the security design shall be automated: no cross-study access for researchers, no cross-participant access, revoked token on every replica, expired signed URL, no coordinates in exported media, rate limits under load, and an export with no options. | Must | SEC: How the measures will be verified | Test |
 | DR-17 | The demonstration and the tests shall use generated data. No personal data of real participants is processed during the course. | Must | SEC: Why security shapes the design; R00 | Inspection |
-| DR-18 | Every diagram shall keep its editable source (Mermaid, PlantUML or Python) in the team's documentation workspace, outside the repository, and the repository shall hold only the SVG and PNG exports. PNG exports shall be at least 3000 px on the long side. | Should | Fieldnote project note; Atlas rules | Inspection |
-| DR-19 | Documentation shall be written in Atlas first and published to the repository as a snapshot. Technical documentation shall state its status (proposed, implemented, verified). | Should | Atlas rules | Inspection |
+| DR-18 | Every diagram shall keep its editable source (Mermaid, PlantUML or Python) in the team's documentation workspace, outside the repository, and the repository shall hold only the SVG and PNG exports. PNG exports shall be at least 3000 px on the long side. | Should | the team's documentation workspace | Inspection |
+| DR-19 | Documentation shall be maintained in the team's documentation workspace first and published to the repository as a snapshot. Technical documentation shall state its status (proposed, implemented, verified). | Should | the team's documentation workspace | Inspection |
 | DR-20 | The final delivery shall include a one-page data protection summary for ethics committees that states where data is stored, who can see it, how long it is kept and how it is erased. | Should | SEC: Consent and ethics review; R06 | Inspection |
 | DR-21 | The descriptive report shall be updated with the results of the failure tests and the scheduler evaluation as they exist. | Must | MEM; BRF | Inspection |
 
@@ -574,7 +574,7 @@ column marks a cross-cutting requirement with no single use case.
 | NFR-10 | UC5, UC6 | FM: Recovery time targets | FS-5, FS-6 | infrastructure | Implemented |
 | NFR-11 | UC5 | FM: Demonstration scenarios | FS-7 | infrastructure | Implemented |
 | NFR-12 | UC5 | FM: What can be lost or repeated | IT: job that always fails | backend | Implemented |
-| NFR-13 | UC17, UC20 | FM: Single points of failure; SEC: Erasure, retention and backups | FS-9 and the restore drill from the pulled copy on CT 320; INS of the key location (private key on CT 320 only); retention 6 days on the cluster, 7 days off-host; IT: dump and bucket copy made while a participant is `erasure_scheduled` hold none of their rows or objects | infrastructure, security | Implemented |
+| NFR-13 | UC17, UC20 | FM: Single points of failure; SEC: Erasure, retention and backups | FS-9 and the restore drill from the pulled copy on a separate container on a second Proxmox server; INS of the key location (private key on the recovery container only); retention 6 days on the cluster, 7 days off-host; IT: dump and bucket copy made while a participant is `erasure_scheduled` hold none of their rows or objects | infrastructure, security | Implemented |
 | NFR-14 | UC17 | FM: Demonstration scenarios | FS-9 and the offsite restore drill | infrastructure | Implemented |
 | NFR-15 | None | ARCH: Components | DEMO: dashboards and alerts show the failures in FS-1 to FS-12; `promtool` unit tests of the rules | infrastructure | Implemented |
 | NFR-16 | UC5 | ARCH: Synchronous replication | INS of the Patroni configuration; FS-3, FS-4 | infrastructure | Implemented |
@@ -652,22 +652,22 @@ column marks a cross-cutting requirement with no single use case.
 | DR-03 | None | ARCH: Database connections | IT: connection after FS-3 | backend | Implemented |
 | DR-04 | None | ARCH: Components | INS of the Compose files | infrastructure | Implemented |
 | DR-05 | None | ARCH: Components | INS | infrastructure | Implemented |
-| DR-06 | None | ARCH: status note | Written confirmation recorded in Cortex | documentation | Implemented |
+| DR-06 | None | ARCH: status note | Written confirmation from the lecturers | documentation | Implemented |
 | DR-07 | None | SCH: Algorithm | INS of the dependencies | scheduler | Implemented |
 | DR-08 | None | SCH: Evaluation | SE, AB | scheduler | Implemented |
 | DR-09 | None | ARCH: Deployment | DEMO | infrastructure | Implemented |
-| DR-10 | None | SEC: Secrets and the public repository | INS | security, documentation | Not checked in this update |
-| DR-11 | None | Fieldnote project note | INS before each delivery | documentation | Implemented |
-| DR-12 | None | MEM: Methodology | INS of the board | documentation | Not checked in this update |
-| DR-13 | None | MEM: Methodology | INS of the repository | documentation | Not checked in this update |
+| DR-10 | None | SEC: Secrets and the public repository | INS | security, documentation | Implemented (public repository with `.env.example` placeholders and secret files gitignored; GitHub secret scanning and push protection configured on GitHub) |
+| DR-11 | None | the team's documentation workspace | INS before each delivery | documentation | Implemented |
+| DR-12 | None | MEM: Methodology | INS of the board | documentation | Implemented (GitHub Project "Fieldnote - Master Plan", project #7, with areas and four delivery milestones) |
+| DR-13 | None | MEM: Methodology | INS of the repository | documentation | Partly verified (both authors contributed to the repository; pull-request review history is on GitHub and not verifiable from local repository files alone) |
 | DR-14 | None | MEM: Limitations | DEMO | mobile app | Implemented; real-phone tests run on 14 December 2026 by both authors, all checks passed, no timings measured |
 | DR-15 | None | FM: Demonstration scenarios | FS-1 to FS-12 | infrastructure | Implemented |
 | DR-16 | None | SEC: How the measures will be verified | ST-1 to ST-7 | security | Implemented |
 | DR-17 | None | SEC: Why security shapes the design | INS of the demonstration data | documentation, security | Implemented; no tests with real participants |
-| DR-18 | None | Fieldnote project note | INS | documentation | Not checked in this update |
-| DR-19 | None | Atlas rules | INS | documentation | Implemented |
+| DR-18 | None | the team's documentation workspace | INS | documentation | Partly implemented (only SVG and PNG exports are tracked in the repository, sources stay in the team's documentation workspace; PNG long sides range from 2,128 to 6,943 px) |
+| DR-19 | None | the team's documentation workspace | INS | documentation | Implemented |
 | DR-20 | None | SEC: Consent and ethics review | INS | documentation | Not implemented |
-| DR-21 | None | MEM | INS | documentation | Not checked in this update |
+| DR-21 | None | MEM | INS | documentation | Implemented (`memoria.md` includes the measured results of FS-1 to FS-12 and the scheduler evaluation suite) |
 | FR-117 | UC8 | Mockups | DEMO: each of the three choices changes what Today shows below an open request | dashboard, mobile app | Implemented |
 | FR-118 | UC28, UC4 | SCH: Formulation | IT: a request is placed in the first valid slot, refused when a duplicate is pending, and recorded as `unplanned` with its reason when it cannot be placed; DEMO | dashboard, backend, scheduler | Implemented |
 | FR-119 | UC29 | DM: field notes | IT: a note is visible only to its owner; search by text and date; DEMO | dashboard, backend | Implemented |
@@ -683,7 +683,7 @@ column marks a cross-cutting requirement with no single use case.
 | FR-129 | UC33, UC11 | DM: `prompt`, `entry` | IT: the number of requests of the overview does not grow with days and activities | dashboard, backend | Implemented |
 | NFR-86 | UC1, UC1b | SEC: Participant credentials | IT: the 21st failed lookup in 10 minutes is refused on any replica; no address stored | security, backend | Implemented |
 | NFR-87 | None | SEC: Secrets and the public repository | IT: each service refuses to start in production with missing or development values | security, backend | Implemented |
-| NFR-88 | UC17 | SEC: Erasure, retention and backups | UT of `crypto.py`; DEMO: restore drill from the pulled copy on CT 320 | infrastructure, security | Implemented |
+| NFR-88 | UC17 | SEC: Erasure, retention and backups | UT of `crypto.py`; DEMO: restore drill from the pulled copy on a separate container on a second Proxmox server | infrastructure, security | Implemented |
 | NFR-89 | None | FM: Demonstration scenarios | FS-12 (`infra/chaos/fs12-stop-vm.sh`) | infrastructure | Implemented |
 | NFR-90 | UC5 | ARCH: Components | IT: retry tiers of 5, 30 and 120 s; stale `uploaded` rows failed after one hour | backend | Implemented |
 | FR-130 | UC34 | DM: `study` (`kind`) | IT: a team study is created `running`; participants routes refuse it with `409` | dashboard, backend | Implemented |

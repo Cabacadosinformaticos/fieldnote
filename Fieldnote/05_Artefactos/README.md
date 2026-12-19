@@ -4,8 +4,8 @@ Source code, design files, assets and database of the final delivery.
 
 ## Repository
 
-- Git repository: https://github.com/Cabacadosinformaticos/fieldnote (branch `main`). The delivery tag will be named
-  `entrega-final` and is created when the delivery is closed; until then the delivery state is the last commit of `main`.
+- Git repository: https://github.com/Cabacadosinformaticos/fieldnote (branch `main`). The tag `entrega-final` marks the
+  delivered state.
 - Layout: `apps/mobile` (Expo app), `apps/dashboard` (researcher and administrator portal), `services/` (API,
   scheduler, media worker, backup), `infra/` (deploy, fault scripts, monitoring), `tools/loadgen`.
 - How to run it: the `README.md` at the root of the repository.

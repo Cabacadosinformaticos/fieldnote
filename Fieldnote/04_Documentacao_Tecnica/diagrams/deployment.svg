@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1060" viewBox="0 0 1720 1060">
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3B4A6B"/></marker></defs>
 <rect width="1720" height="1060" fill="#FFFFFF"/>
-<text x="860.0" y="30.0" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Figure 4. Deployment on three virtual machines, one per node</text>
 <rect x="20" y="150" width="200" height="250" rx="6" fill="#FAFAFA" stroke="#6B7488" stroke-width="1.5" stroke-dasharray="6,4"/>
 <text x="120" y="167.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Team devices</text>
 <text x="120" y="183.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#26324A">on the Tailscale network</text>
@@ -12,7 +11,7 @@
 <text x="120" y="326.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Dashboard</text>
 <text x="120" y="343.5" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="normal" text-anchor="middle" dominant-baseline="middle" fill="#26324A">(browser)</text>
 <rect x="260" y="60" width="1445" height="980" rx="6" fill="#FBFCFE" stroke="#3B4A6B" stroke-width="2"/>
-<text x="982" y="82.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Proxmox host bifrost: three VMs joined by Docker Swarm overlay networks</text>
+<text x="982" y="82.0" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="bold" text-anchor="middle" dominant-baseline="middle" fill="#26324A">Proxmox host: three VMs joined by Docker Swarm overlay networks</text>
 <text x="345" y="306.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">HTTPS over Tailscale</text>
 <text x="345" y="322.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">to gateway 1,</text>
 <text x="345" y="338.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="middle" dominant-baseline="middle" fill="#6B7488">or to gateway 2</text>
@@ -117,5 +116,5 @@
 <text x="330" y="991.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">stateless service</text>
 <text x="760" y="953.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Overlay networks: "edge" joins the two gateways (Tailscale and Traefik), the API replicas and the Garage S3 endpoints (traffic from the clients).</text>
 <text x="760" y="972.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">"cluster" joins every API, relay, scheduler, worker and cluster member of the three nodes, and the mail server (traffic between nodes).</text>
-<text x="760" y="997.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Failure unit: one VM. Powering it off is the loss of a machine; cutting its containers from "cluster", a partition. A second server (CT 320) pulls the backups.</text>
+<text x="760" y="997.0" font-family="Arial, Helvetica, sans-serif" font-size="13" font-weight="normal" text-anchor="start" dominant-baseline="middle" fill="#26324A">Failure unit: one VM. Powering it off is the loss of a machine; cutting its containers from "cluster", a partition. A second server pulls the backups.</text>
 </svg>

@@ -1,17 +1,17 @@
 # Domain model
 
-Status: implemented, 9 December 2026. First written on 2 October 2026 and amended on 18 October 2026 after the interviews of October 2026 (study questions, availability intervals and the response scale), then brought up to date with the code on 9 December 2026 (route, weather, drawings, field notes, activity templates, consent versions, immediate requests). The classes are a
+Status: implemented, 17 December 2026. First written on 2 October 2026 and amended on 18 October 2026 after the interviews of October 2026 (study questions, availability intervals and the response scale), brought up to date with the code on 9 December 2026 (route, weather, drawings, field notes, activity templates, consent versions, immediate requests) and extended on 15 December 2026 with the team diary (`study.kind`, paired phones, tabs and notes). The classes are a
 conceptual view of the domain; the tables are in the [data model](data-model.md).
 
 ![UML class diagram of the Fieldnote domain](diagrams/domain-classes.svg)
 
-*Figure 8. UML class diagram of the Fieldnote domain, grouped in six packages. Filled diamonds are compositions, the open diamond is an aggregation, and the enumerations are listed in their own package.*
+*Figure 1. UML class diagram of the Fieldnote domain, grouped in six packages. Filled diamonds are compositions, the open diamond is an aggregation, and the enumerations are listed in their own package. The diagram predates the team diary additions described below.*
 
 ## Main classes
 
 The classes are grouped by the concern they serve.
 
-**Study design.** A `Study` has a title, a description, start and end dates, a time zone, prompt limits (`maxPromptsPerDay`, `maxPromptsPerSlot`),
+**Study design.** A `Study` has a kind (`participants` or `team`), a title, a description, start and end dates, a time zone, prompt limits (`maxPromptsPerDay`, `maxPromptsPerSlot`),
 a schedule style (`fixed`, `balanced` or `varied`) and a status (`draft`, `running` or `closed`).
 It is composed of one or more `Activity` objects, because an activity has no meaning outside its
 study. An activity says what participants are asked to record: the entry types it accepts (one or
@@ -61,6 +61,18 @@ activity, and to a prompt when it answers one. An entry may carry a `route` (a l
 `MediaStatus`. A `Tag` belongs to a study and labels entries; the association between entries and
 tags is many to many.
 
+**Team diary.** A `Study` of kind `team` is a shared field notebook for researchers, with no
+participants, activities or schedule. A member creates a single-use `TeamPairing` code in the
+researcher portal (valid for 10 minutes) and scans it on a phone to register a `TeamDevice`
+(carrying a label, last-seen time and optional revocation). Each member owns one or more
+`DiaryTab` objects inside the study (starting with a default tab "Notas"), ordered by position;
+only the owner can rename, reorder or delete a tab, and every member reads every tab. A
+`DiaryNote` belongs to a `DiaryTab` and is of kind `note` or `conversation`, with a title, body,
+`takenAt`, optional coordinates with accuracy, optional weather, up to 20 ordered `MediaObject`
+attachments and (for conversations) up to 1,000 timestamped marks. Both `DiaryTab` and `DiaryNote`
+carry a monotonically increasing `version` for optimistic concurrency and a `deletedAt` tombstone
+for offline synchronisation.
+
 ## Why Entry is modelled as it is
 
 An activity can accept several entry types, so the participant chooses the type when answering.
@@ -84,7 +96,7 @@ entry identifier is created on the phone, so a resend after a failure refers to 
 
 | Domain class | Table in the data model | Note |
 |---|---|---|
-| `Study`, `Activity` | `study`, `activity` | `Activity.entryTypes` is the column `entry_types`. `options` is `jsonb` and holds the options of a choice activity and the scale of a scale activity (type, number of points, labels of the two ends and an optional middle label) |
+| `Study`, `Activity` | `study`, `activity` | `Study.kind` is the column `kind` (`participants` or `team`). `Activity.entryTypes` is the column `entry_types`. `options` is `jsonb` and holds the options of a choice activity and the scale of a scale activity (type, number of points, labels of the two ends and an optional middle label) |
 | `UserAccount`, `StudyMember` | `user_account`, `study_member` | Refresh tokens (`refresh_token`) are authentication detail and are not in the domain |
 | `Participant`, `ParticipantIdentity`, `Consent`, `Availability` | `participant`, `participant_identity`, `consent`, `availability` | `availability` has one row for each interval, and `participant.availability_any_time` holds the choice of "any time". Device token hash, device hash (the check against joining twice) and push token are columns of `participant` and are left out of the class. `ParticipantStatus` is the column `status`, `admitted_by_code_id`, `decided_by` and `decided_at` record the study code route, and `erasure_requested_at`, `erasure_due_at` and `status_before_erasure` hold the scheduled erasure |
 | `Account` | `participant_account`, `account_participation`, `account_device_token`, `account_email_code` | Sign-in methods are columns of `participant_account`. The link to participants is the table `account_participation`, and to the pool the column `pool_member.account_id`. Tokens and email codes are authentication detail and are not in the domain |
@@ -93,6 +105,8 @@ entry identifier is created on the phone, so a resend after a failure refers to 
 | `Prompt` | `prompt` | `status` and `unplanned_reason` are text columns, shown as enumerations |
 | `Entry` and its subclasses | `entry` | One table. `entry_type` holds the type, `body` the text, `value` the scale value, `scale_shown` a copy of the scale as shown and `choice` the option chosen. `route`, `weather`, `from_gallery` and `captured_at` hold the route, the weather snapshot and the gallery fields |
 | `FieldNote` | `field_note`, `field_note_media` | A researcher's note with up to 10 media objects; `field_note_media` is the ordered link table |
+| `TeamDevice`, `TeamPairing` | `team_device`, `team_pairing` | Paired researcher phones and single-use pairing codes for a team study; both store hashes only (`token_hash`, `code_hash`) |
+| `DiaryTab`, `DiaryNote` | `diary_tab`, `diary_note`, `diary_note_media` | Shared team diary tabs and notes (`note` or `conversation` with `marks`), with `version` and `deleted_at` tombstones; `diary_note_media` is the ordered link table for up to 20 media objects per note |
 | `ActivityTemplate` | `activity_template` | The activity payload is a JSON object |
 | `PromptRequest` | `prompt_request` | `status` is `pending`, `planned` or `unplanned`; `prompt_id` is set when the scheduler created the prompt |
 | `StudyQuestion`, `StudyAnswer` | `study_question`, `study_answer` | `StudyAnswer` keeps the question text and kind as shown, so it stays readable if the question changes while the study runs |
@@ -117,7 +131,7 @@ option chosen in a `ChoiceEntry`, and `plan_run` records whether a run was cut.
 
 ![UML activity diagram of the lifecycle of a study](diagrams/study-lifecycle.svg)
 
-*Figure 9. UML activity diagram of the lifecycle of a study, in three swimlanes: researcher, participant and platform with its scheduler.*
+*Figure 2. UML activity diagram of the lifecycle of a study, in three swimlanes: researcher, participant and platform with its scheduler.*
 
 The researcher creates a study, which starts as `draft`, and defines its activities with their
 schedule rules. The researcher then invites participants, each with an alias and a personal single-use
@@ -153,9 +167,7 @@ Since 2 October 2026 the participant can also start the erasure in the app. The 
 once and left out of the backups, the participant can cancel for 7 days, and the platform erases it
 automatically when the time runs out, with no decision of the research team. By then no backup holds the data. A study can also be joined by QR code, with a reusable study code from a poster or from a
 volunteer pool invitation, and every route passes the invitation card before the consent. A person who
-enters by a study code with approval waits in `pending_approval` until a researcher decides. Figures 8
-and 9 show the pool classes, the participant status, the invitation card and the erasure from the
-app.
+enters by a study code with approval waits in `pending_approval` until a researcher decides. Figures 1 and 2 show the pool classes, the participant status, the invitation card and the erasure from the app.
 
 ## Related documents
 

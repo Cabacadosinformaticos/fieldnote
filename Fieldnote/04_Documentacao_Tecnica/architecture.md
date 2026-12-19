@@ -22,15 +22,15 @@ design follows from that and from four other facts:
 
 ![Component architecture](diagrams/system-architecture.svg)
 
-*Figure 3. Component architecture and data flows. Each box is a service type; the number of instances is in its label.*
+*Figure 1. Component architecture and data flows. Each box is a service type; the number of instances is in its label.*
 
 ![Deployment on three virtual machines](diagrams/deployment.svg)
 
-*Figure 4. Deployment on three virtual machines, one per node. Blue boxes are stateful cluster members; horizontal lines are replication between nodes.*
+*Figure 2. Deployment on three virtual machines, one per node. Blue boxes are stateful cluster members; horizontal lines are replication between nodes.*
 
-The stack runs on three virtual machines, one per logical node, on the team's Proxmox host bifrost:
-`fieldnote-n1` (VM 261, 192.168.1.26), `fieldnote-n2` (VM 262, 192.168.1.27) and `fieldnote-n3`
-(VM 263, 192.168.1.28). Each is Ubuntu 24.04 with 3 cores, 3.5 GiB of memory and a 40 GB thin disk,
+The stack runs on three virtual machines, one per logical node, on the team's Proxmox host:
+`fieldnote-n1` (192.168.1.26), `fieldnote-n2` (192.168.1.27) and `fieldnote-n3`
+(192.168.1.28). Each is Ubuntu 24.04 with 3 cores, 3.5 GiB of memory and a 40 GB thin disk,
 and starts on boot. Each VM runs its own Docker daemon and the containers of one node. The Compose
 file of each node (`compose.node1.yaml`, `compose.node2.yaml`, `compose.node3.yaml`) is generated
 from `compose.cluster.yaml` by `gen-node-compose.py` (`--check` fails when they are stale).
@@ -44,7 +44,7 @@ attachable overlay networks, `fieldnote_cluster` (172.30.0.0/16) and `fieldnote_
 address, as they do on one host. The VMs talk to each other on the Swarm ports 2377/tcp, 7946/tcp
 and udp, and 4789/udp. The overlay is not encrypted; its traffic stays on one Proxmox bridge. The
 single-host file `compose.cluster.yaml` remains as the one-host variant and as the source of the
-node files, and the old single VM 260 only keeps the `fn-testpg` test database. The laptop fallback
+node files, and the earlier single-host VM only keeps the `fn-testpg` test database. The laptop fallback
 is the development stack (`compose.yaml`, one instance of each service).
 
 Stopping a VM is the failure unit of the [fault model](fault-model.md) (scenario 12); stopping the
@@ -55,7 +55,7 @@ protection for that case is the off-host copy of the backups (see
 
 ![Components of the system as built](diagrams/components.svg)
 
-*Figure 8. Components as built and the node each one runs on. Services connect to all three
+*Figure 3. Components as built and the node each one runs on. Services connect to all three
 members of a cluster (database host list, `rabbitmq` alias, Garage peers); the edges inside a node
 show the local member.* Editable Mermaid source is kept outside the repository.
 
@@ -128,7 +128,7 @@ only traffic that came in through the published loopback port is allowed; a requ
 | Component | Technology | Instances | Role |
 |---|---|---|---|
 | Participant app | React Native with Expo, TypeScript | One per phone | Receives activities, records entries, keeps an offline queue in SQLite |
-| Researcher and admin dashboard | React with Vite, TypeScript | Served by the API replicas | Studies, activities, participants, entries, export, administration |
+| Researcher and admin portal | React with Vite, TypeScript | Served by the API replicas | Studies, activities, participants, entries, export, administration |
 | Access | Tailscale | 2 containers, one beside each Traefik, on nodes 1 and 2 | Encrypted access for the team's devices without opening ports to the Internet, and an HTTPS certificate for each gateway address. The app knows both addresses and switches to the second when the first fails |
 | Gateway | Traefik | 2, on nodes 1 and 2 | Routes `/api` and the dashboard to the API replicas and `/media` to object storage, load balancing and health checks. Hides `/api/v1/metrics`. Limits requests per client address (50 per second on the API with a burst of 200, 100 on media with a burst of 400) and adds `nosniff` to media files. The API limits failed invite lookups per client address, 20 per 10 minutes, counted in the database (`invite_attempt`) so the three replicas share the count |
 | API | Python 3.12, FastAPI | 3, one per node | REST API, signed upload URLs, server-sent events to dashboards, the dashboard files, the researcher notebook and activity templates. It sends `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` on every response and a Content-Security-Policy on the dashboard files. The outbox relay runs as its own container on nodes 1 and 2, and the erasure job on node 1 (see [Erasure job](#erasure-job)) |
@@ -149,8 +149,8 @@ Once a day the backup service writes an archive of a database dump and of the me
 `backups` bucket in Garage. Each archive is encrypted with a fresh AES-256-GCM data key (1 MiB
 chunks, header and chunk index authenticated), wrapped with RSA-OAEP (SHA-256) for a recipient
 public key (format `FNBACKUP2`, 3072 or 4096-bit RSA). The cluster holds only the public key
-(`secrets/backup_public.pem`, mounted read-only). The private key was generated on the recovery
-machine CT 320 and never left it; it is needed only to restore
+(`secrets/backup_public.pem`, mounted read-only). The private key was generated on a separate container on a second Proxmox server (the recovery
+machine) and never left it; it is needed only to restore
 (`python -m backup restore ARCHIVE --private-key FILE`; old `FNBACKUP1` archives need
 `--legacy-key`). A compromise of the cluster cannot decrypt the archives.
 
@@ -162,12 +162,12 @@ SIGTERM stops the job cleanly (exit 143), and production refuses development cre
 
 ### Off-host backups
 
-The container `fieldnote-offsite` (CT 320, 192.168.1.29) on the team's second Proxmox server opens an
+The offsite backup runs in a separate container (`fieldnote-offsite`, 192.168.1.29) on a second Proxmox server, which opens an
 SSH tunnel to the loopback Traefik of node 1. The key is restricted with
 `restrict,port-forwarding,permitopen="127.0.0.1:8090",command="/bin/false"`. Through the tunnel it pulls the
 `backups` bucket with a read-only Garage key using rclone every 6 hours (`20 */6 * * *`), checks the
 header of each archive, deletes local copies older than `FN_OFFSITE_KEEP_DAYS` (7, matching the 7-day
-erasure window) and logs one summary line. CT 320 is also the recovery machine and holds the private key.
+erasure window) and logs one summary line. That container is also the recovery machine and holds the private key.
 The restore drill is `infra/chaos/fs9-restore-backup.sh` and the "Restore drill" section of
 `infra/backup-offsite/README.md`.
 
@@ -218,7 +218,7 @@ on the Patroni leader.
 same presigned uploads and media worker as entries. `/activity-templates` stores up to 50 templates
 per owner, with save-as-template and create-from-template.
 
-### Team field diary
+### Team diary
 
 A study of kind `team` (`study.kind`) is a shared notebook for the researchers of a project, with no participants, activities or plan. It runs on the same API replicas, database, broker, media worker and object storage as the rest of the platform, with no new service. It is implemented in the repository, installed on the cluster since 15 December 2026 (checked through the API there), and tested on the Android emulator (not yet on a physical phone).
 
@@ -261,7 +261,7 @@ The interface of the app and of the dashboard, and the consent text, are in Euro
 
 ![Database failover](diagrams/database-failover.svg)
 
-*Figure 7. Automatic failover of the PostgreSQL primary.*
+*Figure 4. Automatic failover of the PostgreSQL primary.*
 
 ## Consistency decisions
 
@@ -325,13 +325,13 @@ The API connects with the host list `pg1,pg2,pg3` and `target_session_attrs=read
 client option), with a 3 s connect timeout, so after a failover it finds the new primary without
 a proxy in front of the database. The connection pool checks connections before use and is
 emptied when a write fails with a connection error. The API does not retry a failed transaction itself. When a
-connection drops or the primary has turned read-only, the pool is disposed (`API/db.py`) and the
+connection drops or the primary has turned read-only, the pool is disposed (`services/api/app/db.py`) and the
 request fails; the first write after a failover fails and the app resends the entry with the same UUID,
 which the idempotent insert resolves. With one VM per node the database URL also carries TCP keepalives and
 `tcp_user_timeout` (10 s), so a powered-off VM does not hang connections for minutes. A primary cut off from etcd demotes
 itself to read-only when its leader key expires, so it stops accepting writes.
 
-A multi-host connection string with `target_session_attrs` is a libpq feature, which psycopg 3 supports. On the single-VM cluster a failover of the primary took 27.2 s on average over four runs (23.8 to 31.4 s), inside the Patroni target of 45 s. With one VM per node, killing the primary gave a new leader after 27.9 s on average over four runs (23.7 to 31.6 s) and three members again after 35.9 s (27.1 to 42.3 s); powering off VM 261, which held the leader, the gateway and the scheduler lease, gave a new leader with a synchronous standby after 36.0 s, and VM 262 after 42.8 s (single runs).
+A multi-host connection string with `target_session_attrs` is a libpq feature, which psycopg 3 supports. On the single-VM cluster a failover of the primary took 27.2 s on average over four runs (23.8 to 31.4 s), inside the Patroni target of 45 s. With one VM per node, killing the primary gave a new leader after 27.9 s on average over four runs (23.7 to 31.6 s) and three members again after 35.9 s (27.1 to 42.3 s); powering off `fieldnote-n1`, which held the leader, the gateway and the scheduler lease, gave a new leader with a synchronous standby after 36.0 s, and `fieldnote-n2` after 42.8 s (single runs).
 
 ### Real time
 
@@ -357,7 +357,7 @@ because the app asks the API for pending prompts every time it opens. Push with 
 
 ![Entry submission](diagrams/entry-submission.svg)
 
-*Figure 6. Recording and sending an entry with media, including the offline queue and the outbox.*
+*Figure 5. Recording and sending an entry with media, including the offline queue and the outbox.*
 
 ## What is not done
 
