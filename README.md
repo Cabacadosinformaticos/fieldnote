@@ -33,6 +33,20 @@ L-EI multidisciplinary project, 2026-2027: 5th semester of the BSc in Computer E
 IADE, Universidade Europeia. Based on proposal 11 of the project briefing ("Plataforma
 Distribuída para Mobile Ethnography e Diary Studies").
 
+## The result
+
+<p align="center">
+  <img src=".github/assets/readme/app-join.png" alt="Participant app: invitation, consent, hours and the Today screen" width="49%">
+  <img src=".github/assets/readme/app-record.png" alt="Participant app: photo, scale and audio entries, and an entry saved offline" width="49%">
+</p>
+<p align="center">
+  <img src=".github/assets/readme/portal.png" alt="Researcher portal: overview, activities, plan of the day and entries" width="49%">
+  <img src=".github/assets/readme/team-diary.png" alt="Team diary in the app and in the portal" width="49%">
+</p>
+
+Two short videos show it running: a [demonstration](Fieldnote/03_Videos/fieldnote-explainer-en.mp4) (2:27) and a
+[presentation for researchers](Fieldnote/03_Videos/fieldnote-promo-en.mp4) (0:44).
+
 ## Status
 
 Final delivery, 17 December 2026. The API, the scheduler, the media worker, the researcher
